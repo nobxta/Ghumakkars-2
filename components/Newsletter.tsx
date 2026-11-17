@@ -1,21 +1,36 @@
 'use client';
 
 import { useState } from 'react';
-import { Mail, Send, CheckCircle } from 'lucide-react';
+import { Mail, Send, CheckCircle, Loader2 } from 'lucide-react';
 import ScrollAnimation from './ScrollAnimation';
 
 export default function Newsletter() {
   const [email, setEmail] = useState('');
-  const [submitted, setSubmitted] = useState(false);
+  const [website, setWebsite] = useState(''); // honeypot
+  const [submitting, setSubmitting] = useState(false);
+  const [submitted, setSubmitted] = useState<null | 'new' | 'existing'>(null);
+  const [error, setError] = useState('');
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    // Handle newsletter subscription
-    setSubmitted(true);
-    setTimeout(() => {
-      setSubmitted(false);
+    if (submitting) return;
+    setSubmitting(true);
+    setError('');
+    try {
+      const res = await fetch('/api/newsletter/subscribe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, website, source: 'homepage' }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Could not subscribe right now. Please try again.');
+      setSubmitted(data.alreadySubscribed ? 'existing' : 'new');
       setEmail('');
-    }, 3000);
+    } catch (err: any) {
+      setError(err.message || 'Could not subscribe right now. Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -42,29 +57,55 @@ export default function Newsletter() {
           {submitted ? (
             <div className="flex items-center justify-center space-x-2 text-purple-600">
               <CheckCircle className="h-5 w-5" />
-              <span className="font-medium">Thank you for subscribing!</span>
+              <span className="font-medium">
+                {submitted === 'existing'
+                  ? "You're already on the list. We'll keep you posted!"
+                  : "You're in! We'll email you when new trips drop."}
+              </span>
             </div>
           ) : (
+            <>
             <form onSubmit={handleSubmit} className="flex flex-col sm:flex-row gap-3 md:gap-4 max-w-md mx-auto">
+              <input
+                type="text"
+                value={website}
+                onChange={(e) => setWebsite(e.target.value)}
+                tabIndex={-1}
+                autoComplete="off"
+                aria-hidden="true"
+                className="hidden"
+              />
               <div className="flex-1 relative">
                 <Mail className="absolute left-3 md:left-4 top-1/2 transform -translate-y-1/2 h-4 w-4 md:h-5 md:w-5 text-purple-400" />
                 <input
                   type="email"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => { setEmail(e.target.value); if (error) setError(''); }}
                   required
+                  maxLength={254}
+                  aria-label="Email address"
+                  aria-invalid={!!error}
                   placeholder="you@email.com"
                   className="w-full pl-10 md:pl-12 pr-4 py-3 md:py-3.5 border-2 border-purple-200 rounded-lg focus:border-purple-400 focus:ring-2 focus:ring-purple-100 focus:outline-none text-sm md:text-base text-gray-900 placeholder-gray-400"
                 />
               </div>
               <button
                 type="submit"
-                className="bg-purple-600 text-white px-6 md:px-8 py-3 md:py-3.5 rounded-lg font-semibold hover:bg-purple-700 transition-all duration-200 flex items-center justify-center space-x-2 shadow-md hover:shadow-lg"
+                disabled={submitting}
+                className="bg-purple-600 text-white px-6 md:px-8 py-3 md:py-3.5 rounded-lg font-semibold hover:bg-purple-700 transition-all duration-200 flex items-center justify-center space-x-2 shadow-md hover:shadow-lg disabled:opacity-60 disabled:cursor-not-allowed"
               >
-                <Send className="h-4 w-4 md:h-5 md:w-5" />
-                <span className="text-sm md:text-base">Subscribe</span>
+                {submitting ? (
+                  <Loader2 className="h-4 w-4 md:h-5 md:w-5 animate-spin" />
+                ) : (
+                  <Send className="h-4 w-4 md:h-5 md:w-5" />
+                )}
+                <span className="text-sm md:text-base">{submitting ? 'Subscribing…' : 'Subscribe'}</span>
               </button>
             </form>
+            {error && (
+              <p role="alert" className="mt-3 text-sm text-red-600">{error}</p>
+            )}
+            </>
           )}
         </ScrollAnimation>
       </div>
