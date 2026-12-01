@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { withErrorLog } from '@/lib/error-log';
+import { cancelUnpaidOnlineBooking } from '@/lib/booking-holds';
+import { reconcileRazorpayBooking } from '@/lib/razorpay-confirm';
 
 export const runtime = 'nodejs';
 
@@ -28,7 +30,7 @@ async function handlePOST(request: NextRequest) {
     const adminClient = createAdminClient();
     const { data: booking, error: fetchError } = await adminClient
       .from('bookings')
-      .select('id, user_id, booking_status, payment_status, payment_mode, razorpay_payment_id')
+      .select('id, user_id, booking_status, payment_status, payment_mode, razorpay_order_id, razorpay_payment_id')
       .eq('id', bookingId)
       .single();
 
@@ -51,27 +53,31 @@ async function handlePOST(request: NextRequest) {
       );
     }
 
-    const { error: updateError } = await adminClient
-      .from('bookings')
-      .update({
-        booking_status: 'cancelled',
-        payment_status: 'failed',
-        rejection_reason: 'Payment not completed (window closed or timed out).',
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', bookingId);
-
-    if (updateError) {
-      console.error('Error marking booking as abandoned:', updateError);
-      return NextResponse.json(
-        { error: 'Failed to update booking' },
-        { status: 500 }
-      );
+    // The checkout window closing does NOT mean nothing was paid: with UPI the
+    // money often goes through in the UPI app while the window is closed or the
+    // page reloads. Ask Razorpay first; if it was paid, confirm the booking.
+    if (booking.razorpay_order_id) {
+      const state = await reconcileRazorpayBooking(adminClient, bookingId, request.nextUrl.origin);
+      if (state === 'paid') {
+        return NextResponse.json({ success: true, paid: true, message: 'Payment received. Booking confirmed.' });
+      }
+      if (state === 'unknown' || state === 'in_progress') {
+        // Still going through (UPI) or can't check — leave it; the
+        // stale-checkout sweep decides after 30 minutes.
+        return NextResponse.json({ success: true, message: 'Could not check the payment yet.' });
+      }
     }
+
+    // Cancels only while still unpaid, and gives back wallet money + coupon use.
+    const cancelled = await cancelUnpaidOnlineBooking(
+      adminClient,
+      bookingId,
+      'Payment not completed (window closed or timed out).',
+    );
 
     return NextResponse.json({
       success: true,
-      message: 'Booking marked as payment failed.',
+      message: cancelled ? 'Booking marked as payment failed.' : 'Booking already processed or not eligible for abandon',
     });
   } catch (error: any) {
     console.error('Error in abandon-payment:', error);

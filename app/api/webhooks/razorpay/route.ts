@@ -1,11 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { internalFetchHeaders } from '@/lib/auth-helpers';
 import crypto from 'crypto';
-import { getRazorpayWebhookSecret } from '@/lib/razorpay';
-import { markBookingAddonsPaid } from '@/lib/addons-server';
-import { derivePaymentStatus, owedOf } from '@/lib/booking-money';
-import { syncRazorpayRefundTotals, claimBookingSeats } from '@/lib/booking-admin-sync';
+import Razorpay from 'razorpay';
+import { getRazorpayWebhookSecret, getRazorpayConfig, bookingIdForOrder } from '@/lib/razorpay';
+import { recordRazorpayBookingPayment } from '@/lib/razorpay-confirm';
+import { syncRazorpayRefundTotals } from '@/lib/booking-admin-sync';
 import { withErrorLog, logError } from '@/lib/error-log';
 
 export const runtime = "nodejs";
@@ -112,143 +111,71 @@ async function handlePaymentSuccess(payment: any, adminClient: any) {
     const razorpayPaymentId = payment.id;
     const razorpayOrderId = payment.order_id;
     const amount = payment.amount / 100; // Convert from paise to rupees
-
-    // Find booking by razorpay_payment_id or razorpay_order_id
-    const { data: bookings, error: bookingError } = await adminClient
-      .from('bookings')
-      .select('id, final_amount, total_price, coupon_discount, wallet_amount_used, waived_amount, payment_method, trip_id, number_of_participants, booking_status, payment_status, razorpay_payment_id, addons_total, trips(discounted_price)')
-      .or(`razorpay_payment_id.eq.${razorpayPaymentId},razorpay_order_id.eq.${razorpayOrderId}`)
-      .limit(1);
-
-    const booking = bookings?.[0];
-
-    if (bookingError || !booking) {
-      console.error('Booking not found for payment:', razorpayPaymentId, bookingError);
+    if (!razorpayOrderId) {
+      console.log('Payment without an order — not a booking payment:', razorpayPaymentId);
       return;
     }
 
-    // This exact payment was already recorded (e.g. by the verify route, or a
-    // redelivered webhook) — don't re-confirm a booking an admin may have cancelled since.
-    if (booking.razorpay_payment_id === razorpayPaymentId || booking.payment_status === 'paid') {
+    // The order tells us which booking it was for (works even when a newer
+    // checkout attempt replaced razorpay_order_id on the booking).
+    const config = getRazorpayConfig();
+    const razorpay = new Razorpay({ key_id: config.key_id, key_secret: config.key_secret });
+    const order = await bookingIdForOrder(razorpay, razorpayOrderId);
+
+    const bookingSelect = 'id, final_amount, total_price, coupon_discount, wallet_amount_used, waived_amount, payment_method, trip_id, number_of_participants, booking_status, payment_status, razorpay_payment_id, addons_total, trips(discounted_price)';
+    let booking: any = null;
+    if (order.bookingId) {
+      const { data } = await adminClient.from('bookings').select(bookingSelect).eq('id', order.bookingId).maybeSingle();
+      booking = data;
+    }
+    if (!booking) {
+      const { data: bookings } = await adminClient
+        .from('bookings')
+        .select(bookingSelect)
+        .or(`razorpay_payment_id.eq.${razorpayPaymentId},razorpay_order_id.eq.${razorpayOrderId}`)
+        .limit(1);
+      booking = bookings?.[0];
+    }
+
+    if (!booking) {
+      console.error('Booking not found for payment:', razorpayPaymentId);
+      return;
+    }
+
+    // The whole order amount must have been paid.
+    if (order.amountPaise && Number(payment.amount) < order.amountPaise) {
+      await logError({
+        category: 'payment',
+        process: 'Razorpay: payment smaller than order',
+        message: `Paid ₹${amount} but the order was for ₹${order.amountPaise / 100}. Booking not confirmed — check it manually.`,
+        bookingId: booking.id,
+        details: { razorpay_payment_id: razorpayPaymentId, razorpay_order_id: razorpayOrderId },
+      });
+      return;
+    }
+
+    // Already recorded (verify route, or a redelivered webhook).
+    if (booking.razorpay_payment_id === razorpayPaymentId) {
       console.log('Payment already processed for booking:', booking.id);
       return;
     }
 
-    const owed = owedOf(booking as any, (booking as any).trips);
-    const paymentStatus = derivePaymentStatus(amount, owed, false);
-    const bookingStatus = booking.payment_method === 'seat_lock' ? 'seat_locked' : 'confirmed';
-
-    // Update booking
-    const updateData: any = {
-      payment_status: paymentStatus,
-      amount_paid: amount,
-      razorpay_payment_id: razorpayPaymentId,
-      razorpay_order_id: razorpayOrderId,
-      razorpay_response: payment,
-      booking_status: bookingStatus,
-      reference_id: razorpayPaymentId,
-    };
-
-    // Confirm + add seats only if the verify route (or an earlier delivery of
-    // this webhook) hasn't already. Covers seat-lock bookings too, which the
-    // old "confirmed || paid" check missed and counted twice.
-    let claimed = false;
-    try {
-      ({ claimed } = await claimBookingSeats(adminClient, booking.id, updateData));
-    } catch (updateError) {
-      console.error('Error updating booking:', updateError);
-      return;
-    }
+    // Capture, confirm + seats (once), ledger, add-ons, referral, notifications.
+    const { claimed } = await recordRazorpayBookingPayment(adminClient, razorpay, booking.id, payment, {
+      origin: process.env.NEXT_PUBLIC_APP_URL,
+      source: 'webhook',
+    });
     if (!claimed) {
       console.log('Payment already processed for booking:', booking.id);
       return;
     }
 
-    // Full payment settles any add-ons too.
-    if (booking.payment_method !== 'seat_lock') {
-      await markBookingAddonsPaid(adminClient, booking.id).catch(() => {});
-    }
-
-    // Create or update payment transaction
-    const { data: existingTransaction } = await adminClient
-      .from('payment_transactions')
-      .select('id')
-      .eq('booking_id', booking.id)
-      .eq('transaction_id', razorpayPaymentId)
-      .single();
-
-    if (existingTransaction) {
-      // Update existing transaction
-      await adminClient
-        .from('payment_transactions')
-        .update({
-          payment_status: 'verified',
-          amount: amount,
-        })
-        .eq('id', existingTransaction.id);
-    } else {
-      // Create new transaction
-      await adminClient
-        .from('payment_transactions')
-        .insert([
-          {
-            booking_id: booking.id,
-            transaction_id: razorpayPaymentId,
-            amount: amount,
-            payment_type: booking.payment_method === 'seat_lock' ? 'seat_lock' : 'full',
-            payment_status: 'verified',
-          },
-        ]);
-    }
-
-    // (Seats were already added by claimBookingSeats above.)
-
-    // Send confirmation email
-    const notifyUrl = `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/api/bookings/send-notification`;
-    try {
-      const notifyRes = await fetch(notifyUrl, {
-        method: 'POST',
-        headers: internalFetchHeaders(),
-        body: JSON.stringify({
-          bookingId: booking.id,
-          status: 'confirmed',
-        }),
-      });
-      if (!notifyRes.ok) {
-        const body = await notifyRes.json().catch(() => null);
-        await logError({
-          category: 'booking',
-          process: 'Booking confirmed notification',
-          message: body?.error || `Notification call returned HTTP ${notifyRes.status}`,
-          code: notifyRes.status,
-          bookingId: booking.id,
-          details: { url: notifyUrl, internalSecretSet: !!process.env.INTERNAL_API_SECRET },
-        });
-      }
-    } catch (emailError) {
-      console.error('Error sending confirmation email:', emailError);
-      await logError({
-        category: 'booking',
-        process: 'Booking confirmed notification',
-        error: emailError,
-        bookingId: booking.id,
-        details: { url: notifyUrl, hint: 'Could not reach the notification URL. Set NEXT_PUBLIC_APP_URL to https://ghumakkars.in' },
-      });
-    }
-
-    // Telegram heads-up: Razorpay auto-verified, no action needed.
-    try {
-      const { notifyBookingInfo } = await import('@/lib/telegram');
-      await notifyBookingInfo(booking.id, 'razorpay_confirmed');
-    } catch (tgErr) {
-      console.error('Telegram notify failed:', tgErr);
-    }
-
-    // (WhatsApp is sent by send-notification('confirmed') above.)
     console.log('Payment success processed for booking:', booking.id);
   } catch (error: any) {
     console.error('Error handling payment success:', error);
     await logError({ category: 'webhook', process: 'Razorpay: record successful payment', error, userEmail: payment?.email, details: { razorpay_payment_id: payment?.id, razorpay_order_id: payment?.order_id } });
+    // Fail the webhook so Razorpay retries it (recording is idempotent).
+    throw error;
   }
 }
 

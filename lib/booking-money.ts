@@ -162,8 +162,11 @@ export function remainingOf(b: BookingLike, trip?: TripLike | null): number {
  * status. A confirmed booking with a balance is correctly "partial".
  */
 export function derivePaymentStatus(paid: number, owed: number, hasRefund: boolean): PaymentStatus {
-  if (paid <= 0.5) return hasRefund ? 'refunded' : 'pending';
-  if (hasRefund && paid <= 0.5) return 'refunded';
+  if (paid <= 0.5) {
+    if (hasRefund) return 'refunded';
+    // Nothing was owed (wallet + coupon covered it all): that's fully paid.
+    return owed <= 0.5 ? 'paid' : 'pending';
+  }
   if (paid >= owed - 1) return 'paid';
   return 'partial';
 }

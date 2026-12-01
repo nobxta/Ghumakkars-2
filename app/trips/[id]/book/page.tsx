@@ -9,6 +9,7 @@ import { tripDepartures, formatDeparture } from '@/lib/recurrence';
 import UpiPayButton from '@/components/UpiPayButton';
 import { upiNote } from '@/lib/upi';
 import { reportClientError } from '@/lib/report-error';
+import { effectivePerPersonPrice } from '@/lib/early-bird';
 import CustomizeTripStep from '@/components/booking/CustomizeTripStep';
 import {
   computeSelections,
@@ -210,7 +211,6 @@ export default function BookTripPage() {
   const razorpayPaymentCompletedRef = useRef(false);
   const paymentTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prefilledRef = useRef(false); // ensures profile pre-fill runs once, never wiping typed input
-  const PAYMENT_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
 
   // Coupon
   const [couponCode, setCouponCode] = useState('');
@@ -439,15 +439,20 @@ export default function BookTripPage() {
     })),
   ];
 
-  const abandonRazorpayBooking = async (bookingId: string) => {
+  // Returns true when the server found the booking was actually paid (e.g. the
+  // UPI payment went through but the checkout window closed before reporting it).
+  const abandonRazorpayBooking = async (bookingId: string): Promise<boolean> => {
     try {
-      await fetch('/api/bookings/abandon-payment', {
+      const res = await fetch('/api/bookings/abandon-payment', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ bookingId }),
       });
+      const data = await res.json().catch(() => ({}));
+      return !!data?.paid;
     } catch (e) {
       console.error('Abandon payment API error:', e);
+      return false;
     }
   };
 
@@ -584,6 +589,10 @@ export default function BookTripPage() {
     setPaymentOverlay('preparing');
     setError('');
 
+    // Booking created but checkout never opened (order/zero-confirm failed):
+    // cancel it so the wallet money, coupon and seats are released right away.
+    let pendingBookingId: string | null = null;
+
     try {
       // First create booking
       const totalPassengers = 1 + passengers.length;
@@ -645,6 +654,7 @@ export default function BookTripPage() {
       if (!bookingRes.ok) {
         throw new Error(bookingData.error || 'Failed to create booking');
       }
+      pendingBookingId = bookingData.id;
       if (Number(bookingData.wallet_amount_used) > 0) {
         setWalletBalance((b) => Math.max(0, b - Number(bookingData.wallet_amount_used)));
       }
@@ -661,16 +671,13 @@ export default function BookTripPage() {
         if (!confirmRes.ok) {
           throw new Error(confirmData.error || 'Failed to confirm booking');
         }
-        await fetch('/api/bookings/send-notification', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ bookingId: bookingData.id, status: 'confirmed' }),
-        }).catch(() => {});
+        // (The server sends the confirmation email/WhatsApp.)
         setPaymentOverlay('idle');
         setProcessingRazorpay(false);
+        pendingBookingId = null;
         showToast('Booking confirmed! Fully covered by wallet + coupon.', 'success');
         clearDraft();
-      router.push(`/booking-status/${bookingData.id}`);
+      router.push(`/booking-success/${bookingData.id}`);
         return;
       }
 
@@ -720,31 +727,40 @@ export default function BookTripPage() {
                 }),
               });
 
-              const verifyData = await verifyResponse.json();
+              const verifyData = await verifyResponse.json().catch(() => ({}));
 
               if (!verifyResponse.ok) {
                 throw new Error(verifyData.error || 'Payment verification failed');
               }
 
-              await fetch('/api/bookings/send-notification', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  bookingId: bookingData.id,
-                  status: 'confirmed',
-                }),
-              });
-
+              // (The server sends the confirmation email/WhatsApp.)
               setPaymentOverlay('idle');
               setProcessingRazorpay(false);
-              showToast('Payment successful! Your booking is confirmed.', 'success');
+              showToast(
+                paymentMethod === 'seat_lock'
+                  ? 'Payment successful! Your seat is locked.'
+                  : 'Payment successful! Your booking is confirmed.',
+                'success'
+              );
               clearDraft();
-      router.push(`/booking-status/${bookingData.id}`);
+              router.push(`/booking-success/${bookingData.id}`);
             } catch (error: any) {
+              // Razorpay already took the money, so never ask the customer to pay
+              // again. The webhook confirms the booking in the background; send
+              // them to the booking page, which shows the real status.
               console.error('Payment verification error:', error);
+              reportClientError({
+                category: 'payment',
+                process: 'Verify Razorpay payment (browser)',
+                message: error?.message || 'Payment verification failed',
+                bookingId: bookingData.id,
+                details: { razorpay_payment_id: response?.razorpay_payment_id, razorpay_order_id: response?.razorpay_order_id },
+              });
               setPaymentOverlay('idle');
               setProcessingRazorpay(false);
-              showToast(error?.message || 'Payment verification failed. Please try again.', 'error');
+              showToast('Payment received. We are confirming your booking, this can take a minute.', 'info');
+              clearDraft();
+              router.push(`/booking-success/${bookingData.id}`);
             }
           },
           prefill: {
@@ -761,8 +777,17 @@ export default function BookTripPage() {
               setProcessingRazorpay(false);
               setPaymentOverlay('idle');
               if (!razorpayPaymentCompletedRef.current) {
-                abandonRazorpayBooking(bookingData.id);
-                showToast('Payment not completed. Booking cancelled.', 'error');
+                // Ask the server before telling the customer anything: the
+                // payment may have gone through in their UPI app.
+                abandonRazorpayBooking(bookingData.id).then((paid) => {
+                  if (paid) {
+                    showToast('Payment received! Your booking is confirmed.', 'success');
+                    clearDraft();
+                    router.push(`/booking-success/${bookingData.id}`);
+                  } else {
+                    showToast('Payment not completed. If money was deducted, it will show on your booking within a few minutes.', 'error');
+                  }
+                });
               }
             },
           },
@@ -772,15 +797,9 @@ export default function BookTripPage() {
         razorpay.open();
         setPaymentOverlay('processing');
 
-        // 5-minute timeout: if user doesn't pay, mark booking as abandoned so it doesn't stay pending
-        paymentTimeoutRef.current = setTimeout(() => {
-          paymentTimeoutRef.current = null;
-          if (razorpayPaymentCompletedRef.current) return;
-          abandonRazorpayBooking(bookingData.id);
-          setPaymentOverlay('idle');
-          setProcessingRazorpay(false);
-          showToast('Payment window expired. Booking cancelled.', 'error');
-        }, PAYMENT_TIMEOUT_MS);
+        // No client-side timeout: a UPI payment can still be going through while
+        // the window is open. Closing the window cancels the booking; checkouts
+        // left open are cancelled by the server after 30 minutes if unpaid.
 
         razorpay.on('payment.failed', function (response: any) {
           const rzpError = response?.error || {};
@@ -799,11 +818,10 @@ export default function BookTripPage() {
               razorpay_order_id: rzpError.metadata?.order_id,
             },
           });
-          clearPaymentTimeout();
-          setPaymentOverlay('idle');
-          setProcessingRazorpay(false);
-          abandonRazorpayBooking(bookingData.id);
-          showToast('Payment failed. Booking cancelled.', 'error');
+          // Razorpay keeps its window open so the customer can retry with
+          // another method, so don't cancel the booking here. Closing the window
+          // (ondismiss) cancels it if nothing was paid.
+          showToast('Payment failed. You can try again or use another method.', 'error');
         });
       };
       script.onerror = () => {
@@ -813,10 +831,16 @@ export default function BookTripPage() {
           message: 'Razorpay checkout script failed to load (network, ad blocker or firewall)',
           bookingId: bookingData.id,
         });
+        abandonRazorpayBooking(bookingData.id);
+        setPaymentOverlay('idle');
+        setProcessingRazorpay(false);
+        showToast('Could not open the payment window. Check your connection or ad blocker and try again.', 'error');
       };
+      pendingBookingId = null; // from here, ondismiss / onerror handle cleanup
       document.body.appendChild(script);
     } catch (error: any) {
       console.error('Razorpay payment error:', error);
+      if (pendingBookingId) abandonRazorpayBooking(pendingBookingId);
       setPaymentOverlay('idle');
       setError(error.message || 'Failed to initiate payment');
       setProcessingRazorpay(false);
@@ -893,19 +917,10 @@ export default function BookTripPage() {
         setWalletBalance((b) => Math.max(0, b - Number(bookingData.wallet_amount_used)));
       }
 
-      // Send notification
-      await fetch('/api/bookings/send-notification', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          bookingId: bookingData.id,
-          status: 'pending',
-        }),
-      });
-
+      // (The server sends the "booking received" email/WhatsApp + admin alert.)
       showToast('Booking created! Admin will contact you to collect payment and confirm.', 'success');
       clearDraft();
-      router.push(`/booking-status/${bookingData.id}`);
+      router.push(`/booking-success/${bookingData.id}`);
     } catch (error: any) {
       console.error('Error creating cash payment booking:', error);
       setError(error.message || 'Failed to create booking');
@@ -1079,31 +1094,8 @@ export default function BookTripPage() {
     return true;
   };
 
-  const getEffectivePrice = (): number => {
-    if (!trip) return 0;
-    const earlyBird: any = (trip as any).early_bird_conditions;
-    const earlyBirdPrice = (trip as any).early_bird_price;
-    if (!earlyBird?.enabled || !earlyBirdPrice || earlyBirdPrice <= 0) {
-      return trip.discounted_price;
-    }
-    const conditions = earlyBird.conditions || [];
-    if (conditions.length === 0) return trip.discounted_price;
-
-    const now = new Date();
-    const allMet = conditions.every((c: any) => {
-      if (c.type === 'date_range' && c.value) {
-        const [start, end] = String(c.value).split('|');
-        if (!start || !end) return false;
-        return now >= new Date(start) && now <= new Date(end);
-      }
-      if (c.type === 'first_bookings' && c.value) {
-        return ((trip as any).current_participants || 0) < parseInt(c.value);
-      }
-      // user_limit & discount_code not enforced client-side
-      return true;
-    });
-    return allMet ? earlyBirdPrice : trip.discounted_price;
-  };
+  // Same rule the server checks (lib/early-bird.ts).
+  const getEffectivePrice = (): number => (trip ? effectivePerPersonPrice(trip as any) : 0);
 
   const getBasePrice = () => {
     if (!trip) return 0;
@@ -1215,28 +1207,13 @@ export default function BookTripPage() {
         setWalletBalance((b) => Math.max(0, b - Number(bookingData.wallet_amount_used)));
       }
 
-      // Send booking received email
-      try {
-        await fetch('/api/bookings/send-notification', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            bookingId: bookingData.id,
-            status: 'pending',
-            userEmail: primaryEmail,
-            userName: primaryName,
-          }),
-        });
-      } catch (emailError) {
-        console.error('Error sending booking notification email:', emailError);
-        // Don't fail the booking if email fails
-      }
+      // (The server sends the "booking received" email/WhatsApp + admin alert.)
 
       // Update trip participants count (but don't increment until payment is verified)
       // We'll do this when admin confirms payment
 
       clearDraft();
-      router.push(`/booking-status/${bookingData.id}`);
+      router.push(`/booking-success/${bookingData.id}`);
     } catch (err: any) {
       console.error('Error creating booking:', err);
       setError(err.message || 'Failed to create booking. Please try again.');

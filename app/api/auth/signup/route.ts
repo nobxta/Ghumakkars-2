@@ -6,6 +6,7 @@ import { storePendingSignup } from '@/lib/pending-signup-store';
 import { checkRateLimit, AUTH_LIMITS } from '@/lib/rate-limit';
 import { findAuthUserByEmail } from '@/lib/supabase/find-user';
 import { withErrorLog } from '@/lib/error-log';
+import { checkMailDomain, noMailMessage } from '@/lib/email-domain-check';
 
 export const runtime = "nodejs";
 
@@ -50,6 +51,16 @@ async function handlePOST(request: NextRequest) {
     if (!emailRegex.test(normalizedEmail)) {
       return NextResponse.json(
         { error: 'Please enter a valid email address' },
+        { status: 400 }
+      );
+    }
+
+    // Reject domains that can't receive mail (OTP would never arrive).
+    // Fails open on DNS trouble — only a definite "no mail here" blocks.
+    const emailDomain = normalizedEmail.slice(normalizedEmail.lastIndexOf('@') + 1);
+    if ((await checkMailDomain(emailDomain)) === 'no_mail') {
+      return NextResponse.json(
+        { error: noMailMessage(emailDomain) },
         { status: 400 }
       );
     }

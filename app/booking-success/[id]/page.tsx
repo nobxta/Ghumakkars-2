@@ -47,6 +47,7 @@ export default function BookingSuccessPage() {
 
   const [booking, setBooking] = useState<Booking | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshKey, setRefreshKey] = useState(0);
 
   const bookingId = params.id as string;
 
@@ -69,7 +70,37 @@ export default function BookingSuccessPage() {
       }
     };
     fetchBooking();
-  }, [bookingId, supabase]);
+  }, [bookingId, supabase, refreshKey]);
+
+  // An online booking that still shows unpaid: ask the server to check with
+  // Razorpay (the browser may never have reported the payment — e.g. the UPI
+  // app switch reloaded the page). Retries for ~2 minutes while it's pending.
+  const needsPaymentCheck =
+    !!booking && booking.payment_mode === 'razorpay' && booking.booking_status === 'pending';
+  useEffect(() => {
+    if (!needsPaymentCheck) return;
+    let stopped = false;
+    let tries = 0;
+    const run = async () => {
+      if (stopped) return;
+      tries++;
+      try {
+        const res = await fetch(`/api/bookings/${bookingId}/check-payment`, { method: 'POST' });
+        const data = await res.json().catch(() => ({}));
+        if (data?.state === 'paid') {
+          setRefreshKey((k) => k + 1);
+          return;
+        }
+      } catch {
+        /* retry */
+      }
+      if (tries < 24 && !stopped) setTimeout(run, 5000);
+    };
+    run();
+    return () => {
+      stopped = true;
+    };
+  }, [needsPaymentCheck, bookingId]);
 
   if (loading) {
     return <BookingSuccessSkeleton />;

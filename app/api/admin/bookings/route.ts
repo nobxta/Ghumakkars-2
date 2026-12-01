@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requireAdmin } from '@/lib/auth-helpers';
 import { moneyOf } from '@/lib/booking-money';
+import { reconcilePendingOnlineBookings } from '@/lib/razorpay-confirm';
+import { expireStaleOnlineBookings } from '@/lib/booking-holds';
 import { isPartnerBooking, partnerMoneyOf } from '@/lib/partner-money';
 
 export const runtime = "nodejs";
@@ -12,6 +14,13 @@ export async function GET(request: NextRequest) {
     if (auth instanceof NextResponse) return auth;
 
     const adminClient = createAdminClient();
+
+    // Before listing: confirm online bookings Razorpay says were paid (the
+    // customer's browser / webhook may never have reported them) and clear
+    // abandoned checkouts, so nothing paid sits as "pending".
+    await reconcilePendingOnlineBookings(adminClient).catch((e) => console.error('reconcilePendingOnlineBookings:', e));
+    await expireStaleOnlineBookings(adminClient).catch((e) => console.error('expireStaleOnlineBookings:', e));
+
     const { data: bookings, error: bookingsError } = await adminClient
       .from('bookings')
       .select(`

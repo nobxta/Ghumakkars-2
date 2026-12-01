@@ -35,7 +35,7 @@ import { AdminDetailSkeleton } from '@/components/ui/Skeleton';
 const BOM = '\uFEFF';
 // Bookings whose travellers are actually going on the trip (incl. partner bookings).
 // Used for manifests/exports, where partner travellers are listed and labelled.
-const TRAVELLING_STATUSES = ['confirmed', 'seat_locked', 'on_trip', 'completed', 'referred'];
+const TRAVELLING_STATUSES = ['confirmed', 'seat_locked', 'remaining_submitted', 'on_trip', 'completed', 'referred'];
 
 export default function AdminTripDetailsPage() {
   const params = useParams();

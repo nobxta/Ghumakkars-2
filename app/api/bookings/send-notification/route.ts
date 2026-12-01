@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { requireAuth, requireAdmin, isInternalRequest } from '@/lib/auth-helpers';
+import { requireAdmin, isInternalRequest } from '@/lib/auth-helpers';
 import {
   sendBookingReceivedEmail,
   sendBookingConfirmedEmail,
@@ -11,7 +11,7 @@ import {
 import { notifyPaymentForApproval } from '@/lib/telegram';
 import { sendWhatsApp } from '@/lib/whatsapp';
 import { withErrorLog } from '@/lib/error-log';
-import { seatLockBaseOf } from '@/lib/booking-money';
+import { moneyOf } from '@/lib/booking-money';
 
 export const runtime = "nodejs";
 
@@ -27,32 +27,13 @@ async function handlePOST(request: NextRequest) {
       );
     }
 
-    // Access control: internal (webhook), admin, or owner of the booking
+    // Access control: server-side calls (booking/payment routes, webhook) or an
+    // admin. Customers can't call this — otherwise anyone could send themselves
+    // a "CONFIRMED" email/WhatsApp + ticket for an unpaid booking, or spam it.
     const internal = isInternalRequest(request);
     if (!internal) {
-      const auth = await requireAuth();
-      if (auth instanceof NextResponse) return auth;
-
       const adminAuth = await requireAdmin();
-      const isAdmin = !(adminAuth instanceof NextResponse);
-
-      const adminClient = createAdminClient();
-      const { data: bookingForAuth, error: fetchAuthError } = await adminClient
-        .from('bookings')
-        .select('user_id, primary_passenger_email, primary_passenger_name')
-        .eq('id', bookingId)
-        .single();
-
-      if (fetchAuthError || !bookingForAuth) {
-        return NextResponse.json({ error: 'Booking not found' }, { status: 404 });
-      }
-
-      if (!isAdmin && bookingForAuth.user_id !== auth.user.id) {
-        return NextResponse.json(
-          { error: 'You can only send notifications for your own booking' },
-          { status: 403 }
-        );
-      }
+      if (adminAuth instanceof NextResponse) return adminAuth;
     }
 
     // Resolve userEmail/userName from body or from booking
@@ -92,7 +73,8 @@ async function handlePOST(request: NextRequest) {
             discounted_price,
             payment_due_days_before,
             whatsapp_group_link
-          )
+          ),
+          payment_transactions ( amount, payment_status, amount_refunded )
         `)
         .eq('id', bookingId)
         .single();
@@ -168,13 +150,11 @@ async function handlePOST(request: NextRequest) {
           tripPrice = tripPriceData?.discounted_price;
         }
         
-        // Price they booked at (not today's trip price), after coupon + wallet.
-        const fullTripPrice = Math.max(0,
-          seatLockBaseOf(booking, { discounted_price: tripPrice })
-          - (parseFloat(booking.coupon_discount) || 0)
-          - (parseFloat(booking.wallet_amount_used) || 0));
-        const paidAmount = parseFloat(booking.payment_amount) || parseFloat(booking.final_amount) || 0;
-        const remainingAmount = Math.max(0, fullTripPrice - paidAmount);
+        // Price they booked at (not today's trip price), after coupon + wallet,
+        // incl. add-ons; paid = verified ledger money. Same math as the site.
+        const seatMoney = moneyOf(booking, { discounted_price: tripPrice });
+        const paidAmount = seatMoney.paid;
+        const remainingAmount = seatMoney.remaining;
 
         // Deadline: per-trip override -> global setting -> 5 days before departure.
         const { resolveDueDate } = await import('@/lib/payment-due');
@@ -215,7 +195,7 @@ async function handlePOST(request: NextRequest) {
             destination: trip.destination,
             startDate: effStart || trip.start_date,
             endDate: effEnd,
-            totalAmount: booking.payment_amount || booking.final_amount,
+            totalAmount: moneyOf(booking, trip).paid || booking.payment_amount || booking.final_amount,
             whatsappGroupLink: trip.whatsapp_group_link,
             pickupPoint: booking.pickup_point || undefined,
           }

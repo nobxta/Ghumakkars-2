@@ -1,12 +1,11 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { Eye, EyeOff, RotateCw, ChevronRight, ChevronLeft, CheckCircle, XCircle, Check } from 'lucide-react';
+import { Eye, EyeOff, RotateCw, ChevronRight, ChevronLeft, CheckCircle, XCircle, Check, Loader2 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import AuthShell from '@/components/auth/AuthShell';
-import { suggestEmailFix } from '@/lib/email-typo';
 
 const PURPLE_GRAD = 'linear-gradient(135deg,#7C3AED,#9333EA)';
 const SU_INPUT = 'w-full h-12 px-4 text-sm rounded-[14px] bg-white border-[1.5px] border-[#E2E8F0] text-[#0F172A] placeholder-[#94a3b8] outline-none transition-all focus:border-[#7C3AED] focus:ring-[3px] focus:ring-[rgba(124,58,237,0.1)]';
@@ -21,8 +20,10 @@ export default function SignUpClient() {
   const [lastName, setLastName] = useState('');
   const [email, setEmail] = useState('');
   // Address the user chose to keep despite a typo suggestion
-  const [keptEmail, setKeptEmail] = useState('');
-  const [emailTouched, setEmailTouched] = useState(false);
+  // Server check: can this email's domain receive mail? Keyed by address.
+  const [domainChecks, setDomainChecks] = useState<Record<string, { status: 'ok' | 'no_mail' | 'unknown'; message: string | null }>>({});
+  const [checkingEmail, setCheckingEmail] = useState('');
+  const emailInputRef = useRef<HTMLInputElement>(null);
   const [phone, setPhone] = useState('');
   const [referralCodeInput, setReferralCodeInput] = useState(referralCode);
   
@@ -72,6 +73,37 @@ export default function SignUpClient() {
     }
   }, [resendTimer]);
 
+  const checkEmailDomain = async (address: string) => {
+    if (domainChecks[address]) return domainChecks[address];
+    setCheckingEmail(address);
+    try {
+      const res = await fetch('/api/auth/check-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: address }),
+      });
+      const data = await res.json();
+      const result = { status: data.status ?? 'unknown', message: data.message ?? null };
+      setDomainChecks((prev) => ({ ...prev, [address]: result }));
+      return result;
+    } catch {
+      return { status: 'unknown' as const, message: null };
+    } finally {
+      setCheckingEmail((c) => (c === address ? '' : c));
+    }
+  };
+
+  // Check the email's domain shortly after the user stops typing
+  useEffect(() => {
+    const address = email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/.test(address)) return;
+    const t = setTimeout(() => {
+      void checkEmailDomain(address);
+    }, 700);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [email]);
+
   // Step 3: reveal OTP input only after short "code sent" animation
   useEffect(() => {
     if (step !== 3) {
@@ -109,9 +141,10 @@ export default function SignUpClient() {
       return;
     }
 
-    if (suggestEmailFix(trimmedEmail) && keptEmail !== trimmedEmail) {
-      setEmailTouched(true);
-      setError('Please check your email address — we send your verification code there.');
+    const lowerEmail = trimmedEmail.toLowerCase();
+    const domainCheck = await checkEmailDomain(lowerEmail);
+    if (domainCheck.status === 'no_mail') {
+      emailInputRef.current?.focus();
       return;
     }
 
@@ -496,33 +529,45 @@ export default function SignUpClient() {
 
         <div>
           <label className="block text-sm font-semibold text-[#0F172A] mb-1.5">Email address</label>
-          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} onBlur={() => setEmailTouched(true)} required placeholder="you@example.com" className={SU_INPUT} />
           {(() => {
-            const typed = email.trim();
-            const fix = emailTouched && keptEmail !== typed ? suggestEmailFix(typed) : null;
-            if (!fix) return null;
+            const typed = email.trim().toLowerCase();
+            const check = domainChecks[typed];
+            const noMail = check?.status === 'no_mail';
+            const ok = check?.status === 'ok';
+            const checking = checkingEmail === typed;
+            const border = noMail
+              ? 'border-[#EF4444] focus:border-[#EF4444] focus:ring-[rgba(239,68,68,0.1)]'
+              : '';
             return (
-              <div className="mt-2 rounded-[12px] border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2.5 text-xs text-[#92400E]">
-                <p>
-                  Did you mean <span className="font-semibold break-all">{fix}</span>?
-                </p>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => { setEmail(fix); setError(''); }}
-                    className="rounded-full bg-[#7C3AED] px-3 py-1 font-semibold text-white hover:opacity-90"
-                  >
-                    Use {fix}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { setKeptEmail(typed); setError(''); }}
-                    className="rounded-full border border-[#E2E8F0] bg-white px-3 py-1 font-semibold text-[#475569] hover:bg-[#F8FAFC]"
-                  >
-                    No, keep mine
-                  </button>
+              <>
+                <div className="relative">
+                  <input
+                    ref={emailInputRef}
+                    type="email"
+                    inputMode="email"
+                    autoComplete="email"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    required
+                    placeholder="you@example.com"
+                    aria-invalid={noMail || undefined}
+                    aria-describedby="email-hint"
+                    className={`${SU_INPUT.replace('px-4', 'pl-4 pr-11')} ${border}`}
+                  />
+                  <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2">
+                    {checking && <Loader2 className="h-4 w-4 animate-spin text-[#94a3b8]" />}
+                    {!checking && noMail && <XCircle className="h-4 w-4 text-[#EF4444]" />}
+                    {!checking && ok && <CheckCircle className="h-4 w-4 text-[#10B981]" />}
+                  </span>
                 </div>
-              </div>
+                <div id="email-hint" aria-live="polite">
+                  {noMail && (
+                    <p className="mt-1.5 text-[13px] leading-5 text-[#DC2626]">{check?.message}</p>
+                  )}
+                </div>
+              </>
             );
           })()}
         </div>

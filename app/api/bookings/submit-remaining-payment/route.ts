@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { internalFetchHeaders } from '@/lib/auth-helpers';
+import { notifyBookingStatus } from '@/lib/booking-notify';
 import { withErrorLog } from '@/lib/error-log';
-import { seatLockBaseOf } from '@/lib/booking-money';
+import { remainingOf } from '@/lib/booking-money';
 
 export const runtime = "nodejs";
 
@@ -31,11 +31,10 @@ async function handlePOST(request: NextRequest) {
 
     // Use admin client to fetch booking and verify ownership
     const adminClient = createAdminClient();
-    
-    // Fetch booking to verify user owns it
+
     const { data: booking, error: bookingError } = await adminClient
       .from('bookings')
-      .select('user_id, trips(discounted_price), number_of_participants, payment_amount, final_amount, total_price, payment_method, coupon_discount, wallet_amount_used, booking_status')
+      .select('user_id, trips(discounted_price), number_of_participants, final_amount, total_price, payment_method, payment_mode, coupon_discount, wallet_amount_used, waived_amount, addons_total, amount_paid, is_offline_booking, booking_status, payment_transactions(amount, payment_status, amount_refunded)')
       .eq('id', bookingId)
       .single();
 
@@ -54,31 +53,17 @@ async function handlePOST(request: NextRequest) {
       );
     }
 
-    // Full amount owed (after coupon + wallet). For seat-lock bookings,
-    // total_price / final_amount only hold the DEPOSIT, so the real trip cost
-    // must come from list price x participants.
-    const tripRel: any = Array.isArray((booking as any).trips) ? (booking as any).trips[0] : (booking as any).trips;
-    const pax = Number(booking.number_of_participants) || 1;
-    const coupon = parseFloat(String(booking.coupon_discount || 0)) || 0;
-    const wallet = parseFloat(String(booking.wallet_amount_used || 0)) || 0;
-    const isSeatLock = booking.payment_method === 'seat_lock' || booking.booking_status === 'seat_locked';
-    const bookingTotal = isSeatLock
-      ? Math.max(0, seatLockBaseOf(booking as any, tripRel) - coupon - wallet)
-      : (parseFloat(String(booking.final_amount || 0)) > 0
-          ? parseFloat(String(booking.final_amount))
-          : Math.max(0, (parseFloat(String(booking.total_price || 0)) || (Number(tripRel?.discounted_price) || 0) * pax) - coupon - wallet));
+    if (!['seat_locked', 'remaining_submitted', 'confirmed', 'on_trip', 'referred'].includes(String(booking.booking_status))) {
+      return NextResponse.json(
+        { error: 'A balance payment can only be submitted for a seat-locked or confirmed booking.' },
+        { status: 400 }
+      );
+    }
 
-    // Money already received = sum of VERIFIED transactions (source of truth),
-    // falling back to the stored payment_amount.
-    const { data: existingTxns } = await adminClient
-      .from('payment_transactions')
-      .select('amount, payment_status')
-      .eq('booking_id', bookingId);
-    const verifiedPaid = (existingTxns || [])
-      .filter((t: any) => t.payment_status === 'verified')
-      .reduce((s: number, t: any) => s + parseFloat(String(t.amount || 0)), 0);
-    const paidAmount = verifiedPaid || parseFloat(String(booking.payment_amount || 0));
-    const remainingAmount = Math.max(0, Math.round(bookingTotal - paidAmount));
+    // Remaining = full price (incl. add-ons, minus coupon/wallet/write-off) minus
+    // money already received — the same math the booking page shows.
+    const tripRel: any = Array.isArray((booking as any).trips) ? (booking as any).trips[0] : (booking as any).trips;
+    const remainingAmount = Math.max(0, Math.round(remainingOf(booking as any, tripRel)));
 
     if (remainingAmount <= 0) {
       return NextResponse.json(
@@ -88,7 +73,7 @@ async function handlePOST(request: NextRequest) {
     }
 
     // Guard against a duplicate remaining submission already awaiting review.
-    const hasPendingRemaining = (existingTxns || []).some(
+    const hasPendingRemaining = ((booking as any).payment_transactions || []).some(
       (t: any) => t.payment_status === 'pending'
     );
     if (hasPendingRemaining) {
@@ -98,24 +83,19 @@ async function handlePOST(request: NextRequest) {
       );
     }
 
-    // Get booking payment mode
-    const { data: bookingDetails } = await adminClient
-      .from('bookings')
-      .select('payment_mode')
-      .eq('id', bookingId)
-      .single();
-
     // Create payment transaction using admin client
     const { error: transactionError } = await adminClient
       .from('payment_transactions')
       .insert([
         {
           booking_id: bookingId,
-          transaction_id: transactionId.trim(),
+          user_id: user.id,
+          transaction_id: String(transactionId).trim().slice(0, 100),
           amount: remainingAmount,
           payment_type: 'remaining',
           payment_status: 'pending',
-          payment_mode: bookingDetails?.payment_mode || 'manual', // Track payment mode
+          // Balance payments are submitted as a UPI/bank reference for review.
+          payment_mode: 'manual',
         },
       ]);
 
@@ -127,52 +107,26 @@ async function handlePOST(request: NextRequest) {
       );
     }
 
-    // Update booking totals
-    const newTotalPaid = paidAmount + remainingAmount;
-    const { error: updateError } = await adminClient
-      .from('bookings')
-      .update({
-        payment_amount: newTotalPaid,
-        final_amount: bookingTotal,
-        payment_status: 'pending',
-        // A partner booking stays with the partner; only its money changes.
-        booking_status: booking.booking_status === 'referred' ? 'referred' : 'remaining_submitted',
-      })
-      .eq('id', bookingId);
-
-    if (updateError) {
-      console.error('Error updating booking:', updateError);
-      return NextResponse.json(
-        { error: updateError.message || 'Failed to update booking' },
-        { status: 500 }
-      );
-    }
-
-    // Send notification email
-    try {
-      const { data: bookingData } = await adminClient
+    // Only the booking status changes here. Money fields stay as they are: the
+    // ledger is the source of truth, and the payment status updates when an
+    // admin verifies (or rejects) this payment.
+    if (booking.booking_status === 'seat_locked') {
+      const { error: updateError } = await adminClient
         .from('bookings')
-        .select('primary_passenger_email, primary_passenger_name, trips(title, destination, start_date, end_date)')
-        .eq('id', bookingId)
-        .single();
+        .update({ booking_status: 'remaining_submitted' })
+        .eq('id', bookingId);
 
-      if (bookingData) {
-        await fetch(`${request.nextUrl.origin}/api/bookings/send-notification`, {
-          method: 'POST',
-          headers: internalFetchHeaders(),
-          body: JSON.stringify({
-            bookingId: bookingId,
-            status: 'pending',
-            tripDetails: bookingData.trips,
-            userEmail: bookingData.primary_passenger_email,
-            userName: bookingData.primary_passenger_name,
-          }),
-        });
+      if (updateError) {
+        console.error('Error updating booking:', updateError);
+        return NextResponse.json(
+          { error: updateError.message || 'Failed to update booking' },
+          { status: 500 }
+        );
       }
-    } catch (emailError) {
-      console.error('Error sending notification email:', emailError);
-      // Don't fail the request if email fails
     }
+
+    // Tell the customer we got it + Telegram approval request for admins.
+    await notifyBookingStatus(request.nextUrl.origin, bookingId, 'pending');
 
     return NextResponse.json({
       success: true,

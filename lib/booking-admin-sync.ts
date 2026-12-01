@@ -10,7 +10,7 @@ import { revalidateTripById } from '@/lib/revalidate-trips';
 
 // Booking statuses that occupy a seat on the trip. Referred bookings do NOT:
 // the partner runs the trip, so the traveller frees their seat on ours.
-export const SEAT_STATUSES = ['confirmed', 'seat_locked', 'on_trip', 'completed'];
+export const SEAT_STATUSES = ['confirmed', 'seat_locked', 'remaining_submitted', 'on_trip', 'completed'];
 // Statuses a payment confirmation must never overwrite (seat holders + partner
 // bookings — a referred customer paying online must stay with the partner).
 export const CLAIM_LOCKED_STATUSES = [...SEAT_STATUSES, 'referred'];

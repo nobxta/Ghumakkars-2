@@ -6,6 +6,7 @@ import { revalidateTripById } from '@/lib/revalidate-trips';
 import { markBookingAddonsPaid } from '@/lib/addons-server';
 import { SEAT_STATUSES } from '@/lib/booking-admin-sync';
 import { withErrorLog } from '@/lib/error-log';
+import { releaseBookingHolds } from '@/lib/booking-holds';
 import { partnerPriceFrom, PARTNER_SETTLEMENT_METHODS } from '@/lib/partner-money';
 
 export const runtime = 'nodejs';
@@ -246,6 +247,17 @@ async function handlePOST(request: NextRequest, { params }: { params: { id: stri
       }
       await adminClient.from('bookings').update(updates).eq('id', id);
 
+      // A cancelled booking gives back the wallet money and coupon use it took.
+      // (Card/UPI money is refunded separately from the Payments screen.)
+      let walletRefunded = 0;
+      if (status === 'cancelled') {
+        try {
+          ({ walletRefunded } = await releaseBookingHolds(adminClient, id));
+        } catch (e) {
+          console.error('manage: releaseBookingHolds failed', e);
+        }
+      }
+
       // Notify only if requested (checkbox) and the status has customer copy.
       const notifiable = ['seat_locked', 'confirmed', 'on_trip', 'completed', 'cancelled'];
       const shouldNotify = body.notify !== false && notifiable.includes(status);
@@ -255,7 +267,7 @@ async function handlePOST(request: NextRequest, { params }: { params: { id: stri
         success: true,
         bookingStatus: status,
         notified: shouldNotify,
-        message: `Booking set to ${status.replace('_', ' ')}${shouldNotify ? ' and customer notified.' : '.'}`,
+        message: `Booking set to ${status.replace('_', ' ')}${shouldNotify ? ' and customer notified.' : '.'}${walletRefunded > 0 ? ` ₹${walletRefunded.toLocaleString('en-IN')} returned to the customer's wallet.` : ''}`,
       });
     }
 

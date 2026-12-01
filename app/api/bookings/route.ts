@@ -5,6 +5,10 @@ import { isValidTripDeparture } from '@/lib/recurrence';
 import { validateAndPriceAddons, writeBookingAddons, passengerNameMap } from '@/lib/addons-server';
 import { withErrorLog } from '@/lib/error-log';
 import { checkCoupon } from '@/lib/coupons';
+import { effectivePerPersonPrice } from '@/lib/early-bird';
+import { SEAT_STATUSES } from '@/lib/booking-admin-sync';
+import { expireStaleOnlineBookings, ONLINE_CHECKOUT_TTL_MS } from '@/lib/booking-holds';
+import { notifyBookingStatus } from '@/lib/booking-notify';
 
 export const runtime = "nodejs";
 
@@ -94,6 +98,34 @@ async function handlePOST(request: NextRequest) {
     const max = Number(trip.max_participants) || 0;
     const requested = Number(number_of_participants) || 1;
 
+    if (passengers.length !== requested) {
+      return NextResponse.json(
+        { error: 'Traveller details do not match the number of travellers. Please refresh and try again.' },
+        { status: 400 }
+      );
+    }
+
+    // Free seats held by checkouts that were abandoned (tab closed etc.).
+    await expireStaleOnlineBookings(adminClient).catch((e) => console.error('expireStaleOnlineBookings:', e));
+
+    // Seats held by bookings that haven't been confirmed yet: offline-payment
+    // requests (manual/cash, waiting for admin) and online checkouts in progress.
+    // Without this, many people could check out at once and all get confirmed
+    // past the trip's limit.
+    const inflightSeats = async (departure: string | null) => {
+      let q = adminClient
+        .from('bookings')
+        .select('number_of_participants, payment_mode, created_at')
+        .eq('trip_id', trip_id)
+        .eq('booking_status', 'pending');
+      if (departure) q = q.eq('departure_date', departure);
+      const { data } = await q;
+      const cutoff = Date.now() - ONLINE_CHECKOUT_TTL_MS;
+      return (data || [])
+        .filter((b: any) => b.payment_mode !== 'razorpay' || new Date(b.created_at).getTime() >= cutoff)
+        .reduce((s: number, b: any) => s + (Number(b.number_of_participants) || 1), 0);
+    };
+
     // ─── Recurring trips: validate the chosen departure + per-batch capacity ───
     let validatedDeparture: string | null = null;
     if (trip.is_recurring) {
@@ -119,10 +151,10 @@ async function handlePOST(request: NextRequest) {
           .select('number_of_participants')
           .eq('trip_id', trip_id)
           .eq('departure_date', validatedDeparture)
-          .in('booking_status', ['confirmed', 'seat_locked', 'pending']);
+          .in('booking_status', SEAT_STATUSES);
         const batchCount = (batchBookings || []).reduce(
           (s: number, b: any) => s + (Number(b.number_of_participants) || 1), 0
-        );
+        ) + await inflightSeats(validatedDeparture);
         if (batchCount + requested > max) {
           return NextResponse.json(
             { error: `Not enough seats for that date. Only ${Math.max(0, max - batchCount)} seat(s) left on ${validatedDeparture}.` },
@@ -132,7 +164,7 @@ async function handlePOST(request: NextRequest) {
       }
     } else {
       // Fixed-date trip: global capacity as before
-      const current = Number(trip.current_participants) || 0;
+      const current = max > 0 ? (Number(trip.current_participants) || 0) + await inflightSeats(null) : 0;
       if (max > 0 && current + requested > max) {
         return NextResponse.json(
           { error: `Not enough seats. Only ${max - current} seat(s) left.` },
@@ -144,15 +176,13 @@ async function handlePOST(request: NextRequest) {
     // ─── Server-side price validation (anti-tampering) ───
     // Never trust client-supplied amounts. Recompute the expected price and
     // verify the claimed discounts actually exist.
-    const perPerson = Number(trip.discounted_price) || 0;
-    // Early bird can lower the per-person price; accept the lower of the two
-    const earlyBirdPrice = Number(trip.early_bird_price) || 0;
-    const minPerPerson = earlyBirdPrice > 0 ? Math.min(perPerson, earlyBirdPrice) : perPerson;
+    // Early-bird price only while its conditions are actually met (same rule
+    // the booking page uses) — it can't be claimed after it has ended.
+    const perPerson = effectivePerPersonPrice(trip);
     const expectedBase = perPerson * requested;
-    const minBase = minPerPerson * requested;
 
     const claimedBaseTotal = Number(total_price);
-    if (claimedBaseTotal < minBase - 1 || claimedBaseTotal > expectedBase + 1) {
+    if (Math.abs(claimedBaseTotal - expectedBase) > 1) {
       return NextResponse.json(
         { error: 'Price mismatch. Please refresh the page and try again.' },
         { status: 400 }
@@ -400,6 +430,13 @@ async function handlePOST(request: NextRequest) {
       } catch (e) {
         console.error('Coupon usage record error:', e);
       }
+    }
+
+    // Offline payments (UPI reference / pay in person) wait for an admin, so tell
+    // the customer we got it and alert admins. Online (Razorpay) bookings are
+    // notified once the payment is confirmed.
+    if (payment_mode === 'manual' || payment_mode === 'cash') {
+      await notifyBookingStatus(request.nextUrl.origin, booking.id, 'pending');
     }
 
     return NextResponse.json(booking);

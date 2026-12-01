@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { requireAdmin, isInternalRequest, internalFetchHeaders } from '@/lib/auth-helpers';
+import { requireAdmin, isInternalRequest } from '@/lib/auth-helpers';
+import { releaseBookingHolds } from '@/lib/booking-holds';
+import { notifyBookingStatus } from '@/lib/booking-notify';
 import { adjustTripSeats, seatDelta } from '@/lib/booking-admin-sync';
 import { withErrorLog } from '@/lib/error-log';
 
@@ -24,6 +26,13 @@ async function handlePOST(request: NextRequest) {
     if (!transactionId || !status) {
       return NextResponse.json(
         { error: 'transactionId and status are required' },
+        { status: 400 }
+      );
+    }
+
+    if (!['verified', 'rejected'].includes(String(status))) {
+      return NextResponse.json(
+        { error: "status must be 'verified' or 'rejected'" },
         { status: 400 }
       );
     }
@@ -86,13 +95,14 @@ async function handlePOST(request: NextRequest) {
       .eq('booking_id', bookingId);
 
     let finalBookingStatus = booking?.booking_status || 'pending';
+    let previousStatus = finalBookingStatus;
     let statusChanged = false;
     if (!paymentsError && allPayments) {
-      const { derivePaymentStatus, fullOwed } = await import('@/lib/booking-money');
+      const { derivePaymentStatus, owedOf } = await import('@/lib/booking-money');
 
       const { data: bookingData } = await adminClient
         .from('bookings')
-        .select('booking_status, payment_method, final_amount, total_price, coupon_discount, wallet_amount_used, addons_total, number_of_participants, trips(discounted_price)')
+        .select('booking_status, payment_method, final_amount, total_price, coupon_discount, wallet_amount_used, waived_amount, addons_total, number_of_participants, trips(discounted_price)')
         .eq('id', bookingId)
         .single();
 
@@ -102,26 +112,34 @@ async function handlePOST(request: NextRequest) {
         .reduce((sum, p) => sum + parseFloat(String(p.amount || 0)), 0);
       const refunded = allPayments.reduce((s, p) => s + parseFloat(String((p as any).amount_refunded || 0)), 0);
       const netPaid = Math.max(0, verifiedPaid - refunded);
-      const owed = fullOwed(bookingData as any, (bookingData as any)?.trips);
+      const owed = owedOf(bookingData as any, (bookingData as any)?.trips);
       const paymentStatus = derivePaymentStatus(netPaid, owed, refunded > 0);
 
       const hasRejected = allPayments.some(p => p.payment_status === 'rejected');
-      const hasVerified = allPayments.some(p => p.payment_status === 'verified');
+      const hasVerified = allPayments.some(p => ['verified', 'partially_refunded', 'refunded'].includes(String(p.payment_status)));
+      const hasPending = allPayments.some(p => p.payment_status === 'pending');
 
       // Decide the operational booking status WITHOUT coupling it to amount paid:
-      //  - a rejected-only booking that never had a verified payment → rejected
-      //  - a brand-new (pending) booking with its first verified payment → seat_locked
+      //  - a new (pending) booking whose only payment was rejected → rejected
+      //  - a new (pending) booking with its first verified payment → seat_locked / confirmed
+      //  - a seat-locked booking whose balance payment was just reviewed
+      //    (remaining_submitted) → confirmed when fully paid, else back to seat_locked
       //  - otherwise leave the admin-controlled status exactly as it is
       let bookingStatus = currentStatus;
-      if (hasRejected && !hasVerified) {
-        bookingStatus = 'rejected';
-      } else if (hasVerified && currentStatus === 'pending') {
-        bookingStatus = paymentStatus === 'paid' && (bookingData as any)?.payment_method !== 'seat_lock'
-          ? 'confirmed'
-          : 'seat_locked';
+      if (currentStatus === 'pending') {
+        if (hasVerified) {
+          bookingStatus = paymentStatus === 'paid' && (bookingData as any)?.payment_method !== 'seat_lock'
+            ? 'confirmed'
+            : 'seat_locked';
+        } else if (hasRejected && !hasPending) {
+          bookingStatus = 'rejected';
+        }
+      } else if (currentStatus === 'remaining_submitted' && !hasPending) {
+        bookingStatus = paymentStatus === 'paid' ? 'confirmed' : 'seat_locked';
       }
       finalBookingStatus = bookingStatus;
       statusChanged = bookingStatus !== currentStatus;
+      previousStatus = currentStatus;
 
       await adminClient
         .from('bookings')
@@ -167,19 +185,17 @@ async function handlePOST(request: NextRequest) {
       }
     }
 
+    // A rejected booking didn't go ahead: give back its wallet money + coupon use.
+    if (statusChanged && finalBookingStatus === 'rejected') {
+      await releaseBookingHolds(adminClient, bookingId).catch((e) => console.error('releaseBookingHolds failed', e));
+    }
+
     // Notify the customer (email + WhatsApp) now that the status is decided.
-    // This route previously updated the booking silently — that's why seat-lock
-    // / confirmed messages weren't going out on payment approval.
-    if (statusChanged && ['seat_locked', 'confirmed', 'rejected'].includes(finalBookingStatus)) {
-      try {
-        await fetch(`${request.nextUrl.origin}/api/bookings/send-notification`, {
-          method: 'POST',
-          headers: internalFetchHeaders(),
-          body: JSON.stringify({ bookingId, status: finalBookingStatus, rejectionReason }),
-        });
-      } catch (e) {
-        console.error('review-payment-transaction: notify failed', e);
-      }
+    // A rejected BALANCE payment (remaining_submitted → seat_locked) sends
+    // nothing automatic: the seat-locked message would be misleading.
+    const balanceRejected = previousStatus === 'remaining_submitted' && finalBookingStatus === 'seat_locked';
+    if (statusChanged && !balanceRejected && ['seat_locked', 'confirmed', 'rejected'].includes(finalBookingStatus)) {
+      await notifyBookingStatus(request.nextUrl.origin, bookingId, finalBookingStatus, rejectionReason);
     }
 
     return NextResponse.json({

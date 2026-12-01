@@ -4,6 +4,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { claimBookingSeats } from '@/lib/booking-admin-sync';
 import { markBookingAddonsPaid } from '@/lib/addons-server';
 import { withErrorLog } from '@/lib/error-log';
+import { notifyBookingStatus, notifyAdminsInfo } from '@/lib/booking-notify';
 
 export const runtime = 'nodejs';
 
@@ -67,10 +68,11 @@ async function handlePOST(request: NextRequest) {
     }
 
     // Confirm + add seats exactly once (a repeated call does nothing).
+    const newStatus = booking.payment_method === 'seat_lock' ? 'seat_locked' : 'confirmed';
     const { claimed } = await claimBookingSeats(admin, bookingId, {
       payment_status: 'paid',
       amount_paid: 0,
-      booking_status: booking.payment_method === 'seat_lock' ? 'seat_locked' : 'confirmed',
+      booking_status: newStatus,
       payment_mode: 'wallet',
     });
     if (!claimed) {
@@ -113,6 +115,10 @@ async function handlePOST(request: NextRequest) {
     } catch (e) {
       console.error('Referral reward processing failed:', e);
     }
+
+    // Customer email/WhatsApp (matching the real status) + admin heads-up.
+    await notifyBookingStatus(request.nextUrl.origin, bookingId, newStatus);
+    await notifyAdminsInfo(bookingId, 'confirmed');
 
     return NextResponse.json({ success: true });
   } catch (error: any) {

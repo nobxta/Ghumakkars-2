@@ -43,3 +43,75 @@ export function getRazorpayWebhookSecret(): string {
 export function getRazorpayPublicKey(): string {
   return getRazorpayConfig().key_id;
 }
+
+/**
+ * Make sure an "authorized" payment is actually captured. If the Razorpay
+ * account doesn't auto-capture, an authorized payment is refunded to the
+ * customer after a few days — so we capture it before confirming a booking.
+ * Returns the (possibly refreshed) payment.
+ */
+export async function ensureCaptured(razorpay: any, payment: any): Promise<any> {
+  if (!payment || payment.status !== 'authorized') return payment;
+  try {
+    return await razorpay.payments.capture(payment.id, payment.amount, payment.currency || 'INR');
+  } catch (e) {
+    // Someone else (auto-capture, the webhook) may have captured it meanwhile.
+    const fresh = await razorpay.payments.fetch(payment.id);
+    if (fresh?.status === 'captured') return fresh;
+    throw e;
+  }
+}
+
+/** The booking a Razorpay order was created for (we put it in the order notes). */
+export async function bookingIdForOrder(razorpay: any, orderId: string): Promise<{ bookingId: string | null; amountPaise: number }> {
+  const order = await razorpay.orders.fetch(orderId);
+  return {
+    bookingId: order?.notes?.bookingId ? String(order.notes.bookingId) : null,
+    amountPaise: Number(order?.amount) || 0,
+  };
+}
+
+const PAID_STATUSES = ['captured', 'authorized'];
+
+/**
+ * Ask Razorpay whether a booking has been paid. Looks at every order created
+ * for the booking (each checkout attempt makes a new one; the receipt is the
+ * booking id) plus any order ids we already know, and returns a successful
+ * payment that covers its whole order.
+ */
+export async function findPaidRazorpayPayment(
+  razorpay: any,
+  bookingId: string,
+  knownOrderIds: Array<string | null | undefined> = [],
+): Promise<{ payment: any; orderAmountPaise: number } | { inProgress: true } | null> {
+  const orders = new Map<string, any>();
+  try {
+    const res: any = await razorpay.orders.all({ receipt: bookingId, count: 25 });
+    for (const o of res?.items || []) orders.set(o.id, o);
+  } catch {
+    // Fall back to the order ids we know about.
+  }
+  for (const id of knownOrderIds) {
+    if (!id || orders.has(id)) continue;
+    try {
+      orders.set(id, await razorpay.orders.fetch(id));
+    } catch {
+      /* ignore */
+    }
+  }
+
+  let inProgress = false;
+  for (const order of orders.values()) {
+    // Only orders our server created for THIS booking.
+    if (String(order?.notes?.bookingId || order?.receipt || '') !== bookingId) continue;
+    const res: any = await razorpay.orders.fetchPayments(order.id);
+    const items = res?.items || [];
+    const paid = items.find(
+      (p: any) => PAID_STATUSES.includes(p.status) && Number(p.amount) >= Number(order.amount),
+    );
+    if (paid) return { payment: paid, orderAmountPaise: Number(order.amount) || 0 };
+    // A payment started but not finished yet (UPI waiting for approval).
+    if (items.some((p: any) => p.status === 'created')) inProgress = true;
+  }
+  return inProgress ? { inProgress: true } : null;
+}

@@ -108,7 +108,7 @@ export default function BookingDetailsPage() {
     setUser(currentUser);
   };
 
-  const fetchBooking = async () => {
+  const fetchBooking = async (skipPaymentCheck = false) => {
     try {
       // Explicit column list — NEVER select internal_notes / referral_* so admin-only
       // data is not exposed to the customer, even in the raw network response.
@@ -158,6 +158,18 @@ export default function BookingDetailsPage() {
       }
 
       setBooking(data as unknown as Booking);
+
+      // Online booking still showing unpaid → ask the server to check with
+      // Razorpay once (catches payments the browser never reported).
+      const d: any = data;
+      if (!skipPaymentCheck && d.payment_mode === 'razorpay' && !d.reference_id && (d.booking_status === 'pending' || (d.booking_status === 'cancelled' && d.payment_status === 'failed'))) {
+        fetch(`/api/bookings/${params.id}/check-payment`, { method: 'POST' })
+          .then((r) => r.json())
+          .then((r) => {
+            if (r?.state === 'paid') fetchBooking(true);
+          })
+          .catch(() => {});
+      }
     } catch (error: any) {
       console.error('Error fetching booking:', error);
       setError(error.message || 'Failed to load booking details');

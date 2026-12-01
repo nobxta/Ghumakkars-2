@@ -40,6 +40,12 @@ async function handlePOST(request: NextRequest) {
       if ((booking as any).user_id !== user.id) {
         return NextResponse.json({ error: 'Unauthorized booking' }, { status: 403 });
       }
+      if ((booking as any).booking_status !== 'pending') {
+        return NextResponse.json(
+          { error: 'This booking can no longer be paid online. Please start a new booking.' },
+          { status: 400 }
+        );
+      }
 
       const expectedPayableNow = payableNowOf(booking as any, (booking as any).trips);
       if (Math.abs(Number(amount) - expectedPayableNow) > 1) {
