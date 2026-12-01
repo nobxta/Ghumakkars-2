@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Bone } from '@/components/ui/Skeleton';
 import SettlementsPanel from '@/components/admin/payments/SettlementsPanel';
+import PaymentLinksPanel from '@/components/admin/payments/PaymentLinksPanel';
+import { RefundsPanel, DisputesPanel } from '@/components/admin/payments/RazorpayListPanel';
 import { ui, Badge, SummaryBar, Field, CardTitle, type Tone } from '@/components/admin/payments/ui';
 import {
   Search, Filter, IndianRupee, CreditCard, RefreshCcw, Eye, X, Check,
@@ -90,6 +92,22 @@ const fmtINR = (n: number | string | null | undefined) =>
 
 const fmtDate = (d: string | null) => d ? new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
 
+const TABS = [
+  ['payments', 'Payments'],
+  ['links', 'Payment Links'],
+  ['refunds', 'Refunds'],
+  ['disputes', 'Disputes'],
+  ['settlements', 'Settlements'],
+] as const;
+type TabKey = (typeof TABS)[number][0];
+const TAB_SUB: Record<TabKey, string> = {
+  payments: '',
+  links: 'Collect balances online with Razorpay payment links',
+  refunds: 'Refund status and bank references from Razorpay',
+  disputes: 'Chargebacks and their response deadlines',
+  settlements: 'Razorpay payouts to your bank, by booking and customer',
+};
+
 export default function AdminPaymentsPage() {
   const [payments, setPayments] = useState<Payment[]>([]);
   const [total, setTotal] = useState(0);
@@ -99,7 +117,7 @@ export default function AdminPaymentsPage() {
   const [method, setMethod] = useState('');
   const [selected, setSelected] = useState<Payment | null>(null);
   const [detail, setDetail] = useState<{ payment: Payment; refunds: Refund[]; razorpay_raw: any; settlements?: SettlementLine[] } | null>(null);
-  const [tab, setTab] = useState<'payments' | 'settlements'>('payments');
+  const [tab, setTab] = useState<TabKey>('payments');
   const [refundOpen, setRefundOpen] = useState(false);
   const [toast, setToast] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
   // Lightweight rows for EVERY matching payment, so the totals aren't limited to
@@ -157,12 +175,13 @@ export default function AdminPaymentsPage() {
 
   // ?tab=settlements opens the Settlements tab directly (and survives reloads).
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get('tab') === 'settlements') setTab('settlements');
+    const t = new URLSearchParams(window.location.search).get('tab');
+    if (TABS.some(([k]) => k === t)) setTab(t as TabKey);
   }, []);
-  const switchTab = (t: 'payments' | 'settlements') => {
+  const switchTab = (t: TabKey) => {
     setTab(t);
     const url = new URL(window.location.href);
-    if (t === 'settlements') url.searchParams.set('tab', 'settlements'); else url.searchParams.delete('tab');
+    if (t !== 'payments') url.searchParams.set('tab', t); else url.searchParams.delete('tab');
     window.history.replaceState(null, '', url.toString());
   };
 
@@ -264,27 +283,36 @@ export default function AdminPaymentsPage() {
           <p className="text-sm text-gray-500 mt-1">
             {tab === 'payments'
               ? <>{total} payments · net <span className="tabular-nums text-gray-700 font-medium">{fmtINR(net)}</span> after refunds</>
-              : 'Razorpay payouts to your bank, by booking and customer'}
+              : TAB_SUB[tab]}
           </p>
         </div>
 
         {/* Tabs */}
-        <div className="flex gap-6 border-b border-gray-200 mb-5" role="tablist">
-          {([['payments', 'Payments'], ['settlements', 'Settlements']] as const).map(([k, label]) => (
-            <button
-              key={k}
-              role="tab"
-              aria-selected={tab === k}
-              onClick={() => switchTab(k)}
-              className={`pb-3 text-sm font-semibold border-b-2 -mb-px transition-colors ${tab === k ? 'border-purple-700 text-gray-900' : 'border-transparent text-gray-500 hover:text-gray-800'}`}
-            >
-              {label}
-            </button>
-          ))}
+        {/* Scrolls sideways on phones instead of wrapping */}
+        <div className="-mx-3 sm:mx-0 mb-5 overflow-x-auto border-b border-gray-200 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div className="flex gap-5 sm:gap-6 px-3 sm:px-0 min-w-max" role="tablist">
+            {TABS.map(([k, label]) => (
+              <button
+                key={k}
+                role="tab"
+                aria-selected={tab === k}
+                onClick={() => switchTab(k)}
+                className={`pb-3 text-sm font-semibold whitespace-nowrap border-b-2 -mb-px transition-colors ${tab === k ? 'border-purple-700 text-gray-900' : 'border-transparent text-gray-500 hover:text-gray-800'}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
 
         {tab === 'settlements' ? (
           <SettlementsPanel onToast={setToast} />
+        ) : tab === 'links' ? (
+          <PaymentLinksPanel />
+        ) : tab === 'refunds' ? (
+          <RefundsPanel />
+        ) : tab === 'disputes' ? (
+          <DisputesPanel />
         ) : (
         <div className="space-y-4">
           <SummaryBar items={[
@@ -558,6 +586,9 @@ export default function AdminPaymentsPage() {
                     <p className="text-sm font-bold text-purple-700 mt-2">Refunded: {fmtINR(detail.payment.amount_refunded)}</p>
                   )}
                 </div>
+
+                {/* What Razorpay charged, and what reaches the bank */}
+                <RazorpayCharges raw={detail.razorpay_raw} amount={Number(detail.payment.amount)} refunded={Number(detail.payment.amount_refunded || 0)} />
 
                 {/* Timeline (Razorpay-style) */}
                 <div>
@@ -842,6 +873,57 @@ function RefundModal({
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Fee, GST and net from Razorpay's payment data, plus bank references. */
+function RazorpayCharges({ raw, amount, refunded }: { raw: any; amount: number; refunded: number }) {
+  if (!raw || raw.fee == null) return null;
+  const fee = Number(raw.fee || 0) / 100;
+  const tax = Number(raw.tax || 0) / 100;
+  const net = amount - fee - refunded;
+  const acq = raw.acquirer_data || {};
+  const refs: [string, string][] = [
+    ['Bank ref (RRN)', acq.rrn],
+    ['UPI transaction id', acq.upi_transaction_id],
+    ['Bank transaction id', acq.bank_transaction_id],
+    ['Auth code', acq.auth_code],
+  ].filter(([, v]) => !!v) as [string, string][];
+  const cell = 'min-w-0 px-3 py-2.5';
+  const rs = (n: number) => '₹' + n.toLocaleString('en-IN', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 });
+  return (
+    <div className="overflow-hidden rounded-2xl border border-gray-200">
+      <div className="grid grid-cols-2 sm:grid-cols-4 divide-x divide-gray-100 bg-gray-50/70">
+        <div className={cell}>
+          <p className="text-[11px] font-medium uppercase tracking-[0.06em] text-gray-500">Paid</p>
+          <p className="truncate text-sm font-semibold tabular-nums text-gray-900">{rs(amount)}</p>
+        </div>
+        <div className={cell}>
+          <p className="text-[11px] font-medium uppercase tracking-[0.06em] text-gray-500">Razorpay fee</p>
+          <p className="truncate text-sm font-semibold tabular-nums text-gray-900">−{rs(fee - tax)}</p>
+        </div>
+        <div className={`${cell} border-t border-gray-100 sm:border-t-0`}>
+          <p className="text-[11px] font-medium uppercase tracking-[0.06em] text-gray-500">GST on fee</p>
+          <p className="truncate text-sm font-semibold tabular-nums text-gray-900">−{rs(tax)}</p>
+        </div>
+        <div className={`${cell} border-t border-gray-100 sm:border-t-0 bg-emerald-50/70`}>
+          <p className="text-[11px] font-medium uppercase tracking-[0.06em] text-emerald-700">You keep</p>
+          <p className="truncate text-sm font-semibold tabular-nums text-emerald-800">{rs(net)}</p>
+        </div>
+      </div>
+      {(refs.length > 0 || raw.international || refunded > 0) && (
+        <div className="space-y-1.5 border-t border-gray-100 px-3 py-2.5 text-xs">
+          {refunded > 0 && <p className="text-gray-500">“You keep” is after {fmtINR(refunded)} refunded. Razorpay doesn't return its fee on refunds.</p>}
+          {raw.international && <p className="font-medium text-amber-700">International card{raw.card?.country ? ` (${raw.card.country})` : ''}: higher fee and higher dispute risk.</p>}
+          {refs.map(([k, v]) => (
+            <div key={k} className="flex items-center justify-between gap-3">
+              <span className="text-gray-500">{k}</span>
+              <span className="truncate font-mono text-gray-700">{v}</span>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

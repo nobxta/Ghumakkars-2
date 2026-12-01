@@ -66,6 +66,21 @@ async function handlePOST(request: NextRequest) {
         await handlePaymentFailed(payload.payment.entity, adminClient);
         break;
 
+      case 'payment_link.paid':
+      case 'payment_link.partially_paid':
+        // Balance payment through an admin-created link (booking id in its notes).
+        if (payload.payment_link?.entity?.notes?.bookingId && payload.payment?.entity) {
+          const { recordPaymentLinkPayment } = await import('@/lib/razorpay-links');
+          await recordPaymentLinkPayment(
+            adminClient,
+            String(payload.payment_link.entity.notes.bookingId),
+            payload.payment.entity,
+            payload.payment_link.entity.id,
+            process.env.NEXT_PUBLIC_APP_URL,
+          );
+        }
+        break;
+
       case 'order.paid':
         if (payload.order?.entity) {
           await handleOrderPaid(payload.order.entity, adminClient);

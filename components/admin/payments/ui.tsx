@@ -3,7 +3,7 @@
  * a dark summary bar, white cards with a header + filter toolbar, and dense tables
  * with tinted status badges. Brand purple is the only accent.
  */
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 
 const TD_BASE = 'px-4 py-3 align-middle';
 
@@ -120,4 +120,74 @@ export function CardTitle({ title, count, sub }: { title: string; count?: number
       {sub && <p className="text-xs text-gray-500 mt-0.5">{sub}</p>}
     </div>
   );
+}
+
+/** Rupees, e.g. ₹12,500. */
+export const fmtINR = (n: number | string | null | undefined) =>
+  '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+
+/** Razorpay timestamps are unix seconds. */
+export const fmtUnix = (s: number | null | undefined, withTime = true) =>
+  s
+    ? new Date(s * 1000).toLocaleString('en-IN', withTime
+        ? { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }
+        : { day: 'numeric', month: 'short', year: 'numeric' })
+    : '—';
+
+/** Empty / error / loading states inside a card. */
+export function CardState({ icon, title, sub, action }: { icon?: ReactNode; title: string; sub?: string; action?: ReactNode }) {
+  return (
+    <div className="px-6 py-14 text-center">
+      {icon && <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-purple-50 text-purple-700">{icon}</div>}
+      <p className="text-sm font-semibold text-gray-900">{title}</p>
+      {sub && <p className="mx-auto mt-1 max-w-sm text-sm text-gray-500">{sub}</p>}
+      {action && <div className="mt-4">{action}</div>}
+    </div>
+  );
+}
+
+/**
+ * Popup: a bottom sheet on phones, a centred dialog from `sm` up. Closes on
+ * the backdrop and Esc, and locks page scroll while open.
+ */
+export function Modal({ open, onClose, title, sub, children, footer, size = 'md' }: {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  sub?: string;
+  children: ReactNode;
+  footer?: ReactNode;
+  size?: 'sm' | 'md' | 'lg';
+}) {
+  useModalEffects(open, onClose);
+  if (!open) return null;
+  const w = size === 'sm' ? 'sm:max-w-md' : size === 'lg' ? 'sm:max-w-2xl' : 'sm:max-w-lg';
+  return (
+    <div className="fixed inset-0 z-[55] flex items-end sm:items-center justify-center bg-black/60 sm:p-4" onClick={onClose} role="dialog" aria-modal="true" aria-label={title}>
+      <div className={`flex w-full ${w} max-h-[92dvh] flex-col rounded-t-2xl sm:rounded-2xl bg-white shadow-2xl`} onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start justify-between gap-3 border-b border-gray-200 px-4 sm:px-5 py-3.5">
+          <div className="min-w-0">
+            <h2 className="text-base font-semibold text-gray-900">{title}</h2>
+            {sub && <p className="mt-0.5 text-xs text-gray-500">{sub}</p>}
+          </div>
+          <button onClick={onClose} aria-label="Close" className="-mr-1 rounded-md p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-700">
+            <svg viewBox="0 0 20 20" className="h-5 w-5" fill="currentColor" aria-hidden="true"><path d="M5.3 5.3a1 1 0 0 1 1.4 0L10 8.6l3.3-3.3a1 1 0 1 1 1.4 1.4L11.4 10l3.3 3.3a1 1 0 0 1-1.4 1.4L10 11.4l-3.3 3.3a1 1 0 0 1-1.4-1.4L8.6 10 5.3 6.7a1 1 0 0 1 0-1.4Z" /></svg>
+          </button>
+        </div>
+        <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4">{children}</div>
+        {footer && <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 border-t border-gray-200 px-4 sm:px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">{footer}</div>}
+      </div>
+    </div>
+  );
+}
+
+function useModalEffects(open: boolean, onClose: () => void) {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', onKey);
+    return () => { document.body.style.overflow = prev; window.removeEventListener('keydown', onKey); };
+  }, [open, onClose]);
 }
