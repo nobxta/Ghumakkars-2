@@ -320,6 +320,9 @@ export default function AdminBookingsPage() {
   const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(false);
   const [rowMenu, setRowMenu] = useState<string | null>(null);
   const [deleteBooking, setDeleteBooking] = useState<Booking | null>(null);
+  // Set when the booking turned out to have money paid (needs typed DELETE).
+  const [paidDelete, setPaidDelete] = useState<{ message: string; held: number } | null>(null);
+  const [deleteTyped, setDeleteTyped] = useState('');
   const [deletingBookingId, setDeletingBookingId] = useState<string | null>(null);
   const [toast, setToast] = useState<Toast>(null);
 
@@ -741,21 +744,37 @@ export default function AdminBookingsPage() {
 
   const requestDeleteBooking = (booking: Booking) => {
     setRowMenu(null);
+    setPaidDelete(null);
+    setDeleteTyped('');
     setDeleteBooking(booking);
   };
 
   const confirmDeleteBooking = async () => {
     if (!deleteBooking || deletingBookingId) return;
+    // Second step for a booking with money paid: must type DELETE.
+    if (paidDelete && deleteTyped.trim().toUpperCase() !== 'DELETE') return;
     setDeletingBookingId(deleteBooking.id);
     try {
-      const response = await fetch(`/api/admin/bookings/${deleteBooking.id}`, {
-        method: 'DELETE',
-      });
+      const response = await fetch(
+        `/api/admin/bookings/${deleteBooking.id}${paidDelete ? '?confirm=paid' : ''}`,
+        { method: 'DELETE' },
+      );
       const payload = await response.json().catch(() => ({}));
+      if (response.status === 409 && payload.code === 'HAS_PAYMENTS' && !paidDelete) {
+        setPaidDelete({ message: payload.error, held: Number(payload.held) || 0 });
+        return;
+      }
       if (!response.ok)
         throw new Error(payload.error || 'Failed to delete booking');
-      setToast({ type: 'success', message: 'Booking deleted.' });
+      setToast({
+        type: 'success',
+        message: paidDelete
+          ? 'Booking deleted. A copy of its payments is kept in the activity log.'
+          : 'Booking deleted.',
+      });
       setDeleteBooking(null);
+      setPaidDelete(null);
+      setDeleteTyped('');
       await fetchBookings();
     } catch (err: any) {
       setToast({
@@ -2261,11 +2280,38 @@ export default function AdminBookingsPage() {
                   <span className="font-semibold text-slate-700">
                     {customerName(deleteBooking)}
                   </span>
-                  . This action cannot be undone. Bookings with money paid can't
-                  be deleted; cancel them instead so the payment stays on record.
+                  . This action cannot be undone.
                 </p>
               </div>
             </div>
+
+            {paidDelete && (
+              <div className="mt-4 rounded-lg border border-rose-200 bg-rose-50 p-3">
+                <p className="text-xs font-bold text-rose-800">
+                  This booking has ₹{paidDelete.held.toLocaleString('en-IN')} paid
+                </p>
+                <p className="mt-1 text-xs leading-relaxed text-rose-700">
+                  Deleting removes its payment records from the website. The money stays
+                  in Razorpay / your account; refund it there if it should go back. A copy
+                  is saved in the admin activity log. Usually it's better to cancel the
+                  booking instead.
+                </p>
+                <label className="mt-3 block">
+                  <span className="text-[11px] font-semibold text-rose-800">
+                    Type DELETE to confirm
+                  </span>
+                  <input
+                    autoFocus
+                    value={deleteTyped}
+                    onChange={(e) => setDeleteTyped(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') confirmDeleteBooking(); }}
+                    autoCapitalize="characters"
+                    autoComplete="off"
+                    className="mt-1 h-9 w-full rounded-lg border border-rose-200 bg-white px-3 text-sm text-slate-900 focus:border-rose-400 focus:outline-none focus:ring-4 focus:ring-rose-500/10"
+                  />
+                </label>
+              </div>
+            )}
 
             <div className="mt-5 flex items-center justify-end gap-2">
               <button
@@ -2278,12 +2324,12 @@ export default function AdminBookingsPage() {
               </button>
               <button
                 type="button"
-                disabled={Boolean(deletingBookingId)}
+                disabled={Boolean(deletingBookingId) || (!!paidDelete && deleteTyped.trim().toUpperCase() !== 'DELETE')}
                 onClick={confirmDeleteBooking}
                 className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-rose-600 px-3.5 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-60 shadow-xs"
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                {deletingBookingId ? 'Deleting...' : 'Delete'}
+                {deletingBookingId ? 'Deleting...' : paidDelete ? 'Delete anyway' : 'Delete'}
               </button>
             </div>
           </div>

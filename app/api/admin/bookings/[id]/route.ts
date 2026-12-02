@@ -127,10 +127,36 @@ export async function DELETE(
       return NextResponse.json({ error: 'Booking not found' }, { status: 404 });
     }
 
-    // Never erase money a customer paid: cancel/refund instead of delete.
+    // A booking with money paid needs a second, explicit confirmation
+    // (?confirm=paid) — the first attempt returns what would be lost.
     const paid = await bookingsHoldingMoney(adminClient, [id]);
+    const confirmedPaid = request.nextUrl.searchParams.get('confirm') === 'paid';
+    if (paid.length && !confirmedPaid) {
+      return NextResponse.json({
+        error: holdingMoneyMessage(paid, 'this booking'),
+        code: 'HAS_PAYMENTS',
+        held: paid[0].held,
+      }, { status: 409 });
+    }
+
+    // Keep a full copy before deleting, so the money trail survives.
     if (paid.length) {
-      return NextResponse.json({ error: holdingMoneyMessage(paid, 'this booking'), code: 'HAS_PAYMENTS' }, { status: 409 });
+      const { data: snapshot } = await adminClient
+        .from('bookings')
+        .select('*, payment_transactions(*)')
+        .eq('id', id)
+        .single();
+      const { error: auditErr } = await adminClient.from('admin_activity_log').insert([{
+        user_id: (snapshot as any)?.user_id || auth.user.id,
+        admin_id: auth.user.id,
+        action_type: 'booking_deleted_with_payments',
+        action_description: `Deleted booking #${id.slice(0, 8)} (${(snapshot as any)?.primary_passenger_name || 'customer'}) with ₹${paid[0].held.toLocaleString('en-IN')} paid`,
+        metadata: { booking: snapshot, held: paid[0].held },
+      }]);
+      // No copy, no delete: the payment records would be lost for good.
+      if (auditErr) {
+        return NextResponse.json({ error: 'Could not save a copy of the payment records, so nothing was deleted. Try again.' }, { status: 500 });
+      }
     }
 
     // Remove dependent payment records first (FK constraint)
