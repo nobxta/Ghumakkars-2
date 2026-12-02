@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { bookingsHoldingMoney, holdingMoneyMessage } from '@/lib/booking-delete-guard';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requireAdmin } from '@/lib/auth-helpers';
 import { authAvatarUrl } from '@/lib/auth-avatar';
@@ -201,6 +202,12 @@ export async function DELETE(
       .eq('user_id', id);
     if (bksErr) throw new Error(`Failed to load bookings: ${bksErr.message}`);
     const bookingIds = (bks || []).map((b: any) => b.id);
+
+    // Never erase money this customer paid.
+    const paid = await bookingsHoldingMoney(admin, bookingIds);
+    if (paid.length) {
+      return NextResponse.json({ error: holdingMoneyMessage(paid, 'this user'), code: 'HAS_PAYMENTS' }, { status: 409 });
+    }
 
     // Payment transactions for this user's bookings first.
     if (bookingIds.length) check('payment records', await admin.from('payment_transactions').delete().in('booking_id', bookingIds));

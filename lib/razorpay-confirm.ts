@@ -127,9 +127,12 @@ export async function recordRazorpayBookingPayment(
     console.error('Referral reward failed:', e);
   }
 
-  if (opts.source !== 'browser') {
+  // The webhook beating the browser is normal now that it works, so only note
+  // payments the browser missed (server check) or that revived a cancelled booking.
+  if (opts.source === 'reconcile' || wasCancelled) {
     await logError({
       category: 'payment',
+      level: wasCancelled ? 'error' : 'warning',
       process: 'Razorpay payment found by server',
       message: `Payment ${p.id} was confirmed by the ${opts.source === 'webhook' ? 'Razorpay webhook' : 'server check with Razorpay'}, not the customer's browser.${wasCancelled ? ' The booking had been auto-cancelled as unpaid and is now restored — check its wallet/coupon discount.' : ''}`,
       bookingId,

@@ -107,7 +107,7 @@ export default function AdminTripsPage() {
           `• Pending / seat-locked: ${pendingBookings}\n` +
           `• Amount received: ₹${totalRevenue.toLocaleString('en-IN')}\n` +
           `• Amount pending: ₹${pendingAmount.toLocaleString('en-IN')}\n\n` +
-          `Deleting will PERMANENTLY remove all bookings and payment records for this trip.\n\n` +
+          `Bookings with money paid can't be deleted: cancel or refund them first. If there are none, deleting removes all of this trip's bookings permanently.\n\n` +
           `Are you absolutely sure?`;
       }
 

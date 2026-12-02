@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { bookingsHoldingMoney, holdingMoneyMessage } from '@/lib/booking-delete-guard';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requireAdmin } from '@/lib/auth-helpers';
 import { adjustTripSeats, occupiesSeat } from '@/lib/booking-admin-sync';
@@ -124,6 +125,12 @@ export async function DELETE(
 
     if (fetchErr || !booking) {
       return NextResponse.json({ error: 'Booking not found' }, { status: 404 });
+    }
+
+    // Never erase money a customer paid: cancel/refund instead of delete.
+    const paid = await bookingsHoldingMoney(adminClient, [id]);
+    if (paid.length) {
+      return NextResponse.json({ error: holdingMoneyMessage(paid, 'this booking'), code: 'HAS_PAYMENTS' }, { status: 409 });
     }
 
     // Remove dependent payment records first (FK constraint)

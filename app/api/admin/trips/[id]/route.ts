@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { bookingsHoldingMoney, holdingMoneyMessage } from '@/lib/booking-delete-guard';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requireAdmin } from '@/lib/auth-helpers';
 import { revalidatePublicTrips } from '@/lib/revalidate-trips';
@@ -167,6 +168,14 @@ export async function DELETE(
         { error: 'This trip has existing bookings. Confirm again with force=true to delete.' },
         { status: 400 }
       );
+    }
+
+    // Never erase money customers paid, even with force.
+    if (bookings && bookings.length > 0) {
+      const paid = await bookingsHoldingMoney(adminClient, bookings.map((b: any) => b.id));
+      if (paid.length) {
+        return NextResponse.json({ error: holdingMoneyMessage(paid, 'this trip'), code: 'HAS_PAYMENTS' }, { status: 409 });
+      }
     }
 
     // Force delete: remove dependent records first

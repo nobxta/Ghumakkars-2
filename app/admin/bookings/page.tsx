@@ -2261,7 +2261,8 @@ export default function AdminBookingsPage() {
                   <span className="font-semibold text-slate-700">
                     {customerName(deleteBooking)}
                   </span>
-                  . This action cannot be undone.
+                  . This action cannot be undone. Bookings with money paid can't
+                  be deleted; cancel them instead so the payment stays on record.
                 </p>
               </div>
             </div>

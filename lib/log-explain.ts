@@ -41,6 +41,24 @@ const has = (text: string, ...words: string[]) => words.some((w) => text.include
 const RULES: Rule[] = [
   // ---------- Payments ----------
   {
+    // Written when the server (webhook or a check with Razorpay) confirmed a
+    // payment instead of the customer's browser. Only a problem when it
+    // revived a booking that had been auto-cancelled as unpaid.
+    when: (_, p) => has(p, 'razorpay payment found by server'),
+    explain: (l) => (l.details?.was_cancelled
+      ? {
+          kind: 'problem',
+          title: 'Paid booking was restored after auto-cancel',
+          action: 'Open the booking and check its wallet and coupon discount; they were given back when it was cancelled.',
+        }
+      : {
+          kind: 'routine',
+          title: 'Payment confirmed by the server',
+          summary: "The customer paid, but their browser didn't report it (often the UPI app switch reloads the page). The website checked with Razorpay and confirmed the booking itself.",
+          action: 'Nothing to do. The booking is confirmed.',
+        }),
+  },
+  {
     when: (_, p) => has(p, 'record successful payment'),
     explain: () => ({
       kind: 'problem',
