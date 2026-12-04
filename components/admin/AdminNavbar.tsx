@@ -19,6 +19,7 @@ import {
 import { adminBreadcrumb } from '@/components/admin/adminNav';
 import CommandSearch from '@/components/admin/live/CommandSearch';
 import NotificationBell from '@/components/admin/live/NotificationBell';
+import { ThemeToggle } from '@/components/admin/AdminTheme';
 import { useAdminLive } from '@/components/admin/live/AdminLiveProvider';
 
 interface AdminNavbarProps {
@@ -184,6 +185,8 @@ export default function AdminNavbar({ onMenuToggle, isCollapsed = false }: Admin
             >
               <Search className="h-[18px] w-[18px]" />
             </button>
+
+            <ThemeToggle />
 
             <NotificationBell />
 

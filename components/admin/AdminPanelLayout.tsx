@@ -6,6 +6,7 @@ import AdminNavbar from '@/components/admin/AdminNavbar';
 import AdminSidebar from '@/components/admin/AdminSidebar';
 import AdminBottomNav from '@/components/admin/AdminBottomNav';
 import AdminLiveProvider from '@/components/admin/live/AdminLiveProvider';
+import { AdminThemeProvider, ADMIN_THEME_BOOT } from '@/components/admin/AdminTheme';
 
 const COLLAPSE_KEY = 'gk_admin_sidebar_collapsed';
 
@@ -52,6 +53,8 @@ export default function AdminPanelLayout({
   useEffect(() => setSidebarOpen(false), [pathname]);
 
   return (
+    <AdminThemeProvider>
+    <script dangerouslySetInnerHTML={{ __html: ADMIN_THEME_BOOT }} />
     <AdminLiveProvider>
     <div className="gk-admin min-h-screen bg-[#F8F9FB] text-slate-900 font-sans antialiased">
       <AdminSidebar
@@ -73,5 +76,6 @@ export default function AdminPanelLayout({
       <AdminBottomNav />
     </div>
     </AdminLiveProvider>
+    </AdminThemeProvider>
   );
 }
