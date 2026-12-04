@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { syncBookingPaymentMirrors } from '@/lib/booking-admin-sync';
 import { markBookingAddonsPaid } from '@/lib/addons-server';
 import { notifyBookingStatus, notifyAdminsInfo } from '@/lib/booking-notify';
+import { ensureCaptured, BALANCE_PURPOSE, balanceReceipt } from '@/lib/razorpay';
 
 /**
  * Razorpay Payment Links are used to collect a booking's BALANCE (the booking is
@@ -19,7 +20,7 @@ export async function recordPaymentLinkPayment(
   admin: SupabaseClient,
   bookingId: string,
   payment: any,
-  linkId: string,
+  linkId: string | null,
   origin?: string | null,
 ): Promise<{ recorded: boolean }> {
   if (!payment?.id || !['captured', 'authorized'].includes(payment.status)) return { recorded: false };
@@ -64,7 +65,7 @@ export async function recordPaymentLinkPayment(
     customer_email: p.email || null,
     customer_phone: p.contact || null,
     paid_at: p.created_at ? new Date(p.created_at * 1000).toISOString() : new Date().toISOString(),
-    razorpay_raw: { ...p, payment_link_id: linkId },
+    razorpay_raw: linkId ? { ...p, payment_link_id: linkId } : p,
   }]).select('id').single();
   if (error || !inserted) return { recorded: false };
 
@@ -120,6 +121,50 @@ export async function recordPaidLink(admin: SupabaseClient, razorpay: any, link:
     if (r.recorded) n++;
   }
   return n;
+}
+
+/**
+ * The customer paid their balance from the booking page (a Razorpay order with
+ * notes.purpose = 'balance'). Capture it if needed, then record it the same way
+ * as a payment-link payment: ledger row, mirrors, confirm when fully paid.
+ * Callers must already have checked the payment belongs to this booking's order.
+ */
+export async function recordBalancePayment(
+  admin: SupabaseClient,
+  razorpay: any,
+  bookingId: string,
+  rawPayment: any,
+  origin?: string | null,
+): Promise<{ recorded: boolean }> {
+  const payment = await ensureCaptured(razorpay, rawPayment);
+  return recordPaymentLinkPayment(admin, bookingId, payment, null, origin);
+}
+
+/**
+ * Ask Razorpay for balance payments on this booking that we haven't recorded
+ * (browser closed after paying, webhook missed) and record them. Returns how
+ * many were recorded, plus whether one is still in progress.
+ */
+export async function reconcileBalancePayments(
+  admin: SupabaseClient,
+  razorpay: any,
+  bookingId: string,
+  origin?: string | null,
+): Promise<{ recorded: number; inProgress: boolean }> {
+  const res: any = await razorpay.orders.all({ receipt: balanceReceipt(bookingId), count: 25 });
+  let recorded = 0;
+  let inProgress = false;
+  for (const order of res?.items || []) {
+    if (order?.notes?.purpose !== BALANCE_PURPOSE || String(order?.notes?.bookingId) !== bookingId) continue;
+    const pays: any = await razorpay.orders.fetchPayments(order.id);
+    for (const p of pays?.items || []) {
+      if (p.status === 'created') inProgress = true;
+      if (!['captured', 'authorized'].includes(p.status) || Number(p.amount) < Number(order.amount)) continue;
+      const r = await recordBalancePayment(admin, razorpay, bookingId, p, origin);
+      if (r.recorded) recorded++;
+    }
+  }
+  return { recorded, inProgress };
 }
 
 /** Indian mobile number in the +91XXXXXXXXXX form Razorpay expects, or undefined. */

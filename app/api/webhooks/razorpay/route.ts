@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import crypto from 'crypto';
 import Razorpay from 'razorpay';
-import { getRazorpayWebhookSecret, getRazorpayConfig, bookingIdForOrder } from '@/lib/razorpay';
+import { getRazorpayWebhookSecret, getRazorpayConfig, bookingIdForOrder, BALANCE_PURPOSE } from '@/lib/razorpay';
 import { recordRazorpayBookingPayment } from '@/lib/razorpay-confirm';
 import { syncRazorpayRefundTotals } from '@/lib/booking-admin-sync';
 import { withErrorLog, logError } from '@/lib/error-log';
@@ -136,6 +136,24 @@ async function handlePaymentSuccess(payment: any, adminClient: any) {
     const config = getRazorpayConfig();
     const razorpay = new Razorpay({ key_id: config.key_id, key_secret: config.key_secret });
     const order = await bookingIdForOrder(razorpay, razorpayOrderId);
+
+    // Balance paid from the booking page: add it to the ledger, don't treat it
+    // as a new booking payment.
+    if (order.purpose === BALANCE_PURPOSE && order.bookingId) {
+      if (order.amountPaise && Number(payment.amount) < order.amountPaise) {
+        await logError({
+          category: 'payment',
+          process: 'Razorpay: balance payment smaller than order',
+          message: `Paid ₹${amount} but the balance order was for ₹${order.amountPaise / 100}. Not recorded — check it manually.`,
+          bookingId: order.bookingId,
+          details: { razorpay_payment_id: razorpayPaymentId, razorpay_order_id: razorpayOrderId },
+        });
+        return;
+      }
+      const { recordBalancePayment } = await import('@/lib/razorpay-links');
+      await recordBalancePayment(adminClient, razorpay, order.bookingId, payment, process.env.NEXT_PUBLIC_APP_URL);
+      return;
+    }
 
     const bookingSelect = 'id, final_amount, total_price, coupon_discount, wallet_amount_used, waived_amount, payment_method, trip_id, number_of_participants, booking_status, payment_status, razorpay_payment_id, addons_total, trips(discounted_price)';
     let booking: any = null;

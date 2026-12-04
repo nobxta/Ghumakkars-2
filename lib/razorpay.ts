@@ -63,15 +63,22 @@ export async function ensureCaptured(razorpay: any, payment: any): Promise<any> 
 }
 
 /** The booking a Razorpay order was created for (we put it in the order notes). */
-export async function bookingIdForOrder(razorpay: any, orderId: string): Promise<{ bookingId: string | null; amountPaise: number }> {
+export async function bookingIdForOrder(razorpay: any, orderId: string): Promise<{ bookingId: string | null; amountPaise: number; purpose: string | null }> {
   const order = await razorpay.orders.fetch(orderId);
   return {
     bookingId: order?.notes?.bookingId ? String(order.notes.bookingId) : null,
     amountPaise: Number(order?.amount) || 0,
+    // 'balance' = the customer paying the rest of a seat-locked booking.
+    purpose: order?.notes?.purpose ? String(order.notes.purpose) : null,
   };
 }
 
 const PAID_STATUSES = ['captured', 'authorized'];
+
+/** Order note marking a customer's balance payment on a seat-locked booking. */
+export const BALANCE_PURPOSE = 'balance';
+/** Receipt shared by every balance order of a booking, so we can list them. */
+export const balanceReceipt = (bookingId: string) => `bal_${bookingId}`.slice(0, 40);
 
 /**
  * Ask Razorpay whether a booking has been paid. Looks at every order created
@@ -104,6 +111,8 @@ export async function findPaidRazorpayPayment(
   for (const order of orders.values()) {
     // Only orders our server created for THIS booking.
     if (String(order?.notes?.bookingId || order?.receipt || '') !== bookingId) continue;
+    // Balance payments are recorded separately (see lib/razorpay-links.ts).
+    if (order?.notes?.purpose === BALANCE_PURPOSE) continue;
     const res: any = await razorpay.orders.fetchPayments(order.id);
     const items = res?.items || [];
     const paid = items.find(
