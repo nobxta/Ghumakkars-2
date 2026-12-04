@@ -5,6 +5,7 @@ import { releaseBookingHolds } from '@/lib/booking-holds';
 import { notifyBookingStatus } from '@/lib/booking-notify';
 import { adjustTripSeats, seatDelta } from '@/lib/booking-admin-sync';
 import { withErrorLog } from '@/lib/error-log';
+import { resolveApprovalAlerts } from '@/lib/telegram';
 
 export const runtime = "nodejs";
 
@@ -198,11 +199,21 @@ async function handlePOST(request: NextRequest) {
       await notifyBookingStatus(request.nextUrl.origin, bookingId, finalBookingStatus, rejectionReason);
     }
 
+    // Rewrite the Telegram alerts for this payment so their Approve/Reject
+    // buttons disappear wherever the decision was made.
+    let reviewerName: string | null = typeof body.reviewerName === 'string' ? body.reviewerName : null;
+    if (!reviewerName && reviewerId) {
+      const { data: rp } = await adminClient.from('profiles').select('first_name, last_name').eq('id', reviewerId).maybeSingle();
+      reviewerName = rp ? `${rp.first_name || ''} ${rp.last_name || ''}`.trim() || null : null;
+    }
+    const telegramUpdated = await resolveApprovalAlerts(transactionId, status, reviewerName ? `${reviewerName}${isInternalRequest(request) ? '' : ' (website)'}` : (isInternalRequest(request) ? null : 'website'));
+
     return NextResponse.json({
       success: true,
       message: `Payment transaction ${status === 'verified' ? 'verified' : 'rejected'} successfully`,
       bookingId,
       bookingStatus: finalBookingStatus,
+      telegramUpdated,
     });
   } catch (error: any) {
     console.error('Error in review payment transaction API:', error);

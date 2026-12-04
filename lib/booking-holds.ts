@@ -97,6 +97,11 @@ export async function cancelUnpaidOnlineBooking(admin: SupabaseClient, bookingId
     .select('id');
   if (!data || data.length === 0) return false;
   await releaseBookingHolds(admin, bookingId);
+  // Heads-up to admins: a warm lead worth following up. Best effort.
+  try {
+    const { notifyAbandonedCheckout } = await import('@/lib/telegram');
+    await notifyAbandonedCheckout(bookingId, reason);
+  } catch { /* ignore */ }
   return true;
 }
 

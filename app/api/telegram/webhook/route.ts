@@ -8,6 +8,7 @@ import {
   answerCallbackQuery,
   editTelegramMessage,
   sendTelegramMessage,
+  buildBookingMessage,
   esc,
 } from '@/lib/telegram';
 
@@ -346,10 +347,11 @@ async function handlePOST(request: NextRequest) {
       if ((action === 'approve' || action === 'reject') && transactionId) {
         const originalText = cq.message?.text || cq.message?.caption || '';
         const reviewStatus = action === 'approve' ? 'verified' : 'rejected';
+        const who = cq.from?.first_name || cq.from?.username || 'admin';
         const res = await fetch(`${baseUrl(request)}/api/admin/bookings/review-payment-transaction`, {
           method: 'POST',
           headers: internalFetchHeaders(),
-          body: JSON.stringify({ transactionId, status: reviewStatus, reviewedBy: null, rejectionReason: action === 'reject' ? 'Rejected by admin on Telegram' : undefined }),
+          body: JSON.stringify({ transactionId, status: reviewStatus, reviewedBy: null, reviewerName: who, rejectionReason: action === 'reject' ? 'Rejected by admin on Telegram' : undefined }),
         });
         const result = await res.json();
         if (!res.ok) { await answerCallbackQuery(cq.id, result.error || 'Failed', token); return NextResponse.json({ ok: true }); }
@@ -364,12 +366,18 @@ async function handlePOST(request: NextRequest) {
           } catch { /* best effort */ }
         }
 
-        const who = cq.from?.first_name || cq.from?.username || 'admin';
-        const stamp = new Date().toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+        const stamp = new Date().toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' });
         const verdict = action === 'approve'
-          ? `\n\n✅ <b>Approved by ${esc(who)}</b> · ${esc(stamp)}\nStatus: <b>${esc(result.bookingStatus)}</b>`
-          : `\n\n❌ <b>Rejected by ${esc(who)}</b> · ${esc(stamp)}`;
-        if (chatId && messageId) await editTelegramMessage(chatId, messageId, `${originalText}${verdict}`, token);
+          ? `✅ <b>APPROVED</b> by ${esc(who)} · ${esc(stamp)}`
+          : `❌ <b>REJECTED</b> by ${esc(who)} · ${esc(stamp)}`;
+        // The review route already rewrote every stored copy of this alert;
+        // only older alerts (sent before message ids were stored) need this.
+        if (chatId && messageId && !result.telegramUpdated) {
+          // Rebuild from fresh data so formatting survives and paid/due reflect the decision.
+          const rebuilt = result.bookingId ? await buildBookingMessage(result.bookingId, verdict).catch(() => null) : null;
+          if (rebuilt) await editTelegramMessage(chatId, messageId, rebuilt.text, token, rebuilt.replyMarkup);
+          else await editTelegramMessage(chatId, messageId, `${esc(originalText)}\n\n${verdict}`, token);
+        }
         await answerCallbackQuery(cq.id, action === 'approve' ? 'Approved ✅' : 'Rejected ❌', token);
       }
       return NextResponse.json({ ok: true });
