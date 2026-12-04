@@ -48,14 +48,14 @@ export default async function TripsPage() {
   );
 
   return (
-    <div className="min-h-screen bg-white pt-16 pb-24 md:pb-12">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-8">
-        <div className="mb-3 sm:mb-6">
+    <div className="min-h-screen bg-gray-50 pt-16 pb-24 md:pb-12">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 sm:pt-8">
+        <div className="mb-4 sm:mb-6">
           <h1 className="text-2xl sm:text-[32px] font-bold text-slate-900 tracking-tight leading-tight">
-            Explore Trips
+            Explore trips
           </h1>
-          <p className="hidden sm:block mt-1 text-[15px] text-slate-500">
-            Discover amazing destinations and book your next adventure.
+          <p className="mt-1 text-sm sm:text-[15px] text-slate-500">
+            Small-group trips across India. Reserve your seat with a small amount and pay the rest later.
           </p>
         </div>
 

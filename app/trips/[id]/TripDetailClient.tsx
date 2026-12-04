@@ -7,6 +7,7 @@ import { createClient, getSessionUser } from '@/lib/supabase/client';
 import { IMG } from '@/lib/image';
 import { getSiteUrl } from '@/lib/site-url';
 import { scheduleLabel } from '@/lib/recurrence';
+import TripCard, { type Trip as CardTrip } from '@/components/trips/TripCard';
 import { MapPin, Clock, Users, IndianRupee, Tag, ArrowLeft, Calendar, Check, AlertCircle, Star, Shield, Heart, Sparkles, Plane, Hotel, UtensilsCrossed, X, CheckCircle, Lock, Share2, ChevronDown, ChevronUp, MessageCircle, Copy, Image as ImageIcon, Phone } from 'lucide-react';
 
 interface ItineraryDay {
@@ -65,7 +66,9 @@ interface Trip {
 // Client island for the trip detail page. The trip is fetched on the server
 // (see page.tsx) and passed in as a prop — this component only owns the
 // interactive UI (gallery/lightbox, itinerary accordion, share, book-now auth).
-export default function TripDetailClient({ trip }: { trip: Trip }) {
+export type NearbyGroup = { title: string; trips: CardTrip[] };
+
+export default function TripDetailClient({ trip, nearby = [] }: { trip: Trip; nearby?: NearbyGroup[] }) {
   const params = useParams();
   const router = useRouter();
   const [user, setUser] = useState<any>(null);
@@ -841,6 +844,26 @@ export default function TripDetailClient({ trip }: { trip: Trip }) {
             </div>
           </div>
         </div>
+
+        {/* More trips in the same region, then nearby regions */}
+        {nearby.map((g) => (
+          <section key={g.title} className="mt-10 sm:mt-12" aria-labelledby={`nearby-${g.title}`}>
+            <div className="flex items-end justify-between gap-3 mb-4">
+              <h2 id={`nearby-${g.title}`} className="text-xl sm:text-2xl font-bold tracking-tight text-gray-900">{g.title}</h2>
+              <Link href="/trips" className="shrink-0 text-sm font-semibold text-purple-700 hover:text-purple-800">See all trips</Link>
+            </div>
+            {/* Swipe on phones, grid on larger screens */}
+            <ul className="-mx-4 px-4 sm:mx-0 sm:px-0 flex sm:grid sm:grid-cols-2 xl:grid-cols-3 gap-4 sm:gap-5 overflow-x-auto sm:overflow-visible snap-x snap-mandatory pb-2 sm:pb-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              {g.trips.map((t) => (
+                <li key={t.id} className="w-[82%] max-w-[340px] sm:w-auto sm:max-w-none shrink-0 snap-start flex">
+                  <div className="flex-1 flex flex-col [&>article]:flex-1">
+                    <TripCard trip={t} />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
       </div>
 
       {/* Lightbox for gallery */}

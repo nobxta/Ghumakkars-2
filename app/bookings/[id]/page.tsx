@@ -7,8 +7,8 @@ import { createClient, getSessionUser } from '@/lib/supabase/client';
 import {
   ArrowLeft, MapPin, Clock, Users, User, Mail, Phone, Heart,
   CreditCard, IndianRupee, Lock, CheckCircle,
-  AlertCircle, XCircle, Calendar, Package, Eye, QrCode, Save, Tag,
-  MessageCircle, Download, Sparkles, ChevronRight, Copy, FileText, Check, Printer
+  AlertCircle, XCircle, Calendar, Save, Tag,
+  MessageCircle, Download, Sparkles, ChevronRight, ChevronDown, Check, Printer
 } from 'lucide-react';
 import { IMG } from '@/lib/image';
 import { resolveDueDate } from '@/lib/payment-due';
@@ -79,11 +79,19 @@ export default function BookingDetailsPage() {
   const [booking, setBooking] = useState<Booking | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [paymentSettings, setPaymentSettings] = useState<{ qrUrl?: string; upiId?: string; dueDaysBefore?: number }>({});
+  const [paymentSettings, setPaymentSettings] = useState<{
+    paymentMode?: 'manual' | 'razorpay' | 'both';
+    manualMethods?: Array<{ id: string; upi_id?: string | null; qr_image_url?: string | null }>;
+    dueDaysBefore?: number;
+  }>({});
+  const [payingOnline, setPayingOnline] = useState(false);
+  const [showUpiInstead, setShowUpiInstead] = useState(false);
   const [showPaymentSection, setShowPaymentSection] = useState(false);
   const [transactionId, setTransactionId] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [user, setUser] = useState<any>(null);
+  const [accountAvatar, setAccountAvatar] = useState<string | null>(null);
+  const [showBreakdown, setShowBreakdown] = useState(false);
   const [toast, setToast] = useState<{ type: 'success' | 'error' | 'info'; title: string; message?: string } | null>(null);
 
   useEffect(() => {
@@ -106,6 +114,9 @@ export default function BookingDetailsPage() {
       return;
     }
     setUser(currentUser);
+    // Account photo for the traveller card (falls back to a default person icon).
+    const { data: prof } = await supabase.from('profiles').select('avatar_url').eq('id', currentUser.id).maybeSingle();
+    setAccountAvatar((prof as any)?.avatar_url || (currentUser.user_metadata as any)?.avatar_url || null);
   };
 
   const fetchBooking = async (skipPaymentCheck = false) => {
@@ -170,6 +181,11 @@ export default function BookingDetailsPage() {
           })
           .catch(() => {});
       }
+      // Seat-locked → the balance may have been paid on Razorpay without the
+      // browser telling us (UPI app switch, tab closed). Ask once.
+      if (!skipPaymentCheck && d.booking_status === 'seat_locked' && d.payment_method === 'seat_lock') {
+        checkBalancePayment().then((paid) => { if (paid) fetchBooking(true); });
+      }
     } catch (error: any) {
       console.error('Error fetching booking:', error);
       setError(error.message || 'Failed to load booking details');
@@ -195,9 +211,88 @@ export default function BookingDetailsPage() {
     return Math.round(moneyOf(booking as any, booking.trips as any).remaining);
   };
 
+  const balanceApi = (body: Record<string, unknown>) =>
+    fetch(`/api/bookings/${params.id}/balance-payment`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }).then(async (r) => ({ ok: r.ok, data: await r.json().catch(() => ({})) }));
+
+  const checkBalancePayment = async () => {
+    try {
+      const { data } = await balanceApi({ action: 'check' });
+      return data?.state === 'paid';
+    } catch {
+      return false;
+    }
+  };
+
+  const loadRazorpayScript = () =>
+    new Promise<void>((resolve, reject) => {
+      if ((window as any).Razorpay) return resolve();
+      const script = document.createElement('script');
+      script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+      script.onload = () => resolve();
+      script.onerror = () => reject(new Error('Could not load the payment window. Check your internet and try again.'));
+      document.body.appendChild(script);
+    });
+
+  const balancePaid = async () => {
+    await fetchBooking(true);
+    setToast({ type: 'success', title: 'Payment received', message: 'Your balance is paid and your booking is confirmed. A confirmation is on its way.' });
+  };
+
+  // Balance through Razorpay: the server sets the amount; the payment lands in
+  // the Razorpay account, never a personal UPI.
+  const handlePayOnline = async () => {
+    setPayingOnline(true);
+    setError('');
+    try {
+      const { ok, data: order } = await balanceApi({ action: 'order' });
+      if (!ok) throw new Error(order.error || 'Could not start the payment');
+      await loadRazorpayScript();
+      let completed = false;
+      const rzp = new (window as any).Razorpay({
+        key: order.keyId,
+        amount: order.amount,
+        currency: order.currency,
+        name: 'Ghumakkars',
+        description: order.description,
+        order_id: order.orderId,
+        prefill: order.prefill,
+        theme: { color: '#7c3aed' },
+        handler: async (response: any) => {
+          completed = true;
+          const { ok: verified } = await balanceApi({ action: 'verify', ...response }).catch(() => ({ ok: false }));
+          setPayingOnline(false);
+          if (verified) return balancePaid();
+          // Razorpay took the money; the server check will record it.
+          setToast({ type: 'info', title: 'Payment received', message: 'We are confirming it now, this can take a minute.' });
+          setTimeout(async () => { if (await checkBalancePayment()) balancePaid(); else fetchBooking(true); }, 5000);
+        },
+        modal: {
+          ondismiss: async () => {
+            setPayingOnline(false);
+            if (completed) return;
+            // The payment may have gone through in the UPI app.
+            if (await checkBalancePayment()) return balancePaid();
+            setToast({ type: 'error', title: 'Payment not completed', message: 'If money was deducted, it will show on your booking within a few minutes.' });
+          },
+        },
+      });
+      rzp.on('payment.failed', (r: any) => {
+        setError(r?.error?.description || 'Payment failed. Please try again.');
+      });
+      rzp.open();
+    } catch (e: any) {
+      setPayingOnline(false);
+      setError(e.message || 'Could not start the payment');
+    }
+  };
+
   const handlePayRemaining = async () => {
     if (!transactionId.trim()) {
-      setError('Please enter Transaction ID');
+      setError('Enter the UPI transaction ID (UTR) from your payment receipt');
       return;
     }
 
@@ -232,8 +327,8 @@ export default function BookingDetailsPage() {
       // Show success toast (seat is locked; full payment now awaiting confirmation)
       setToast({
         type: 'success',
-        title: 'Payment submitted — seat locked',
-        message: "We've got your full payment details. Your seat stays locked while our team confirms it, usually within a few hours.",
+        title: 'Payment submitted',
+        message: "Your seat stays reserved while we verify it, usually within a few hours. We'll email you once it's confirmed.",
       });
 
       // Reset form
@@ -250,60 +345,36 @@ export default function BookingDetailsPage() {
     }
   };
 
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'confirmed':
-        return 'bg-green-100 text-green-700 border-green-200';
-      case 'seat_locked':
-        return 'bg-orange-100 text-orange-700 border-orange-200';
-      case 'pending':
-        return 'bg-yellow-100 text-yellow-700 border-yellow-200';
-      case 'remaining_submitted':
-        return 'bg-blue-100 text-blue-700 border-blue-200';
-      case 'cancelled':
-      case 'rejected':
-        return 'bg-red-100 text-red-700 border-red-200';
-      default:
-        return 'bg-gray-100 text-gray-700 border-gray-200';
-    }
-  };
-
-  const getStatusIcon = (status: string) => {
-    switch (status) {
-      case 'confirmed':
-        return <CheckCircle className="h-5 w-5 text-green-600" />;
-      case 'seat_locked':
-        return <Lock className="h-5 w-5 text-orange-600" />;
-      case 'pending':
-        return <Clock className="h-5 w-5 text-yellow-600" />;
-      case 'remaining_submitted':
-        return <Clock className="h-5 w-5 text-blue-600" />;
-      case 'cancelled':
-      case 'rejected':
-        return <XCircle className="h-5 w-5 text-red-600" />;
-      default:
-        return <Clock className="h-5 w-5 text-gray-600" />;
-    }
-  };
-
   if (loading) {
     return <BookingDetailSkeleton />;
   }
 
   if (error && !booking) {
+    const notYours = error === 'Unauthorized access' || /0 rows|single JSON/i.test(error);
     return (
-      <div className="min-h-screen pt-16 pb-20 flex items-center justify-center bg-gradient-to-b from-purple-50/50 via-white to-purple-50/30 px-4">
-        <div className="text-center max-w-md">
-          <AlertCircle className="h-16 w-16 text-red-500 mx-auto mb-4" />
-          <h2 className="text-2xl font-bold text-gray-900 mb-2">Error</h2>
-          <p className="text-gray-600 mb-6">{error}</p>
-          <Link
-            href="/bookings"
-            className="inline-flex items-center space-x-2 bg-purple-600 text-white px-6 py-3 rounded-lg font-medium hover:bg-purple-700 transition-colors"
-          >
-            <ArrowLeft className="h-5 w-5" />
-            <span>Back to Bookings</span>
-          </Link>
+      <div className="min-h-screen pt-16 pb-20 flex items-center justify-center bg-gray-50 px-4">
+        <div className="text-center max-w-md bg-white border border-gray-200/80 rounded-2xl shadow-sm p-8 shadow-sm">
+          <div className="w-14 h-14 rounded-full bg-red-50 flex items-center justify-center mx-auto mb-4">
+            <AlertCircle className="h-7 w-7 text-red-500" />
+          </div>
+          <h2 className="text-xl font-bold text-gray-900 mb-2">
+            {notYours ? 'Booking not found' : 'Could not load this booking'}
+          </h2>
+          <p className="text-sm text-gray-600 mb-6 leading-relaxed">
+            {notYours
+              ? 'This booking is not linked to the account you are signed in with. Please sign in with the account you booked from.'
+              : 'Please check your connection and try again.'}
+          </p>
+          <div className="flex flex-col sm:flex-row gap-2 justify-center">
+            <Link href="/bookings" className="inline-flex items-center justify-center gap-2 bg-purple-700 text-white px-5 py-2.5 rounded-xl text-sm font-semibold hover:bg-purple-800 transition-colors">
+              <ArrowLeft className="h-4 w-4" /> My bookings
+            </Link>
+            {!notYours && (
+              <button onClick={() => window.location.reload()} className="inline-flex items-center justify-center px-5 py-2.5 rounded-xl text-sm font-semibold bg-gray-100 text-gray-800 hover:bg-gray-200">
+                Try again
+              </button>
+            )}
+          </div>
         </div>
       </div>
     );
@@ -324,16 +395,40 @@ export default function BookingDetailsPage() {
     && booking.payment_method === 'seat_lock'
     && remainingAmount > 0
     && !hasPendingTxn;
+  // Razorpay mode → the balance goes through Razorpay, never a personal UPI.
+  const onlineBalance = paymentSettings.paymentMode === 'razorpay' || paymentSettings.paymentMode === 'both';
+  // The UPI / QR set to receive payments in admin Settings (manual / both mode only).
+  const receivingUpi = paymentSettings.paymentMode !== 'razorpay' ? paymentSettings.manualMethods?.[0] : undefined;
 
   // ─────────── derived display values ───────────
   const trip = booking.trips;
   // Customer-facing status: a "referred" booking reads as a normal Confirmed booking;
   // partner/commission/internal data is never sent to or shown to the customer.
   const status = customerBookingStatus(booking.booking_status);
+  const isClosed = status === 'cancelled' || status === 'rejected';
+  const isActiveBooking = ['confirmed', 'seat_locked', 'on_trip', 'completed'].includes(status);
   const shortId = booking.id.slice(0, 8).toUpperCase();
   const coverImage = trip?.cover_image_url || trip?.image_url || (trip?.gallery_images?.[0]) || '';
-  const fmtDate = (d?: string) => d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
-  const fmtDateShort = (d?: string) => d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '—';
+
+  // Date-only values ("2026-12-10") are read as LOCAL dates. `new Date('2026-12-10')`
+  // is UTC midnight, which shows the previous day for anyone west of UTC.
+  const parseDay = (v?: string | null): Date | null => {
+    if (!v) return null;
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v);
+    if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    const d = new Date(v);
+    return Number.isNaN(d.getTime()) ? null : d;
+  };
+  const fmtDate = (d?: string | Date | null) => {
+    const x = d instanceof Date ? d : parseDay(d);
+    return x ? x.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+  };
+  const fmtDateShort = (d?: string | null) => {
+    const x = parseDay(d);
+    return x ? x.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '—';
+  };
+  const fmtDateShortD = (d?: Date | null) => d ? d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '—';
+  const inr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
 
   // For recurring trips, the real travel dates come from the booking's chosen
   // departure_date + the trip's duration, not the (null) trip start/end.
@@ -352,10 +447,9 @@ export default function BookingDetailsPage() {
 
   // ── Trip phase (date-only, so "today" is correct regardless of time) ──
   const dayMs = 86400000;
-  const midnight = (v?: string) => { if (!v) return null; const d = new Date(v); if (Number.isNaN(d.getTime())) return null; d.setHours(0, 0, 0, 0); return d; };
   const todayMid = (() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; })();
-  const startMid = midnight(effectiveStart);
-  const endMid = midnight(effectiveEnd) || startMid;
+  const startMid = parseDay(effectiveStart);
+  const endMid = parseDay(effectiveEnd) || startMid;
   const daysToStart = startMid ? Math.round((startMid.getTime() - todayMid.getTime()) / dayMs) : null;
   const totalDays = (startMid && endMid) ? Math.round((endMid.getTime() - startMid.getTime()) / dayMs) + 1 : (trip?.duration_days || 1);
   const dayOfTrip = startMid ? Math.round((todayMid.getTime() - startMid.getTime()) / dayMs) + 1 : 0;
@@ -365,39 +459,48 @@ export default function BookingDetailsPage() {
     if (!startMid) return 'unknown';
     if (endMid && todayMid.getTime() > endMid.getTime()) return 'ended';
     if (todayMid.getTime() < startMid.getTime()) return 'upcoming';
-    // today is within [start, end]
     if (endMid && todayMid.getTime() === endMid.getTime()) return 'lastday';
     if (todayMid.getTime() === startMid.getTime()) return 'today';
     return 'ongoing';
   })();
 
+  // Trip-phase wording only makes sense for a live booking — a cancelled booking
+  // whose dates have passed must never read "Completed".
   const isUpcoming = tripPhase === 'upcoming';
-  const isStartingSoon = isUpcoming && (daysToStart != null && daysToStart <= 7);
-  const isPast = tripPhase === 'ended';
-  const isLive = tripPhase === 'today' || tripPhase === 'ongoing' || tripPhase === 'lastday';
+  const isStartingSoon = isActiveBooking && isUpcoming && (daysToStart != null && daysToStart <= 7);
+  const isPast = isActiveBooking && tripPhase === 'ended';
+  const isLive = isActiveBooking && (tripPhase === 'today' || tripPhase === 'ongoing' || tripPhase === 'lastday');
 
-  // Headline shown in the hero badge for each phase.
-  const phaseBadge: { kicker: string; big: string } = (() => {
+  const phaseBadge: { kicker: string; big: string } | null = (() => {
+    if (!isActiveBooking) return null;
     const dayN = Math.min(Math.max(dayOfTrip, 1), totalDays);
     switch (tripPhase) {
       case 'upcoming':
-        return { kicker: 'Starting Soon', big: daysToStart === 1 ? 'Tomorrow' : `${daysToStart} days left` };
+        if (daysToStart === 1) return { kicker: 'Trip starts', big: 'Tomorrow' };
+        return { kicker: isStartingSoon ? 'Starting soon' : 'Trip starts in', big: `${daysToStart} days` };
       case 'today':
-        return { kicker: 'On Trip', big: `Day 1 of ${totalDays} 🎉` };
+        return { kicker: 'On trip', big: `Day 1 of ${totalDays}` };
       case 'ongoing':
-        return { kicker: 'On Trip', big: `Day ${dayN} of ${totalDays}` };
+        return { kicker: 'On trip', big: `Day ${dayN} of ${totalDays}` };
       case 'lastday':
-        return { kicker: 'On Trip', big: 'Final day 👋' };
+        return { kicker: 'On trip', big: 'Final day' };
       case 'ended':
-        return { kicker: '', big: 'Completed ✓' };
+        return { kicker: 'Trip', big: 'Completed' };
       default:
-        return { kicker: '', big: '' };
+        return null;
     }
   })();
 
+  const primaryEmail = String(booking.primary_passenger_email || '').trim().toLowerCase();
+  const primaryIsAccount = !primaryEmail || primaryEmail === String(user?.email || '').trim().toLowerCase();
+
+  // One short line for the photo badge: "In 12 days", "Starts tomorrow", "Day 3 of 7"…
+  const photoBadge: string | null = !phaseBadge ? null
+    : tripPhase === 'upcoming' ? (daysToStart === 1 ? 'Starts tomorrow' : `In ${phaseBadge.big}`)
+    : phaseBadge.big;
+
   // Filter primary out of the passengers array — many old bookings stored
   // the primary as the first passenger entry too, causing the duplicate.
-  const primaryDigits = String(booking.primary_passenger_phone || '').replace(/\D/g, '');
   const primaryName = (booking.primary_passenger_name || '').trim().toLowerCase();
   const additionalPassengers: any[] = Array.isArray(booking.passengers)
     ? booking.passengers.filter((p: any) => {
@@ -438,14 +541,11 @@ export default function BookingDetailsPage() {
   const pendingCash = isPendingCashBooking(booking as any);
   const dueNow = pendingCash ? payableNowOf(booking as any, trip as any) : 0;
   const remainingAfterDueNow = Math.max(0, offlineRemaining - dueNow);
-  const showOfflineBalance = offlineRemaining > 0 && !['cancelled', 'rejected'].includes(status) && !hasPendingTxn;
 
-  const maskPhone = (p?: string) => {
-    if (!p) return '—';
-    const s = String(p).replace(/\D/g, '');
-    if (s.length < 4) return s;
-    return s.slice(0, 2) + 'XXXXX' + s.slice(-3);
-  };
+  // One due date for the whole page (same rule as emails: per-trip → global → 5 days).
+  const payBefore = resolveDueDate(startMid, trip?.payment_due_days_before, paymentSettings.dueDaysBefore);
+  const fmtPay = payBefore ? fmtDate(payBefore) : null;
+
   const maskAadhaar = (a?: string) => {
     if (!a) return '—';
     const s = String(a).replace(/\s/g, '');
@@ -455,31 +555,58 @@ export default function BookingDetailsPage() {
 
   const statusTheme = (() => {
     switch (status) {
-      case 'confirmed':  return { bg: 'bg-green-100', text: 'text-green-800', dot: 'bg-green-500', label: 'Confirmed', icon: <CheckCircle className="h-3.5 w-3.5" /> };
-      case 'seat_locked': return { bg: 'bg-orange-100', text: 'text-orange-800', dot: 'bg-orange-500', label: 'Seat Locked', icon: <Lock className="h-3.5 w-3.5" /> };
-      case 'remaining_submitted': return { bg: 'bg-blue-100', text: 'text-blue-800', dot: 'bg-blue-500', label: 'Seat locked · confirming payment', icon: <Clock className="h-3.5 w-3.5" /> };
-      case 'pending':    return { bg: 'bg-yellow-100', text: 'text-yellow-800', dot: 'bg-yellow-500', label: 'Under review', icon: <Clock className="h-3.5 w-3.5" /> };
+      case 'confirmed':   return { chip: 'bg-green-50 text-green-800 ring-green-200', label: 'Confirmed', icon: <CheckCircle className="h-3.5 w-3.5" /> };
+      case 'on_trip':     return { chip: 'bg-blue-50 text-blue-800 ring-blue-200', label: 'On trip', icon: <MapPin className="h-3.5 w-3.5" /> };
+      case 'completed':   return { chip: 'bg-purple-50 text-purple-800 ring-purple-200', label: 'Completed', icon: <CheckCircle className="h-3.5 w-3.5" /> };
+      case 'seat_locked': return booking.booking_status === 'remaining_submitted'
+        ? { chip: 'bg-blue-50 text-blue-800 ring-blue-200', label: 'Verifying payment', icon: <Clock className="h-3.5 w-3.5" /> }
+        : { chip: 'bg-amber-50 text-amber-800 ring-amber-200', label: 'Seat reserved', icon: <Lock className="h-3.5 w-3.5" /> };
+      case 'pending':     return { chip: 'bg-yellow-50 text-yellow-800 ring-yellow-200', label: 'Under review', icon: <Clock className="h-3.5 w-3.5" /> };
       case 'cancelled':
-      case 'rejected':   return { bg: 'bg-red-100', text: 'text-red-800', dot: 'bg-red-500', label: 'Cancelled', icon: <XCircle className="h-3.5 w-3.5" /> };
-      default:           return { bg: 'bg-gray-100', text: 'text-gray-700', dot: 'bg-gray-400', label: status, icon: <Clock className="h-3.5 w-3.5" /> };
+      case 'rejected':    return { chip: 'bg-red-50 text-red-800 ring-red-200', label: status === 'rejected' ? 'Rejected' : 'Cancelled', icon: <XCircle className="h-3.5 w-3.5" /> };
+      default:            return { chip: 'bg-gray-50 text-gray-700 ring-gray-200', label: 'Pending', icon: <Clock className="h-3.5 w-3.5" /> };
     }
   })();
 
-  // Booking progress steps (5-step)
-  const progressSteps = [
-    { key: 'received', label: 'Booking received', done: true },
-    { key: 'paid', label: 'Payment received', done: ['confirmed', 'seat_locked'].includes(status) || paidAmount > 0 },
-    { key: 'reserved', label: 'Seat reserved', done: ['confirmed', 'seat_locked'].includes(status) },
-    { key: 'soon', label: isPast ? 'Trip started' : isLive ? 'Trip in progress' : isStartingSoon ? 'Trip starting soon' : 'Trip starts', done: isPast || isLive, active: isLive || isStartingSoon },
-    { key: 'done', label: 'Trip completed', done: isPast, active: isPast },
+  // Trip status card: one plain-language headline + 4 milestones (no jargon like "booking progress").
+  const seatConfirmed = ['confirmed', 'on_trip', 'completed'].includes(status);
+  const verifying = status === 'pending' || booking.booking_status === 'remaining_submitted' || hasPendingTxn;
+  const journey: { tone: 'green' | 'blue' | 'amber' | 'purple'; title: string; sub: string } = (() => {
+    if (isPast) return { tone: 'purple', title: 'Hope you had a great trip', sub: `Back home on ${fmtDateShortD(endMid)}` };
+    if (isLive) return { tone: 'blue', title: 'Enjoy your trip!', sub: photoBadge || "You're on the trip now" };
+    if (pendingCash) return { tone: 'amber', title: 'Pay in cash to confirm', sub: 'Your seat is confirmed once we receive the payment' };
+    if (verifying) return { tone: 'blue', title: "We're verifying your payment", sub: "We'll email you as soon as it's confirmed" };
+    if (status === 'seat_locked') return { tone: 'amber', title: 'Your seat is reserved', sub: payBefore ? `Pay the balance by ${fmtDateShortD(payBefore)} to confirm it` : 'Pay the balance before the trip to confirm it' };
+    return {
+      tone: 'green',
+      title: "You're all set",
+      sub: daysToStart === 1 ? 'Your trip starts tomorrow' : daysToStart != null && daysToStart > 1 ? `Your trip starts in ${daysToStart} days` : 'Your seat is confirmed',
+    };
+  })();
+  const milestones = [
+    { key: 'booked', label: 'Booked', date: fmtDateShort(booking.created_at), done: true, current: false },
+    { key: 'confirmed', label: seatConfirmed ? 'Confirmed' : status === 'seat_locked' && !verifying ? 'Reserved' : 'Confirming', date: null as string | null, done: seatConfirmed, current: !seatConfirmed },
+    { key: 'start', label: 'Trip starts', date: startMid ? fmtDateShortD(startMid) : null, done: isLive || isPast, current: seatConfirmed && !isLive && !isPast },
+    { key: 'end', label: 'Back home', date: endMid ? fmtDateShortD(endMid) : null, done: isPast, current: isLive },
   ];
+  const toneCls = {
+    green: { bar: 'bg-green-500', soft: 'bg-green-200', text: 'text-green-700', dot: 'bg-green-500' },
+    blue: { bar: 'bg-blue-500', soft: 'bg-blue-200', text: 'text-blue-700', dot: 'bg-blue-500' },
+    amber: { bar: 'bg-amber-500', soft: 'bg-amber-200', text: 'text-amber-700', dot: 'bg-amber-500' },
+    purple: { bar: 'bg-purple-600', soft: 'bg-purple-200', text: 'text-purple-700', dot: 'bg-purple-600' },
+  }[journey.tone];
 
   const whatsappLink = trip?.whatsapp_group_link;
   const supportWhatsapp = 'https://wa.me/918218020972';
   const supportPhone = 'tel:+918218020972';
 
-  const copyBookingId = () => {
-    navigator.clipboard?.writeText(booking.id);
+  const copyBookingId = async () => {
+    try {
+      await navigator.clipboard?.writeText(booking.id);
+      setToast({ type: 'success', title: 'Booking ID copied' });
+    } catch {
+      setToast({ type: 'info', title: `Booking ID: #${shortId}` });
+    }
   };
 
   /** Download the official ticket PDF — the exact same file sent on WhatsApp. */
@@ -523,12 +650,67 @@ export default function BookingDetailsPage() {
     }
   };
 
+  // ── Payment card config: driven by the MONEY, not just the booking status ──
+  const refundState = paidAmount <= 0 ? 'none' : refundedTotal >= paidAmount - 1 ? 'full' : refundedTotal > 0 ? 'part' : 'pending';
+  const payCfg = (() => {
+    if (status === 'rejected') return { kind: 'rejected', icon: <XCircle className="h-5 w-5" />, title: 'Booking not confirmed', sub: "We couldn't verify your payment", tile: 'bg-red-50 text-red-600' };
+    if (status === 'cancelled') return { kind: 'cancelled', icon: <XCircle className="h-5 w-5" />, title: 'Booking cancelled', sub: { none: 'No payment was made', full: 'Fully refunded', part: 'Partly refunded', pending: 'Refund in progress' }[refundState], tile: 'bg-gray-100 text-gray-600' };
+    if (pendingCash) return { kind: 'cash', icon: <IndianRupee className="h-5 w-5" />, title: 'Pay in cash', sub: 'Your seat is confirmed once we receive it', tile: 'bg-amber-50 text-amber-600' };
+    if (booking.booking_status === 'remaining_submitted' || status === 'pending' || hasPendingTxn) return { kind: 'pending', icon: <Clock className="h-5 w-5" />, title: 'Payment being verified', sub: "We'll email you as soon as it's confirmed", tile: 'bg-blue-50 text-blue-600' };
+    if (showRemainingPayment) return { kind: 'seat_locked', icon: <Lock className="h-5 w-5" />, title: 'Seat reserved', sub: 'Pay the balance to confirm your seat', tile: 'bg-amber-50 text-amber-600' };
+    if (custPaymentStatus === 'paid') return { kind: 'paid', icon: <CheckCircle className="h-5 w-5" />, title: 'Fully paid', sub: 'Thank you for your payment', tile: 'bg-green-50 text-green-600' };
+    return { kind: 'partial', icon: <Clock className="h-5 w-5" />, title: 'Partly paid', sub: 'Your seat is confirmed. Pay the balance before the trip.', tile: 'bg-amber-50 text-amber-600' };
+  })();
+  const balanceLeft = payCfg.kind === 'seat_locked' ? remainingAmount : offlineRemaining;
+  // Each payment on its own line once there is more than one (or for a cancelled booking).
+  const showPaymentList = txns.length > 0;
+  // What is still owed. While a payment is being verified, count it as on its way.
+  const leftToPay = payCfg.kind === 'seat_locked' ? remainingAmount
+    : payCfg.kind === 'pending' ? Math.max(0, finalAmount - paidAmount - submittedPending)
+    : offlineRemaining;
+  const dueBy = payBefore ? `Due by ${fmtDateShortD(payBefore)}` : 'Due before the trip';
+  const leftNote = payCfg.kind === 'cash'
+    ? (remainingAfterDueNow > 0 ? `${inr(dueNow)} in cash now, the rest ${payBefore ? `by ${fmtDateShortD(payBefore)}` : 'before the trip'}` : 'In cash, to confirm your seat')
+    : dueBy;
+  const showPriceDetails = payCfg.kind !== 'cancelled' && payCfg.kind !== 'rejected';
+  const txnStatus = (t: any) => t.payment_status === 'verified' ? { label: 'Received', cls: 'text-green-700' }
+    : t.payment_status === 'pending' ? { label: 'Being verified', cls: 'text-blue-700' }
+    : { label: 'Not accepted', cls: 'text-red-600' };
+  const txnRef = booking.reference_id || booking.transaction_id;
+
+  const perPerson = pax > 0 ? Math.round(totalAmount / pax) : totalAmount;
+  const subtotalRows = (
+    <>
+      <Row label={<span>Trip price <span className="text-gray-400">· {pax} × {inr(perPerson)}</span></span>} value={inr(totalAmount)} />
+      {addonsTotal > 0 && (
+        <Row label={<span className="inline-flex items-center gap-1"><Sparkles className="h-3 w-3 text-purple-600" />Add-ons &amp; upgrades</span>} value={`+${inr(addonsTotal)}`} />
+      )}
+      {couponDiscount > 0 && (
+        <Row tone="text-green-700" label={<span className="inline-flex items-center gap-1"><Tag className="h-3 w-3" />Coupon{booking.coupon_code ? ` (${booking.coupon_code})` : ''}</span>} value={`−${inr(couponDiscount)}`} />
+      )}
+      {walletUsed > 0 && <Row tone="text-purple-700" label="Wallet used" value={`−${inr(walletUsed)}`} />}
+      {waivedAmount > 0 && <Row tone="text-green-700" label="Discount" value={`−${inr(waivedAmount)}`} />}
+    </>
+  );
+
+  const ticketReady = !isClosed && status !== 'pending' && !pendingCash;
+  const quickActions: { key: string; label: string; short: string; tint: string; icon: React.ReactNode; href?: string; external?: boolean; onClick?: () => void; desktopOnly?: boolean }[] = [
+    // No ticket or trip group for a cancelled / rejected booking — only support.
+    ...(whatsappLink && !isClosed ? [{ key: 'group', label: 'Trip group', short: 'Group', tint: 'bg-green-50', icon: <MessageCircle className="h-[18px] w-[18px] text-green-600" />, href: whatsappLink, external: true }] : []),
+    ...(!ticketReady ? [] : [{ key: 'ticket', label: 'Download ticket', short: 'Ticket', tint: 'bg-purple-50', icon: <Download className="h-[18px] w-[18px] text-purple-700" />, onClick: handleDownloadTicket }]),
+    ...(!ticketReady ? [] : [{ key: 'print', label: 'Print ticket', short: 'Print', desktopOnly: true, tint: 'bg-gray-100', icon: <Printer className="h-[18px] w-[18px] text-gray-700" />, onClick: handlePrintTicket }]),
+    { key: 'chat', label: 'Chat with us', short: 'Chat', tint: 'bg-emerald-50', icon: <MessageCircle className="h-[18px] w-[18px] text-emerald-600" />, href: supportWhatsapp, external: true },
+    { key: 'call', label: 'Call us', short: 'Call', tint: 'bg-blue-50', icon: <Phone className="h-[18px] w-[18px] text-blue-600" />, href: supportPhone },
+  ];
+
+  const durationText = trip?.duration_text || (trip?.duration_days ? `${trip.duration_days} day${trip.duration_days > 1 ? 's' : ''}` : '—');
+
   return (
-    <div className="min-h-screen bg-gray-50 pt-16 pb-32 lg:pb-12">
+    <div className="min-h-screen bg-gray-50 text-gray-900 pt-16 pb-28 lg:pb-12">
       {/* Toast notification */}
       {toast && (
-        <div className="fixed top-20 right-4 z-50 w-[calc(100%-2rem)] sm:w-96 animate-toast-in">
-          <div className={`rounded-2xl shadow-2xl border overflow-hidden bg-white ${
+        <div role="status" aria-live="polite" className="fixed top-20 right-4 z-50 w-[calc(100%-2rem)] sm:w-96 animate-toast-in">
+          <div className={`rounded-2xl shadow-xl border overflow-hidden bg-white ${
             toast.type === 'success' ? 'border-green-200' : toast.type === 'error' ? 'border-red-200' : 'border-blue-200'
           }`}>
             <div className={`h-1 ${toast.type === 'success' ? 'bg-green-500' : toast.type === 'error' ? 'bg-red-500' : 'bg-blue-500'}`} />
@@ -542,7 +724,7 @@ export default function BookingDetailsPage() {
                 <p className="text-sm font-bold text-gray-900">{toast.title}</p>
                 {toast.message && <p className="text-xs text-gray-600 mt-0.5 leading-relaxed">{toast.message}</p>}
               </div>
-              <button onClick={() => setToast(null)} className="flex-shrink-0 p-1 rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition-colors">
+              <button aria-label="Close" onClick={() => setToast(null)} className="flex-shrink-0 p-1 rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition-colors">
                 <XCircle className="h-4 w-4" />
               </button>
             </div>
@@ -550,577 +732,517 @@ export default function BookingDetailsPage() {
         </div>
       )}
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-6">
-        {/* Back link */}
-        <Link href="/bookings" className="inline-flex items-center text-sm font-semibold text-gray-600 hover:text-purple-700 mb-4 sm:mb-6 transition-colors">
-          <ArrowLeft className="h-4 w-4 mr-1.5" /> Back to bookings
+      {/* max-w-6xl matches BookingDetailSkeleton so nothing jumps when data arrives */}
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-6">
+        <Link href="/bookings" className="inline-flex items-center text-sm font-semibold text-gray-600 hover:text-purple-700 mb-4 transition-colors">
+          <ArrowLeft className="h-4 w-4 mr-1.5" /> My bookings
         </Link>
 
-        {/* ─────────── HERO ─────────── */}
-        <div className="relative rounded-3xl overflow-hidden bg-gray-900 mb-4 sm:mb-6 shadow-xl">
-          {coverImage ? (
-            <div className="absolute inset-0">
-              <img src={IMG.hero(coverImage)} alt={trip?.title || ''} className="w-full h-full object-cover" />
-              <div className="absolute inset-0 bg-gradient-to-br from-black/70 via-black/40 to-purple-900/60"></div>
-            </div>
-          ) : (
-            <div className="absolute inset-0 bg-gradient-to-br from-purple-600 via-purple-700 to-fuchsia-700"></div>
-          )}
-          <div className="relative px-5 sm:px-8 lg:px-10 py-8 sm:py-12 lg:py-16 text-white">
-            <div className="flex items-start justify-between gap-3 mb-4">
-              <span className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-white/95 shadow-sm ${statusTheme.text}`}>
+        {/* ─────────── TRIP CARD: clean photo (badges only), then name + details on white ─────────── */}
+        <section className="bg-white border border-gray-200/80 rounded-2xl sm:rounded-3xl shadow-sm overflow-hidden mb-4 sm:mb-6">
+          <div className="relative h-36 sm:h-60 bg-gray-200 isolate">
+            {coverImage ? (
+              <>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={IMG.hero(coverImage)}
+                  alt={trip?.title || ''}
+                  {...{ fetchpriority: 'high' }}
+                  decoding="async"
+                  className="absolute inset-0 -z-10 w-full h-full object-cover"
+                />
+                {/* light shade at the top only, so the badges stay readable */}
+                <div className="absolute inset-x-0 top-0 h-16 -z-10 bg-gradient-to-b from-black/35 to-transparent" />
+              </>
+            ) : (
+              <div className="absolute inset-0 -z-10 bg-gradient-to-br from-purple-600 via-purple-700 to-fuchsia-700" />
+            )}
+            <div className="absolute top-3 inset-x-3 sm:top-4 sm:inset-x-4 flex items-start justify-between gap-2">
+              <span className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-full text-[11px] sm:text-xs font-bold ring-1 shadow-sm ${statusTheme.chip}`}>
                 {statusTheme.icon}
                 {statusTheme.label}
               </span>
-              {phaseBadge.big && (
-                <div className="hidden sm:block bg-white/15 backdrop-blur-sm border border-white/20 rounded-2xl px-4 py-2.5 text-center">
-                  {phaseBadge.kicker && <p className="text-[10px] uppercase tracking-wider text-white/70 font-semibold">{phaseBadge.kicker}</p>}
-                  <p className="text-2xl font-extrabold mt-0.5">{phaseBadge.big}</p>
+              {photoBadge && (
+                <span className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1 rounded-full text-[11px] sm:text-xs font-bold bg-white/95 text-gray-900 shadow-sm">
+                  {photoBadge}
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="px-4 sm:px-6 pt-3.5 sm:pt-5 pb-4 sm:pb-5">
+            <h1 className="text-lg sm:text-3xl font-extrabold tracking-tight leading-snug text-gray-900 break-words">
+              {trip?.title || 'Your trip'}
+            </h1>
+            {trip?.destination && (
+              <p className="text-gray-500 text-sm mt-0.5 flex items-center gap-1">
+                <MapPin className="h-3.5 w-3.5 flex-shrink-0" /><span className="break-words">{trip.destination}</span>
+              </p>
+            )}
+          </div>
+          {/* The trip facts live here once — not repeated on the photo or in another box */}
+          <dl className="grid grid-cols-2 sm:grid-cols-4 gap-px bg-gray-100 border-t border-gray-100">
+            <Detail icon={<Calendar className="h-4 w-4 text-purple-700" />} label="Dates" value={`${fmtDateShort(effectiveStart)} – ${fmtDateShort(effectiveEnd)}`} />
+            <Detail icon={<Clock className="h-4 w-4 text-indigo-600" />} label="Duration" value={durationText} />
+            <Detail icon={<Users className="h-4 w-4 text-blue-600" />} label="Travellers" value={String(pax)} />
+            <Detail icon={<MapPin className="h-4 w-4 text-orange-600" />} label="Pickup point" value={(booking as any).pickup_point || 'To be shared'} muted={!(booking as any).pickup_point} />
+          </dl>
+        </section>
+
+        {/* ─────────── ACTION NEEDED: pay remaining (shown first, not buried) ─────────── */}
+        {showRemainingPayment && (
+          <section className="mb-4 sm:mb-6 bg-gradient-to-br from-orange-50 via-white to-white border border-orange-200 rounded-2xl p-4 sm:p-6 shadow-sm">
+            <div className="flex items-end justify-between gap-3 mb-3 sm:mb-4">
+              <div className="min-w-0">
+                <p className="text-[11px] sm:text-xs uppercase tracking-wide font-bold text-orange-700 truncate">Balance due</p>
+                <p className="text-[28px] sm:text-3xl leading-none font-extrabold text-gray-900 mt-1.5 tabular-nums">{inr(remainingAmount)}</p>
+              </div>
+              {fmtPay && (
+                <span className="flex-shrink-0 inline-flex items-center gap-1 rounded-full bg-orange-100 text-orange-800 px-2.5 py-1 text-xs font-semibold">
+                  <Clock className="h-3.5 w-3.5" />Due {fmtDateShortD(payBefore)}
+                </span>
+              )}
+            </div>
+            {error && (
+              <p role="alert" className="mb-3 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0" /> <span className="break-words">{error}</span>
+              </p>
+            )}
+            {!paymentSettings.paymentMode ? (
+              <div className="h-12 rounded-xl bg-gray-100 animate-pulse" aria-label="Loading payment options" />
+            ) : onlineBalance && !showUpiInstead ? (
+              <div className="space-y-2.5">
+                <button onClick={handlePayOnline} disabled={payingOnline} className="w-full bg-orange-600 hover:bg-orange-700 active:scale-[0.99] text-white px-6 py-3.5 rounded-xl font-bold flex items-center justify-center gap-2 shadow-sm shadow-orange-600/30 transition disabled:opacity-60">
+                  {payingOnline
+                    ? (<><span className="animate-spin rounded-full h-5 w-5 border-2 border-white border-t-transparent" /> Opening payment…</>)
+                    : (<><CreditCard className="h-5 w-5" /> Pay {inr(remainingAmount)} now</>)}
+                </button>
+                <p className="text-[11px] sm:text-xs text-gray-500 text-center">Pay by UPI, card, net banking or wallet. Confirmed instantly.</p>
+                {paymentSettings.paymentMode === 'both' && receivingUpi && (
+                  <button onClick={() => { setShowUpiInstead(true); setShowPaymentSection(true); setError(''); }} className="w-full text-sm font-semibold text-purple-700 hover:underline">
+                    Pay by UPI transfer instead
+                  </button>
+                )}
+              </div>
+            ) : !receivingUpi ? (
+              <p className="text-sm text-gray-600">Message us on WhatsApp and we&apos;ll help you pay the balance.</p>
+            ) : !showPaymentSection ? (
+              <button onClick={() => setShowPaymentSection(true)} className="w-full bg-orange-600 hover:bg-orange-700 text-white px-6 py-3.5 rounded-xl font-bold flex items-center justify-center gap-2 transition-colors">
+                <CreditCard className="h-5 w-5" /> Pay remaining amount
+              </button>
+            ) : (
+              <div className="space-y-4">
+                <div className="bg-orange-50 rounded-xl p-4 border border-orange-200">
+                  <p className="text-sm font-bold text-gray-900 mb-3">How to pay</p>
+                  <div className="mb-4">
+                    <UpiPayButton amount={remainingAmount} note={upiNote('remaining', `Booking #${shortId}`)} upiId={receivingUpi.upi_id || undefined} />
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-4">
+                    {receivingUpi.qr_image_url && (
+                      <div>
+                        <p className="text-xs text-gray-600 mb-2">Scan QR</p>
+                        <div className="bg-white p-3 rounded-lg border border-gray-200 inline-block">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={receivingUpi.qr_image_url} alt="Payment QR code" width={192} height={192} className="w-48 h-48 object-contain" />
+                        </div>
+                      </div>
+                    )}
+                    {receivingUpi.upi_id && (
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs text-gray-600 mb-2">Or pay to UPI ID</p>
+                        <div className="bg-white border border-gray-200 rounded-lg p-3">
+                          <p className="font-mono font-semibold text-purple-900 text-sm break-all">{receivingUpi.upi_id}</p>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                  <div className="mt-4">
+                    <label htmlFor="txn-id" className="block text-xs font-bold text-gray-900 mb-2">UPI transaction ID (UTR) *</label>
+                    <input id="txn-id" type="text" autoComplete="off" value={transactionId} onChange={(e) => setTransactionId(e.target.value)} placeholder="e.g. 412345678901" className="w-full px-4 py-3 text-base sm:text-sm text-gray-900 bg-white border border-gray-300 rounded-lg focus:border-purple-500 focus:ring-2 focus:ring-purple-100 outline-none" />
+                    <p className="text-xs text-gray-500 mt-2">It&apos;s the 12-digit number on the payment receipt in your UPI app.</p>
+                  </div>
+                </div>
+                <div className="flex flex-col-reverse sm:flex-row gap-3">
+                  <button onClick={() => { setShowPaymentSection(false); setShowUpiInstead(false); setTransactionId(''); setError(''); }} disabled={submitting} className="flex-1 px-6 py-3 bg-gray-100 text-gray-700 rounded-xl font-semibold hover:bg-gray-200 transition-colors disabled:opacity-50">Cancel</button>
+                  <button onClick={handlePayRemaining} disabled={submitting || !transactionId.trim()} className="flex-1 px-6 py-3 bg-orange-600 text-white rounded-xl font-semibold hover:bg-orange-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-2">
+                    {submitting ? (<><span className="animate-spin rounded-full h-5 w-5 border-2 border-white border-t-transparent" /><span>Submitting…</span></>) : (<><Save className="h-5 w-5" /><span>Submit payment</span></>)}
+                  </button>
+                </div>
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* ─────────── QUICK ACTIONS ─────────── */}
+        <nav aria-label="Booking actions" className="mb-4 sm:mb-6 flex gap-2 sm:gap-3">
+          {quickActions.map((a) => {
+            const cls = `${a.desktopOnly ? 'hidden sm:flex' : 'flex'} flex-1 basis-0 min-w-0 bg-white border border-gray-200/80 rounded-2xl shadow-sm px-1.5 sm:px-4 py-2.5 sm:py-3 shadow-sm hover:border-purple-300 active:scale-[0.97] transition flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-2.5 text-center`;
+            const inner = (<><span className={`w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0 ${a.tint}`}>{a.icon}</span><span className="text-xs sm:text-sm font-semibold text-gray-800 leading-tight"><span className="sm:hidden">{a.short}</span><span className="hidden sm:inline">{a.label}</span></span></>);
+            return a.href ? (
+              <a key={a.key} href={a.href} {...(a.external ? { target: '_blank', rel: 'noopener noreferrer' } : {})} className={cls}>{inner}</a>
+            ) : (
+              <button key={a.key} type="button" onClick={a.onClick} className={cls}>{inner}</button>
+            );
+          })}
+        </nav>
+
+        {/* ─────────── MAIN 2-COL ─────────── */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6 items-start">
+          {/* RIGHT column — payment first on phones, sticky sidebar on desktop */}
+          <aside className="order-first lg:order-last lg:sticky lg:top-20 space-y-4 sm:space-y-6">
+            {/* Payment — a ticket-style receipt: status + amounts on top, details below the tear line */}
+            <div className="relative rounded-2xl border border-gray-200/80 bg-white shadow-sm overflow-hidden">
+              <div className="p-4 sm:p-5">
+                <div className="flex items-center gap-3">
+                  <span className={`w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0 ${payCfg.tile}`}>{payCfg.icon}</span>
+                  <div className="min-w-0">
+                    <h2 className="text-[15px] font-semibold text-gray-900 leading-tight">{payCfg.title}</h2>
+                    <p className="text-xs text-gray-500 mt-0.5">{payCfg.sub}</p>
+                  </div>
+                </div>
+
+                {/* The bill — always visible: price → total → paid → left */}
+                {showPriceDetails && (
+                  <>
+                    <dl className="mt-4 space-y-2 text-sm">
+                      {subtotalRows}
+                      <div className="pt-2.5 border-t border-gray-100">
+                        <Row strong label="Total" value={inr(finalAmount)} />
+                      </div>
+                      <Row tone="text-green-700" label={<span className="inline-flex items-center gap-1"><Check className="h-3.5 w-3.5" strokeWidth={3} />You&apos;ve paid</span>} value={inr(paidAmount)} />
+                      {submittedPending > 0 && (
+                        <Row tone="text-blue-700" label={<span className="inline-flex items-center gap-1"><Clock className="h-3.5 w-3.5" />Being verified</span>} value={inr(submittedPending)} />
+                      )}
+                    </dl>
+                    {leftToPay > 0 ? (
+                      <div className={`mt-3 rounded-xl px-4 py-3 flex items-center justify-between gap-3 ${payCfg.kind === 'pending' ? 'bg-blue-50' : 'bg-amber-50'}`}>
+                        <div className="min-w-0">
+                          <p className={`text-sm font-semibold ${payCfg.kind === 'pending' ? 'text-blue-900' : 'text-amber-900'}`}>Left to pay</p>
+                          {leftNote && <p className={`text-xs mt-0.5 ${payCfg.kind === 'pending' ? 'text-blue-800/80' : 'text-amber-800/80'}`}>{leftNote}</p>}
+                        </div>
+                        <p className={`flex-shrink-0 text-xl font-bold tabular-nums ${payCfg.kind === 'pending' ? 'text-blue-800' : 'text-amber-800'}`}>{inr(leftToPay)}</p>
+                      </div>
+                    ) : (
+                      <div className="mt-3 rounded-xl bg-green-50 px-4 py-3 flex items-center justify-between gap-3">
+                        <p className="text-sm font-semibold text-green-900 flex items-center gap-1.5">
+                          <CheckCircle className="h-4 w-4 text-green-600" />
+                          {payCfg.kind === 'pending' ? 'Nothing left once verified' : 'Nothing left to pay'}
+                        </p>
+                        <p className="flex-shrink-0 text-xl font-bold tabular-nums text-green-800">{inr(0)}</p>
+                      </div>
+                    )}
+                  </>
+                )}
+                {payCfg.kind === 'cancelled' && paidAmount > 0 && (
+                  <Stats items={[
+                    { label: 'Paid', value: inr(paidAmount) },
+                    { label: 'Refunded', value: inr(refundedTotal), tone: refundedTotal > 0 ? 'text-green-700' : 'text-gray-400' },
+                  ]} />
+                )}
+
+                {/* One short note where it helps */}
+                {payCfg.kind === 'cancelled' && (
+                  <div className="mt-4 space-y-1.5 text-[13px] leading-relaxed text-gray-600">
+                    {refundState === 'full' && <p>Your refund has been sent to the account you paid from.</p>}
+                    {refundState === 'part' && <p>{inr(refundedTotal)} has been refunded to the account you paid from, as per our cancellation policy.</p>}
+                    {refundState === 'pending' && <p>Your refund is being processed as per our cancellation policy. We&apos;ll email you once it&apos;s sent.</p>}
+                    {booking.rejection_reason && <p><span className="text-gray-400">Reason · </span>{booking.rejection_reason}</p>}
+                  </div>
+                )}
+                {payCfg.kind === 'rejected' && (
+                  <div className="mt-4 space-y-3">
+                    <p className="text-[13px] leading-relaxed text-gray-600 break-words">{booking.rejection_reason || 'We could not verify your payment.'} If you think this is a mistake, chat with us and we’ll sort it out.</p>
+                    <Link href={trip?.id ? `/trips/${trip.id}` : '/trips'} className="inline-flex items-center justify-center gap-1.5 w-full px-4 py-2.5 bg-purple-700 hover:bg-purple-800 text-white rounded-xl text-sm font-semibold transition-colors">
+                      Book again <ChevronRight className="h-4 w-4" />
+                    </Link>
+                  </div>
+                )}
+              </div>
+
+              {(showPaymentList || txnRef) && (
+                <div className="border-t border-gray-100">
+                  <button
+                    type="button"
+                    onClick={() => setShowBreakdown((v) => !v)}
+                    aria-expanded={showBreakdown}
+                    aria-controls="pay-breakdown"
+                    className="no-min-touch w-full flex items-center justify-between gap-3 px-4 sm:px-5 py-3 text-sm hover:bg-gray-50 transition-colors"
+                  >
+                    <span className="text-gray-600">{showPaymentList ? `Payment history${txns.length > 1 ? ` (${txns.length})` : ''}` : 'Payment reference'}</span>
+                    <ChevronDown className={`h-4 w-4 text-gray-400 transition-transform duration-200 ${showBreakdown ? 'rotate-180' : ''}`} />
+                  </button>
+                  {showBreakdown && (
+                  <div id="pay-breakdown" className="px-4 sm:px-5 pb-4 pt-1 space-y-3 animate-fade-in">
+                    {showPaymentList && (
+                      <div>
+                                                <ul className="space-y-2 text-[13px]">
+                          {[...txns].sort((x, y) => String(x.created_at).localeCompare(String(y.created_at))).map((t, i) => {
+                            const st = txnStatus(t);
+                            const refunded = parseFloat(String(t.amount_refunded || 0)) || 0;
+                            return (
+                              <li key={t.id || i} className="flex items-start justify-between gap-3">
+                                <span className="min-w-0">
+                                  <span className="block text-gray-700">{t.created_at ? fmtDate(t.created_at) : `Payment ${i + 1}`}</span>
+                                  <span className={`block text-[11px] font-medium leading-tight mt-0.5 ${st.cls}`}>{st.label}{refunded > 0 ? ` · ${inr(refunded)} refunded` : ''}</span>
+                                </span>
+                                <span className={`flex-shrink-0 tabular-nums font-semibold ${t.payment_status === 'rejected' ? 'text-gray-400 line-through' : 'text-gray-900'}`}>{inr(parseFloat(String(t.amount || 0)) || 0)}</span>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </div>
+                    )}
+                    {txnRef && (
+                      <p className="flex items-center justify-between gap-3 text-xs">
+                        <span className="text-gray-400 flex-shrink-0">Transaction ID</span>
+                        <span className="font-mono text-gray-600 truncate" title={txnRef}>{txnRef}</span>
+                      </p>
+                    )}
+                  </div>
+                  )}
                 </div>
               )}
             </div>
-            <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight leading-tight max-w-2xl">
-              {trip?.title || 'Your trip'}
-            </h1>
-            <p className="text-white/90 text-sm sm:text-base mt-2 flex items-center gap-1.5">
-              <MapPin className="h-4 w-4" />{trip?.destination || '—'}
-            </p>
-            <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
-              <span className="flex items-center gap-1.5"><Calendar className="h-4 w-4 text-white/70" />{fmtDateShort(effectiveStart)} to {fmtDateShort(effectiveEnd)}</span>
-              <span className="flex items-center gap-1.5"><Users className="h-4 w-4 text-white/70" />{booking.number_of_participants} traveller{booking.number_of_participants > 1 ? 's' : ''}</span>
-              <button onClick={copyBookingId} className="flex items-center gap-1.5 hover:text-white/100 text-white/85 font-mono text-xs">
-                <Copy className="h-3 w-3" />#{shortId}
-              </button>
-            </div>
-            {phaseBadge.big && (
-              <div className="sm:hidden mt-4 bg-white/15 backdrop-blur-sm border border-white/20 rounded-xl px-4 py-2.5 inline-block">
-                {phaseBadge.kicker && <p className="text-[10px] uppercase tracking-wider text-white/70 font-semibold">{phaseBadge.kicker}</p>}
-                <p className="text-xl font-extrabold mt-0.5">{phaseBadge.big}</p>
+
+            {/* What's next — only useful while the trip is ahead */}
+            {!isClosed && !isPast && (
+              <div className="hidden lg:block bg-white border border-gray-200/80 rounded-2xl shadow-sm p-5">
+                <h2 className="font-bold text-gray-900 mb-3 flex items-center gap-2"><Sparkles className="h-4 w-4 text-purple-700" />Before you go</h2>
+                <ul className="space-y-2.5 text-sm text-gray-700">
+                  {whatsappLink && (
+                    <li className="flex items-start gap-2.5">
+                      <Check className="h-4 w-4 text-green-600 mt-0.5 flex-shrink-0" />
+                      <span><a href={whatsappLink} target="_blank" rel="noopener noreferrer" className="text-purple-700 font-semibold underline underline-offset-2">Join the trip WhatsApp group</a> to meet your fellow travellers</span>
+                    </li>
+                  )}
+                  <li className="flex items-start gap-2.5"><Check className="h-4 w-4 text-green-600 mt-0.5 flex-shrink-0" /><span>Carry a valid government ID (Aadhaar, Driving Licence or Passport)</span></li>
+                  <li className="flex items-start gap-2.5"><Check className="h-4 w-4 text-green-600 mt-0.5 flex-shrink-0" /><span>Reach the pickup point at least 30 minutes early</span></li>
+                  <li className="flex items-start gap-2.5"><Check className="h-4 w-4 text-green-600 mt-0.5 flex-shrink-0" /><span>We&apos;ll send you packing tips a week before the trip</span></li>
+                </ul>
               </div>
             )}
-          </div>
-        </div>
+          </aside>
 
-        {/* ─────────── QUICK ACTIONS ─────────── */}
-        <div className="mb-4 sm:mb-6 -mx-4 sm:mx-0">
-          <div className="flex sm:grid sm:grid-cols-3 lg:grid-cols-none lg:grid-flow-col lg:auto-cols-fr overflow-x-auto sm:overflow-visible gap-2 sm:gap-3 px-4 sm:px-0 scrollbar-hide">
-            {whatsappLink && (
-              <a href={whatsappLink} target="_blank" rel="noopener noreferrer" className="flex-shrink-0 sm:flex-shrink min-w-[120px] sm:min-w-0 bg-white border border-gray-200 rounded-2xl px-4 py-3 sm:py-4 hover:border-purple-300 hover:shadow-md hover:-translate-y-0.5 transition-all flex flex-col items-start gap-1.5">
-                <MessageCircle className="h-5 w-5 text-green-600" />
-                <span className="text-xs sm:text-sm font-semibold text-gray-900 text-left">Trip WhatsApp</span>
-              </a>
-            )}
-            <a href={supportWhatsapp} target="_blank" rel="noopener noreferrer" className="flex-shrink-0 sm:flex-shrink min-w-[120px] sm:min-w-0 bg-white border border-gray-200 rounded-2xl px-4 py-3 sm:py-4 hover:border-purple-300 hover:shadow-md hover:-translate-y-0.5 transition-all flex flex-col items-start gap-1.5">
-              <MessageCircle className="h-5 w-5 text-purple-600" />
-              <span className="text-xs sm:text-sm font-semibold text-gray-900 text-left">Support</span>
-            </a>
-            <a href={supportPhone} className="flex-shrink-0 sm:flex-shrink min-w-[120px] sm:min-w-0 bg-white border border-gray-200 rounded-2xl px-4 py-3 sm:py-4 hover:border-purple-300 hover:shadow-md hover:-translate-y-0.5 transition-all flex flex-col items-start gap-1.5">
-              <Phone className="h-5 w-5 text-blue-600" />
-              <span className="text-xs sm:text-sm font-semibold text-gray-900 text-left">Call us</span>
-            </a>
-            <button onClick={handleDownloadTicket} className="flex-shrink-0 sm:flex-shrink min-w-[120px] sm:min-w-0 bg-white border border-gray-200 rounded-2xl px-4 py-3 sm:py-4 hover:border-purple-300 hover:shadow-md hover:-translate-y-0.5 transition-all flex flex-col items-start gap-1.5">
-              <Download className="h-5 w-5 text-gray-700" />
-              <span className="text-xs sm:text-sm font-semibold text-gray-900 text-left">Download ticket</span>
-            </button>
-            <button onClick={handlePrintTicket} className="flex-shrink-0 sm:flex-shrink min-w-[120px] sm:min-w-0 bg-white border border-gray-200 rounded-2xl px-4 py-3 sm:py-4 hover:border-purple-300 hover:shadow-md hover:-translate-y-0.5 transition-all flex flex-col items-start gap-1.5">
-              <Printer className="h-5 w-5 text-gray-700" />
-              <span className="text-xs sm:text-sm font-semibold text-gray-900 text-left">Print ticket</span>
-            </button>
-            <Link href="/trips" className="flex-shrink-0 sm:flex-shrink min-w-[120px] sm:min-w-0 bg-white border border-gray-200 rounded-2xl px-4 py-3 sm:py-4 hover:border-purple-300 hover:shadow-md hover:-translate-y-0.5 transition-all flex flex-col items-start gap-1.5">
-              <Sparkles className="h-5 w-5 text-fuchsia-600" />
-              <span className="text-xs sm:text-sm font-semibold text-gray-900 text-left">Browse trips</span>
-            </Link>
-          </div>
-        </div>
+          {/* LEFT column */}
+          <div className="lg:col-span-2 space-y-4 sm:space-y-6 min-w-0">
 
-        {/* ─────────── PROGRESS TIMELINE ─────────── */}
-        <div className="bg-white border border-gray-200 rounded-2xl p-5 sm:p-6 mb-4 sm:mb-6">
-          <p className="text-xs uppercase tracking-wider font-bold text-gray-500 mb-4">Booking progress</p>
-          <ol className="hidden md:flex items-start justify-between gap-2">
-            {progressSteps.map((s, i) => (
-              <li key={s.key} className="flex-1 relative">
-                <div className="flex flex-col items-center">
-                  <div className={`relative z-10 w-9 h-9 rounded-full flex items-center justify-center text-white text-sm font-bold ${s.done ? 'bg-green-600' : (s as any).active ? 'bg-orange-500 ring-4 ring-orange-100' : 'bg-gray-200 text-gray-400'}`}>
-                    {s.done ? <Check className="h-4 w-4" /> : i + 1}
+            {/* Trip status */}
+            {isClosed ? null : (
+              <section aria-label="Trip status" className="bg-white border border-gray-200/80 rounded-2xl shadow-sm p-4 sm:p-5">
+                <div className="flex items-start gap-2.5">
+                  <span aria-hidden className="relative mt-1.5 flex h-2.5 w-2.5 flex-shrink-0">
+                    {!isPast && <span className={`absolute inline-flex h-full w-full rounded-full opacity-60 animate-ping motion-reduce:animate-none ${toneCls.dot}`} />}
+                    <span className={`relative inline-flex h-2.5 w-2.5 rounded-full ${toneCls.dot}`} />
+                  </span>
+                  <div className="min-w-0">
+                    <h2 className="text-base sm:text-lg font-bold text-gray-900 leading-snug">{journey.title}</h2>
+                    <p className="text-sm text-gray-500 mt-0.5">{journey.sub}</p>
                   </div>
-                  <p className={`mt-2 text-xs font-semibold text-center ${s.done ? 'text-gray-900' : (s as any).active ? 'text-orange-700' : 'text-gray-400'}`}>{s.label}</p>
                 </div>
-                {i < progressSteps.length - 1 && (
-                  <div className={`absolute top-4 left-1/2 w-full h-0.5 ${progressSteps[i + 1].done ? 'bg-green-600' : 'bg-gray-200'}`} style={{ marginLeft: '20px', width: 'calc(100% - 40px)' }}></div>
-                )}
-              </li>
-            ))}
-          </ol>
-          {/* Mobile vertical */}
-          <ol className="md:hidden space-y-3 relative border-l-2 border-gray-200 ml-3.5 pl-5">
-            {progressSteps.map((s) => (
-              <li key={s.key} className="relative">
-                <span className={`absolute -left-[27px] top-0.5 h-4 w-4 rounded-full ring-4 ring-white ${s.done ? 'bg-green-600' : (s as any).active ? 'bg-orange-500' : 'bg-gray-300'}`}></span>
-                <p className={`text-sm font-semibold ${s.done ? 'text-gray-900' : (s as any).active ? 'text-orange-700' : 'text-gray-400'}`}>{s.label}</p>
-              </li>
-            ))}
-          </ol>
-        </div>
+                <ol className="mt-4 sm:mt-5 grid grid-cols-4 gap-1.5 sm:gap-2">
+                  {milestones.map((m) => (
+                    <li key={m.key} className="min-w-0">
+                      <span aria-hidden className={`block h-1.5 rounded-full ${m.done ? toneCls.bar : m.current ? toneCls.soft : 'bg-gray-100'}`} />
+                      <p className={`mt-2 text-xs sm:text-[13px] font-semibold truncate ${m.done ? 'text-gray-900' : m.current ? toneCls.text : 'text-gray-400'}`}>
+                        {m.label}{m.done && <span className="sr-only"> (done)</span>}{m.current && <span className="sr-only"> (next)</span>}
+                      </p>
+                      <p className={`text-[11px] sm:text-xs tabular-nums truncate ${m.done || m.current ? 'text-gray-500' : 'text-gray-400'}`}>{m.date || ' '}</p>
+                    </li>
+                  ))}
+                </ol>
+              </section>
+            )}
 
-        {/* ─────────── OVERVIEW GRID ─────────── */}
-        <div className="grid grid-cols-2 md:grid-cols-3 gap-3 sm:gap-4 mb-4 sm:mb-6">
-          <InfoCard icon={<Calendar className="h-5 w-5 text-purple-600" />} label="Travel dates" value={`${fmtDateShort(effectiveStart)} → ${fmtDateShort(effectiveEnd)}`} />
-          <InfoCard icon={<MapPin className="h-5 w-5 text-fuchsia-600" />} label="Destination" value={trip?.destination || '—'} />
-          <InfoCard icon={<Users className="h-5 w-5 text-blue-600" />} label="Travellers" value={String(booking.number_of_participants)} />
-          <InfoCard icon={<MapPin className="h-5 w-5 text-orange-600" />} label="Pickup point" value={(booking as any).pickup_point || 'Shared 7 days before trip'} />
-          <InfoCard icon={<Clock className="h-5 w-5 text-indigo-600" />} label="Duration" value={trip?.duration_text || (trip?.duration_days ? `${trip.duration_days} day${trip.duration_days > 1 ? 's' : ''}` : '—')} />
-          <InfoCard icon={<CreditCard className="h-5 w-5 text-green-600" />} label="Payment" value={paymentStatusLabel(custPaymentStatus)} valueClass={custPaymentStatus === 'paid' ? 'text-green-700' : custPaymentStatus === 'refunded' ? 'text-rose-700' : 'text-orange-700'} />
-        </div>
+            {/* Rejection reason (payment-level) */}
+            {booking.payment_status === 'rejected' && booking.rejection_reason && status !== 'rejected' && status !== 'cancelled' && (
+              <section className="bg-red-50 border border-red-200 rounded-2xl p-5">
+                <p className="text-sm font-bold text-red-900 mb-1">Payment not accepted</p>
+                <p className="text-sm text-red-800 break-words">{booking.rejection_reason}</p>
+              </section>
+            )}
 
-        {/* Offline balance — shown when a confirmed/seat-locked booking still owes money to
-            be paid in person. Payment Status stays Partial; we never force it to Paid. */}
-        {showOfflineBalance && !showRemainingPayment && (
-          <div className="mb-4 sm:mb-6 rounded-2xl border border-orange-200 bg-orange-50 px-4 sm:px-5 py-4 flex flex-col sm:flex-row sm:items-center gap-3">
-            <div className="flex items-start gap-3 min-w-0 flex-1">
-              <div className="w-10 h-10 rounded-full bg-orange-100 flex items-center justify-center flex-shrink-0"><IndianRupee className="h-5 w-5 text-orange-600" /></div>
-              <div className="min-w-0">
-                <p className="font-bold text-orange-900">Remaining offline balance: ₹{offlineRemaining.toLocaleString('en-IN')}</p>
-                <p className="text-sm text-orange-800/90">To be collected offline during the trip. Trip price ₹{finalAmount.toLocaleString('en-IN')} · Paid ₹{paidAmount.toLocaleString('en-IN')}.</p>
+            {/* Travellers */}
+            <section className="bg-white border border-gray-200/80 rounded-2xl shadow-sm p-5">
+              <h2 className="font-bold text-gray-900 mb-4 flex items-center gap-2"><User className="h-4 w-4 text-purple-700" />Travellers</h2>
+              <div className="flex items-start gap-3">
+                <Avatar src={primaryIsAccount ? accountAvatar : null} name={booking.primary_passenger_name} tone="primary" size="lg" />
+                <div className="min-w-0 flex-1">
+                  <p className="font-bold text-gray-900 break-words">
+                    {booking.primary_passenger_name || 'Traveller'}
+                    <span className="ml-2 align-middle inline-block text-[10px] font-bold uppercase tracking-wider text-purple-700 bg-purple-100 rounded px-1.5 py-0.5">Primary</span>
+                  </p>
+                  {booking.primary_passenger_email && (
+                    <p className="text-sm text-gray-600 flex items-center gap-1.5 mt-0.5 min-w-0"><Mail className="h-3.5 w-3.5 flex-shrink-0 text-gray-400" /><span className="break-all">{booking.primary_passenger_email}</span></p>
+                  )}
+                  {booking.primary_passenger_phone && (
+                    <p className="text-sm text-gray-600 flex items-center gap-1.5 mt-0.5"><Phone className="h-3.5 w-3.5 flex-shrink-0 text-gray-400" />{booking.primary_passenger_phone}</p>
+                  )}
+                  <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-gray-500">
+                    {booking.primary_passenger_gender && <span>Gender <strong className="text-gray-800 font-semibold capitalize">{booking.primary_passenger_gender}</strong></span>}
+                    {booking.primary_passenger_age ? <span>Age <strong className="text-gray-800 font-semibold">{booking.primary_passenger_age}</strong></span> : null}
+                    {booking.aadhaar_id && <span>Aadhaar <strong className="text-gray-800 font-semibold font-mono">{maskAadhaar(booking.aadhaar_id)}</strong></span>}
+                  </div>
+                </div>
               </div>
-            </div>
-            <span className={`flex-shrink-0 inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold ${paymentStatusChip(custPaymentStatus)}`}>{paymentStatusLabel(custPaymentStatus)}</span>
-          </div>
-        )}
 
-        {/* ─────────── MAIN 2-COL ─────────── */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
-          {/* LEFT 70% */}
-          <div className="lg:col-span-2 space-y-4 sm:space-y-6">
+              {additionalPassengers.length > 0 && (
+                <ul className="mt-4 pt-4 border-t border-gray-100 space-y-2">
+                  {additionalPassengers.map((p: any, i: number) => (
+                    <li key={i} className="flex items-center gap-3 p-2.5 rounded-xl bg-gray-50">
+                      <Avatar name={p?.name} tone="guest" />
+                      <div className="min-w-0 flex-1">
+                        <p className="font-semibold text-gray-900 text-sm break-words">{p?.name || 'Traveller'}</p>
+                        <p className="text-xs text-gray-500">
+                          {[p?.age ? `${p.age} yrs` : null, p?.gender ? String(p.gender).charAt(0).toUpperCase() + String(p.gender).slice(1) : null, p?.phone || null].filter(Boolean).join(' · ') || '—'}
+                        </p>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            {/* Emergency contact */}
+            {(booking.emergency_contact_name || booking.emergency_contact_phone) && (
+              <section className="bg-white border border-gray-200/80 rounded-2xl shadow-sm p-5 flex flex-col sm:flex-row sm:items-center gap-3">
+                <div className="flex items-start gap-3 min-w-0 flex-1">
+                  <div className="w-10 h-10 rounded-full bg-pink-50 flex items-center justify-center flex-shrink-0"><Heart className="h-4 w-4 text-pink-600" /></div>
+                  <div className="min-w-0">
+                    <p className="text-[11px] uppercase tracking-wider font-bold text-gray-500">Emergency contact</p>
+                    <p className="font-bold text-gray-900 break-words">{booking.emergency_contact_name || '—'}</p>
+                    {booking.emergency_contact_phone && <p className="text-sm text-gray-600">{booking.emergency_contact_phone}</p>}
+                  </div>
+                </div>
+                {booking.emergency_contact_phone && (
+                  <div className="flex gap-2">
+                    <a href={`tel:${booking.emergency_contact_phone}`} className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-white border border-gray-200 hover:border-pink-300 text-gray-800 rounded-lg text-sm font-semibold">
+                      <Phone className="h-4 w-4 text-pink-600" /> Call
+                    </a>
+                    <a href={`https://wa.me/91${String(booking.emergency_contact_phone).replace(/\D/g, '').slice(-10)}`} target="_blank" rel="noopener noreferrer" className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-white border border-gray-200 hover:border-green-300 text-gray-800 rounded-lg text-sm font-semibold">
+                      <MessageCircle className="h-4 w-4 text-green-600" /> WhatsApp
+                    </a>
+                  </div>
+                )}
+              </section>
+            )}
+
+            {/* Add-ons & Upgrades (only shown when the booking has add-ons) */}
+            <AddonsSummary addons={(booking as any).booking_addons} />
+
             {/* Included / Excluded */}
             {(trip?.included_features?.length || trip?.excluded_features?.length) ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <section className="bg-white border border-gray-200/80 rounded-2xl shadow-sm p-5 grid grid-cols-1 sm:grid-cols-2 gap-6">
                 {trip?.included_features && trip.included_features.length > 0 && (
-                  <div className="bg-white border border-green-200 rounded-2xl p-5 sm:p-6">
-                    <div className="flex items-center gap-2 mb-3">
-                      <div className="w-8 h-8 rounded-full bg-green-100 flex items-center justify-center"><CheckCircle className="h-4 w-4 text-green-700" /></div>
-                      <h3 className="font-bold text-gray-900">What's included</h3>
-                    </div>
+                  <div>
+                    <h2 className="font-bold text-gray-900 mb-3 flex items-center gap-2"><CheckCircle className="h-4 w-4 text-green-600" />What&apos;s included</h2>
                     <ul className="space-y-2">
                       {trip.included_features.map((f, i) => (
                         <li key={i} className="flex items-start gap-2 text-sm text-gray-700">
-                          <Check className="h-4 w-4 text-green-600 mt-0.5 flex-shrink-0" />
-                          <span>{f}</span>
+                          <Check className="h-4 w-4 text-green-600 mt-0.5 flex-shrink-0" /><span className="break-words min-w-0">{f}</span>
                         </li>
                       ))}
                     </ul>
                   </div>
                 )}
                 {trip?.excluded_features && trip.excluded_features.length > 0 && (
-                  <div className="bg-white border border-orange-200 rounded-2xl p-5 sm:p-6">
-                    <div className="flex items-center gap-2 mb-3">
-                      <div className="w-8 h-8 rounded-full bg-orange-100 flex items-center justify-center"><AlertCircle className="h-4 w-4 text-orange-700" /></div>
-                      <h3 className="font-bold text-gray-900">Not included</h3>
-                    </div>
+                  <div>
+                    <h2 className="font-bold text-gray-900 mb-3 flex items-center gap-2"><XCircle className="h-4 w-4 text-orange-500" />Not included</h2>
                     <ul className="space-y-2">
                       {trip.excluded_features.map((f, i) => (
                         <li key={i} className="flex items-start gap-2 text-sm text-gray-700">
-                          <XCircle className="h-4 w-4 text-orange-500 mt-0.5 flex-shrink-0" />
-                          <span>{f}</span>
+                          <span className="h-4 w-4 mt-0.5 flex-shrink-0 flex items-center justify-center"><span className="h-1.5 w-1.5 rounded-full bg-orange-400" /></span><span className="break-words min-w-0">{f}</span>
                         </li>
                       ))}
                     </ul>
                   </div>
                 )}
-              </div>
+              </section>
             ) : null}
 
-            {/* Primary passenger */}
-            <div className="bg-white border border-gray-200 rounded-2xl p-5 sm:p-6">
-              <div className="flex items-center gap-2 mb-4">
-                <div className="w-8 h-8 rounded-full bg-purple-100 flex items-center justify-center"><User className="h-4 w-4 text-purple-700" /></div>
-                <h3 className="font-bold text-gray-900">Primary traveller</h3>
-              </div>
-              <div className="flex items-start gap-4">
-                <div className="w-14 h-14 rounded-full bg-gradient-to-br from-purple-500 to-fuchsia-600 text-white flex items-center justify-center font-extrabold text-lg flex-shrink-0">
-                  {(booking.primary_passenger_name || 'T')[0].toUpperCase()}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="font-bold text-gray-900 text-base">{booking.primary_passenger_name || 'Traveller'}</p>
-                  <p className="text-sm text-gray-500 truncate flex items-center gap-1.5"><Mail className="h-3 w-3" />{booking.primary_passenger_email || '—'}</p>
-                  <p className="text-sm text-gray-500 flex items-center gap-1.5 mt-0.5"><Phone className="h-3 w-3" />{booking.primary_passenger_phone || '—'}</p>
-                </div>
-              </div>
-              <div className="mt-4 pt-4 border-t border-gray-100 grid grid-cols-3 gap-3 text-xs">
-                <div><p className="text-gray-500 mb-0.5">Gender</p><p className="font-semibold text-gray-900 capitalize">{booking.primary_passenger_gender || '—'}</p></div>
-                <div><p className="text-gray-500 mb-0.5">Age</p><p className="font-semibold text-gray-900">{booking.primary_passenger_age || '—'}</p></div>
-                <div><p className="text-gray-500 mb-0.5">Aadhaar</p><p className="font-semibold text-gray-900 font-mono">{booking.aadhaar_id || '—'}</p></div>
-              </div>
-            </div>
-
-            {/* Additional passengers */}
-            {additionalPassengers.length > 0 && (
-              <div className="bg-white border border-gray-200 rounded-2xl p-5 sm:p-6">
-                <div className="flex items-center gap-2 mb-4">
-                  <div className="w-8 h-8 rounded-full bg-blue-100 flex items-center justify-center"><Users className="h-4 w-4 text-blue-700" /></div>
-                  <h3 className="font-bold text-gray-900">Additional travellers ({additionalPassengers.length})</h3>
-                </div>
-                <div className="space-y-3">
-                  {additionalPassengers.map((p: any, i: number) => (
-                    <div key={i} className="flex items-center gap-3 p-3 rounded-xl bg-gray-50 border border-gray-100">
-                      <div className="w-10 h-10 rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 text-white flex items-center justify-center font-bold flex-shrink-0">
-                        {(p?.name || 'P')[0].toUpperCase()}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="font-semibold text-gray-900 truncate">{p?.name || '—'}</p>
-                        <p className="text-xs text-gray-500">{p?.phone || '—'} · {p?.age || '—'} yrs · <span className="capitalize">{p?.gender || '—'}</span></p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Emergency contact */}
-            {(booking.emergency_contact_name || booking.emergency_contact_phone) && (
-              <div className="bg-white border border-pink-200 rounded-2xl p-5 sm:p-6">
-                <div className="flex items-center gap-2 mb-4">
-                  <div className="w-8 h-8 rounded-full bg-pink-100 flex items-center justify-center"><Heart className="h-4 w-4 text-pink-700" /></div>
-                  <h3 className="font-bold text-gray-900">Emergency contact</h3>
-                </div>
-                <div className="flex items-start justify-between gap-3 flex-wrap">
-                  <div>
-                    <p className="font-bold text-gray-900 text-base">{booking.emergency_contact_name || '—'}</p>
-                    <p className="text-sm text-gray-500 mt-0.5">{booking.emergency_contact_phone || '—'}</p>
-                  </div>
-                  {booking.emergency_contact_phone && (
-                    <div className="flex gap-2">
-                      <a href={`tel:${booking.emergency_contact_phone}`} className="inline-flex items-center gap-1.5 px-3 py-2 bg-pink-600 hover:bg-pink-700 text-white rounded-lg text-xs font-bold">
-                        <Phone className="h-3.5 w-3.5" /> Call
-                      </a>
-                      <a href={`https://wa.me/91${String(booking.emergency_contact_phone).replace(/\D/g, '').slice(-10)}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 px-3 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg text-xs font-bold">
-                        <MessageCircle className="h-3.5 w-3.5" /> WhatsApp
-                      </a>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* Rejection reason */}
-            {booking.payment_status === 'rejected' && booking.rejection_reason && (
-              <div className="bg-red-50 border border-red-200 rounded-2xl p-5">
-                <p className="text-sm font-bold text-red-900 mb-1">Rejection reason</p>
-                <p className="text-sm text-red-800">{booking.rejection_reason}</p>
-              </div>
-            )}
-
-            {/* Add-ons & Upgrades (only shown when the booking has add-ons) */}
-            <AddonsSummary addons={(booking as any).booking_addons} />
-          </div>
-
-          {/* RIGHT 30% — sticky */}
-          <div className="space-y-4 sm:space-y-6">
-            <div className="lg:sticky lg:top-20 space-y-4 sm:space-y-6">
-              {/* Payment status + breakdown */}
-              {(() => {
-                // Per-person price they booked at (not today's trip price).
-                const perPerson = pax > 0 ? Math.round(totalAmount / pax) : totalAmount;
-                const shownPaid = paidAmount;
-                const payBefore = resolveDueDate(effectiveStart, trip?.payment_due_days_before, paymentSettings.dueDaysBefore);
-                const fmtPay = payBefore ? payBefore.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : null;
-
-                // Status config: drives the big banner at the top of the card.
-                const cfg = (() => {
-                  if (status === 'rejected') return { kind: 'rejected', emoji: '🔴', label: 'Booking Rejected', card: 'bg-red-50 border-red-200', banner: 'text-red-700', sub: 'border-red-200' };
-                  if (status === 'cancelled') return { kind: 'cancelled', emoji: '⚫', label: 'Booking Cancelled', card: 'bg-gray-50 border-gray-200', banner: 'text-gray-700', sub: 'border-gray-200' };
-                  if (status === 'remaining_submitted' || status === 'pending') return { kind: 'pending', emoji: '🔵', label: 'Verification Pending', card: 'bg-blue-50/60 border-blue-200', banner: 'text-blue-700', sub: 'border-blue-200' };
-                  if (status === 'seat_locked') return { kind: 'seat_locked', emoji: '🟡', label: 'Seat Locked', card: 'bg-amber-50/70 border-amber-200', banner: 'text-amber-700', sub: 'border-amber-200' };
-                  return { kind: 'paid', emoji: '🟢', label: 'Fully Paid', card: 'bg-green-50/60 border-green-200', banner: 'text-green-700', sub: 'border-green-200' };
-                })();
-
-                const subtotalRows = (
-                  <>
-                    <div className="flex justify-between">
-                      <dt className="text-gray-600">₹{perPerson.toLocaleString('en-IN')} × {pax} {pax === 1 ? 'traveller' : 'travellers'}</dt>
-                      <dd className="font-semibold text-gray-900">₹{totalAmount.toLocaleString('en-IN')}</dd>
-                    </div>
-                    {couponDiscount > 0 && (
-                      <div className="flex justify-between text-green-700"><dt className="flex items-center gap-1"><Tag className="h-3 w-3" />Coupon {booking.coupon_code ? `(${booking.coupon_code})` : ''}</dt><dd className="font-semibold">−₹{couponDiscount.toLocaleString('en-IN')}</dd></div>
-                    )}
-                    {walletUsed > 0 && (
-                      <div className="flex justify-between text-purple-700"><dt>Wallet used</dt><dd className="font-semibold">−₹{walletUsed.toLocaleString('en-IN')}</dd></div>
-                    )}
-                    {addonsTotal > 0 && (
-                      <div className="flex justify-between"><dt className="text-gray-600 flex items-center gap-1"><Sparkles className="h-3 w-3 text-purple-600" />Add-ons &amp; Upgrades</dt><dd className="font-semibold text-gray-900">₹{addonsTotal.toLocaleString('en-IN')}</dd></div>
-                    )}
-                  </>
-                );
-
-                return (
-                  <div className={`rounded-2xl border overflow-hidden ${cfg.card}`}>
-                    {/* Status banner — the first thing users see */}
-                    <div className="px-5 sm:px-6 pt-5 pb-4">
-                      <p className="text-[11px] uppercase tracking-wider font-bold text-gray-500">Payment status</p>
-                      <p className={`text-2xl font-extrabold mt-1.5 flex items-center gap-2 ${cfg.banner}`}>
-                        <span className="text-xl leading-none">{cfg.emoji}</span>{cfg.label}
-                      </p>
-                    </div>
-
-                    <div className={`bg-white/70 border-t ${cfg.sub} px-5 sm:px-6 py-4 space-y-2 text-sm`}>
-                      {cfg.kind === 'paid' && (
-                        <dl className="space-y-2">
-                          {subtotalRows}
-                          <div className={`pt-2 mt-1 border-t ${cfg.sub} flex justify-between items-baseline`}>
-                            <dt className="text-gray-900 font-semibold">Total payable</dt>
-                            <dd className="font-bold text-gray-900">₹{finalAmount.toLocaleString('en-IN')}</dd>
-                          </div>
-                          <div className="flex justify-between items-baseline">
-                            <dt className="text-gray-600">Amount paid</dt>
-                            <dd className="font-bold text-green-700">₹{shownPaid.toLocaleString('en-IN')}</dd>
-                          </div>
-                          <p className="flex items-center gap-1.5 text-green-700 font-semibold pt-1"><CheckCircle className="h-4 w-4" />No dues remaining</p>
-                        </dl>
-                      )}
-
-                      {cfg.kind === 'seat_locked' && (
-                        <dl className="space-y-2">
-                          {subtotalRows}
-                          <div className={`pt-2 mt-1 border-t ${cfg.sub} flex justify-between items-baseline`}>
-                            <dt className="text-gray-900 font-semibold">Net Trip Price</dt>
-                            <dd className="font-bold text-gray-900">₹{finalAmount.toLocaleString('en-IN')}</dd>
-                          </div>
-                          <div className={`pt-2 mt-1 border-t ${cfg.sub} flex justify-between items-baseline`}>
-                            <dt className="text-gray-600">Seat lock paid</dt>
-                            <dd className="font-bold text-gray-900">₹{shownPaid.toLocaleString('en-IN')}</dd>
-                          </div>
-                          <div className={`pt-3 mt-1 border-t ${cfg.sub}`}>
-                            <dt className="text-orange-700 font-semibold text-sm">Remaining amount</dt>
-                            <dd className="text-3xl font-extrabold text-orange-600 mt-0.5">₹{remainingAmount.toLocaleString('en-IN')}</dd>
-                            {fmtPay && <p className="text-xs text-orange-700 mt-1.5 font-medium">Pay before {fmtPay}</p>}
-                          </div>
-                        </dl>
-                      )}
-
-                      {cfg.kind === 'pending' && (
-                        <div className="space-y-2">
-                          {submittedPending > 0 ? (
-                            <>
-                              <p className="text-[11px] uppercase tracking-wider font-bold text-blue-600">Payment submitted · verifying</p>
-                              <p className="text-3xl font-extrabold text-blue-700">₹{submittedPending.toLocaleString('en-IN')}</p>
-                              {paidAmount > 0 && (
-                                <div className="flex justify-between items-baseline text-sm"><span className="text-gray-600">Already paid earlier</span><span className="font-semibold text-gray-900">₹{paidAmount.toLocaleString('en-IN')}</span></div>
-                              )}
-                            </>
-                          ) : (
-                            <>
-                            <div className="flex justify-between items-baseline">
-                              <span className="text-gray-600">{pendingCash ? 'Payment due in person' : 'Amount paid'}</span>
-                              <span className="font-bold text-gray-900">₹{(pendingCash ? dueNow : shownPaid).toLocaleString('en-IN')}</span>
-                            </div>
-                            {pendingCash && (
-                              <>
-                                <div className="flex justify-between items-baseline">
-                                  <span className="text-gray-600">Balance after this payment</span>
-                                  <span className="font-bold text-gray-900">₹{remainingAfterDueNow.toLocaleString('en-IN')}</span>
-                                </div>
-                                <div className="flex justify-between items-baseline">
-                                  <span className="text-gray-600">Grand total</span>
-                                  <span className="font-bold text-gray-900">₹{finalAmount.toLocaleString('en-IN')}</span>
-                                </div>
-                              </>
-                            )}
-                            </>
-                          )}
-                          <p className={`text-sm text-gray-600 pt-2 mt-1 border-t ${cfg.sub} leading-relaxed`}>
-                            {submittedPending > 0
-                              ? "We've received your payment details and our team is verifying them now. Your seat is held — you'll get an email the moment it's confirmed (usually within a few hours)."
-                              : "We're verifying your payment. This usually takes a few minutes — you'll get an email the moment it's confirmed."}
-                          </p>
-                        </div>
-                      )}
-
-                      {cfg.kind === 'rejected' && (
-                        <div className="space-y-3">
-                          <div>
-                            <p className="text-[11px] uppercase tracking-wider font-bold text-gray-500">Reason</p>
-                            <p className="text-sm text-gray-800 mt-0.5">{booking.rejection_reason || 'Your booking could not be verified.'}</p>
-                          </div>
-                          <div className={`pt-3 border-t ${cfg.sub}`}>
-                            <p className="text-sm text-gray-700 mb-3">This booking can no longer be used. Please create a new one.</p>
-                            <Link href={trip?.id ? `/trips/${trip.id}` : '/trips'} className="inline-flex items-center justify-center gap-1.5 w-full px-4 py-2.5 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-sm font-bold transition-colors">
-                              Create new booking
-                            </Link>
-                          </div>
-                        </div>
-                      )}
-
-                      {cfg.kind === 'cancelled' && (
-                        <div className="space-y-2">
-                          {shownPaid > 0 && (
-                            <div className="flex justify-between items-baseline">
-                              <span className="text-gray-600">Amount paid</span>
-                              <span className="font-bold text-gray-900">₹{shownPaid.toLocaleString('en-IN')}</span>
-                            </div>
-                          )}
-                          {booking.rejection_reason && (
-                            <div className={`pt-2 mt-1 border-t ${cfg.sub}`}>
-                              <p className="text-[11px] uppercase tracking-wider font-bold text-gray-500">Reason</p>
-                              <p className="text-sm text-gray-800 mt-0.5">{booking.rejection_reason}</p>
-                            </div>
-                          )}
-                          {shownPaid > 0 && (
-                            <div className={`pt-2 mt-1 border-t ${cfg.sub}`}>
-                              <p className="text-[11px] uppercase tracking-wider font-bold text-gray-500">Refund status</p>
-                              <p className="text-sm text-gray-800 mt-0.5">Being processed as per the cancellation policy. Our team will reach out.</p>
-                            </div>
-                          )}
-                        </div>
-                      )}
-
-                      {(booking.transaction_id || booking.reference_id) && (
-                        <div className={`mt-3 pt-3 border-t ${cfg.sub}`}>
-                          <p className="text-[10px] uppercase tracking-wider font-bold text-gray-500 mb-1">Transaction ID</p>
-                          <p className="font-mono text-xs text-gray-700 break-all">{booking.reference_id || booking.transaction_id}</p>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })()}
-
-              {/* What's next */}
-              <div className="bg-white border border-gray-200 rounded-2xl p-5 sm:p-6">
-                <div className="flex items-center gap-2 mb-4">
-                  <div className="w-8 h-8 rounded-full bg-blue-100 flex items-center justify-center"><Sparkles className="h-4 w-4 text-blue-700" /></div>
-                  <h3 className="font-bold text-gray-900">What's next</h3>
-                </div>
-                <ul className="space-y-3 text-sm">
+            {/* Phones: "Before you go" sits at the end instead of pushing trip details down */}
+            {!isClosed && !isPast && (
+              <div className="lg:hidden bg-white border border-gray-200/80 rounded-2xl shadow-sm p-5">
+                <h2 className="font-bold text-gray-900 mb-3 flex items-center gap-2"><Sparkles className="h-4 w-4 text-purple-700" />Before you go</h2>
+                <ul className="space-y-2.5 text-sm text-gray-700">
                   {whatsappLink && (
                     <li className="flex items-start gap-2.5">
                       <Check className="h-4 w-4 text-green-600 mt-0.5 flex-shrink-0" />
-                      <span className="text-gray-700"><a href={whatsappLink} target="_blank" rel="noopener noreferrer" className="text-purple-700 font-semibold underline">Join the trip WhatsApp group</a> to meet your fellow travellers</span>
+                      <span><a href={whatsappLink} target="_blank" rel="noopener noreferrer" className="text-purple-700 font-semibold underline underline-offset-2">Join the trip WhatsApp group</a> to meet your fellow travellers</span>
                     </li>
                   )}
-                  <li className="flex items-start gap-2.5">
-                    <Check className="h-4 w-4 text-green-600 mt-0.5 flex-shrink-0" />
-                    <span className="text-gray-700">Carry a valid government ID (Aadhaar / Driving Licence / Passport)</span>
-                  </li>
-                  <li className="flex items-start gap-2.5">
-                    <Check className="h-4 w-4 text-green-600 mt-0.5 flex-shrink-0" />
-                    <span className="text-gray-700">Reach the pickup point at least 30 minutes early</span>
-                  </li>
-                  <li className="flex items-start gap-2.5">
-                    <Check className="h-4 w-4 text-green-600 mt-0.5 flex-shrink-0" />
-                    <span className="text-gray-700">We'll send packing tips a week before departure</span>
-                  </li>
+                  <li className="flex items-start gap-2.5"><Check className="h-4 w-4 text-green-600 mt-0.5 flex-shrink-0" /><span>Carry a valid government ID (Aadhaar, Driving Licence or Passport)</span></li>
+                  <li className="flex items-start gap-2.5"><Check className="h-4 w-4 text-green-600 mt-0.5 flex-shrink-0" /><span>Reach the pickup point at least 30 minutes early</span></li>
+                  <li className="flex items-start gap-2.5"><Check className="h-4 w-4 text-green-600 mt-0.5 flex-shrink-0" /><span>We&apos;ll send you packing tips a week before the trip</span></li>
                 </ul>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* ─────────── Full payment submitted, awaiting confirmation ─────────── */}
-        {booking.booking_status === 'remaining_submitted' && (
-          <div className="mt-4 sm:mt-6 bg-blue-50 border border-blue-200 rounded-2xl p-5 sm:p-6 flex items-start gap-4">
-            <div className="flex-shrink-0 w-11 h-11 rounded-full bg-blue-100 flex items-center justify-center">
-              <Clock className="h-5 w-5 text-blue-600" />
-            </div>
-            <div>
-              <p className="font-bold text-gray-900">Seat locked — full payment confirmation waiting</p>
-              <p className="text-sm text-gray-600 mt-1 leading-relaxed">
-                Your seat is locked and we've received your full payment details. Our team is verifying it now and will confirm your booking shortly (usually within a few hours). You'll get an email the moment it's confirmed.
-              </p>
-            </div>
-          </div>
-        )}
-
-        {/* ─────────── Remaining payment (kept) ─────────── */}
-        {showRemainingPayment && (
-          <div className="mt-4 sm:mt-6 bg-white border-2 border-orange-300 rounded-2xl p-5 sm:p-6 shadow-lg">
-            <div className="flex items-start justify-between mb-4 gap-3">
-              <div>
-                <p className="text-xs uppercase tracking-wider font-bold text-orange-700 mb-1">Pay this to confirm your seat</p>
-                <p className="text-3xl sm:text-4xl font-extrabold text-orange-600 flex items-baseline"><IndianRupee className="h-7 w-7" />{remainingAmount.toLocaleString('en-IN')}</p>
-                {trip?.start_date && (
-                  <p className="text-sm text-orange-700 mt-2">Due by <strong>{fmtDate(new Date(new Date(trip.start_date).setDate(new Date(trip.start_date).getDate() - 5)).toISOString())}</strong></p>
-                )}
-              </div>
-            </div>
-            {!showPaymentSection ? (
-              <button onClick={() => setShowPaymentSection(true)} className="w-full bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-600 hover:to-orange-700 text-white px-6 py-4 rounded-xl font-bold text-base flex items-center justify-center gap-2 shadow-md transition-all">
-                <CreditCard className="h-5 w-5" /> Pay remaining amount
-              </button>
-            ) : (
-              <div className="space-y-4">
-                <div className="bg-orange-50 rounded-xl p-4 border border-orange-200">
-                  <p className="text-sm font-bold text-gray-900 mb-3">Payment instructions</p>
-                  {/* Pay directly via UPI app (mobile) */}
-                  <div className="mb-4">
-                    <UpiPayButton amount={remainingAmount} note={upiNote('remaining', `Booking #${shortId}`)} upiId={paymentSettings.upiId} />
-                  </div>
-                  {paymentSettings.qrUrl && (
-                    <div className="mb-4">
-                      <p className="text-xs text-gray-600 mb-2">Scan QR:</p>
-                      <div className="bg-white p-3 rounded-lg border border-gray-200 inline-block">
-                        <img src={paymentSettings.qrUrl} alt="Payment QR" className="w-48 h-48 sm:w-56 sm:h-56 object-contain" />
-                      </div>
-                    </div>
-                  )}
-                  {paymentSettings.upiId && (
-                    <div className="mb-4">
-                      <p className="text-xs text-gray-600 mb-2">Pay on UPI ID:</p>
-                      <div className="bg-white border border-gray-200 rounded-lg p-3">
-                        <p className="font-mono font-semibold text-purple-900 text-sm break-all">{paymentSettings.upiId}</p>
-                      </div>
-                    </div>
-                  )}
-                  <div className="mt-4">
-                    <label className="block text-xs font-bold text-gray-900 mb-2">Transaction ID *</label>
-                    <input type="text" value={transactionId} onChange={(e) => setTransactionId(e.target.value)} placeholder="Enter your transaction ID" className="w-full px-4 py-3 text-gray-900 bg-white border border-gray-300 rounded-lg focus:border-purple-500 focus:ring-2 focus:ring-purple-100 outline-none text-sm" />
-                    <p className="text-xs text-gray-500 mt-2">From your payment confirmation</p>
-                  </div>
-                </div>
-                <div className="flex flex-col sm:flex-row gap-3">
-                  <button onClick={() => { setShowPaymentSection(false); setTransactionId(''); setError(''); }} disabled={submitting} className="flex-1 px-6 py-3 bg-gray-100 text-gray-700 rounded-xl font-semibold hover:bg-gray-200 transition-colors disabled:opacity-50">Cancel</button>
-                  <button onClick={handlePayRemaining} disabled={submitting || !transactionId.trim()} className="flex-1 px-6 py-3 bg-orange-600 text-white rounded-xl font-semibold hover:bg-orange-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-2 shadow-md">
-                    {submitting ? (<><div className="animate-spin rounded-full h-5 w-5 border-2 border-white border-t-transparent"></div><span>Submitting...</span></>) : (<><Save className="h-5 w-5" /><span>Submit payment</span></>)}
-                  </button>
-                </div>
               </div>
             )}
           </div>
-        )}
+        </div>
 
         {/* ─────────── Footer info ─────────── */}
-        <div className="mt-6 bg-gray-50 border border-gray-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs text-gray-600">
+        <div className="mt-6 border-t border-gray-200 pt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs text-gray-600">
           <span>Booking ID <button onClick={copyBookingId} className="font-mono font-semibold text-gray-900 hover:text-purple-700">#{shortId}</button></span>
-          <span>Booked on {new Date(booking.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
+          <span>Booked on {fmtDate(booking.created_at)}</span>
           <a href="mailto:support@ghumakkars.in" className="text-purple-700 font-semibold hover:underline">support@ghumakkars.in</a>
         </div>
       </div>
 
-      {/* ─────────── Mobile sticky bottom bar ─────────── */}
-      <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-gray-200 shadow-[0_-4px_20px_rgba(0,0,0,0.08)]">
-        <div className="grid grid-cols-3 gap-1 p-2">
-          <a href={supportWhatsapp} target="_blank" rel="noopener noreferrer" className="flex flex-col items-center gap-1 px-2 py-2.5 hover:bg-gray-50 rounded-lg">
-            <MessageCircle className="h-5 w-5 text-green-600" />
-            <span className="text-[10px] font-bold text-gray-700">WhatsApp</span>
-          </a>
-          <a href={supportPhone} className="flex flex-col items-center gap-1 px-2 py-2.5 hover:bg-gray-50 rounded-lg">
-            <Phone className="h-5 w-5 text-blue-600" />
-            <span className="text-[10px] font-bold text-gray-700">Call</span>
-          </a>
-          <button onClick={handleDownloadTicket} className="flex flex-col items-center gap-1 px-2 py-2.5 hover:bg-gray-50 rounded-lg">
-            <Download className="h-5 w-5 text-purple-600" />
-            <span className="text-[10px] font-bold text-gray-700">Ticket</span>
-          </button>
-        </div>
-      </div>
     </div>
   );
 }
 
-function InfoCard({ icon, label, value, valueClass }: { icon: React.ReactNode; label: string; value: string; valueClass?: string }) {
+/** One or two amounts side by side, divided by a hairline. */
+function Stats({ items }: { items: { label: string; value: string; tone?: string; note?: string; big?: boolean }[] }) {
+  if (items.length === 0) return null;
   return (
-    <div className="bg-white border border-gray-200 rounded-2xl p-4 hover:border-purple-300 hover:shadow-md hover:-translate-y-0.5 transition-all">
-      <div className="w-9 h-9 rounded-xl bg-gray-50 flex items-center justify-center mb-2">{icon}</div>
-      <p className="text-[10px] uppercase tracking-wider font-semibold text-gray-500">{label}</p>
-      <p className={`text-sm sm:text-base font-bold mt-0.5 truncate ${valueClass || 'text-gray-900'}`}>{value}</p>
+    <div className={`mt-4 grid ${items.length > 1 ? 'grid-cols-2' : 'grid-cols-1'}`}>
+      {items.map((it, i) => (
+        <div key={it.label} className={items.length > 1 ? (i === 0 ? 'pr-4' : 'pl-4 text-right') : ''}>
+          <p className="text-xs text-gray-500">{it.label}</p>
+          <p className={`${it.big ? 'text-2xl leading-tight' : 'text-lg mt-0.5'} font-semibold tracking-tight tabular-nums ${it.tone || 'text-gray-900'}`}>{it.value}</p>
+          {it.note && <p className="text-[11px] text-gray-500 mt-0.5">{it.note}</p>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Row({ label, value, tone, strong }: { label: React.ReactNode; value: string; tone?: string; strong?: boolean }) {
+  return (
+    <div className={`flex justify-between items-baseline gap-3 ${tone || ''}`}>
+      <dt className={`min-w-0 ${tone ? '' : strong ? 'text-gray-900 font-semibold' : 'text-gray-600'}`}>{label}</dt>
+      <dd className={`flex-shrink-0 tabular-nums ${strong ? 'font-bold' : 'font-semibold'} ${tone ? '' : 'text-gray-900'}`}>{value}</dd>
+    </div>
+  );
+}
+
+function Detail({ icon, label, value, muted }: { icon: React.ReactNode; label: string; value: string; muted?: boolean }) {
+  return (
+    <div className="min-w-0 bg-white p-4">
+      <dt className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider font-semibold text-gray-500">{icon}{label}</dt>
+      <dd className={`mt-1 text-sm sm:text-[15px] font-bold leading-snug break-words ${muted ? 'text-gray-500 font-semibold' : 'text-gray-900'}`}>{value}</dd>
+    </div>
+  );
+}
+
+/** Profile photo when we have one, otherwise a default person avatar (never a bare letter). */
+function Avatar({ src, name, tone, size }: { src?: string | null; name?: string; tone: 'primary' | 'guest'; size?: 'lg' }) {
+  const [broken, setBroken] = useState(false);
+  const box = size === 'lg' ? 'w-12 h-12' : 'w-9 h-9';
+  if (src && !broken) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img src={src} alt={name || 'Traveller'} onError={() => setBroken(true)} className={`${box} rounded-full object-cover flex-shrink-0 ring-2 ring-white shadow-sm`} />
+    );
+  }
+  const colors = tone === 'primary' ? 'bg-purple-100 text-purple-600' : 'bg-blue-50 text-blue-500';
+  return (
+    <div aria-hidden className={`${box} rounded-full ${colors} flex items-end justify-center overflow-hidden flex-shrink-0 ring-2 ring-white`}>
+      {/* simple head-and-shoulders silhouette */}
+      <svg viewBox="0 0 24 24" className={size === 'lg' ? 'w-10 h-10' : 'w-7 h-7'} fill="currentColor">
+        <circle cx="12" cy="9" r="4.2" />
+        <path d="M3.5 24c0-5 3.8-8.6 8.5-8.6s8.5 3.6 8.5 8.6z" />
+      </svg>
     </div>
   );
 }

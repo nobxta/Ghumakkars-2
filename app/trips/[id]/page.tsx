@@ -2,7 +2,9 @@ import { cache } from 'react';
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { createPublicClient } from '@/lib/supabase/public';
-import TripDetailClient from './TripDetailClient';
+import { regionOf, neighboursOf } from '@/lib/regions';
+import { upcomingDepartures, todayInIndia } from '@/lib/trip-dates';
+import TripDetailClient, { type NearbyGroup } from './TripDetailClient';
 
 // ISR: trip detail is public and identical for everyone. Render on the server
 // and revalidate every 10 minutes so the HTML (including the JSON-LD) ships
@@ -21,6 +23,47 @@ const getTrip = cache(async (idOrSlug: string) => {
     : await query.eq('slug', idOrSlug).single();
   return data as any;
 });
+
+// Only what a trip card needs.
+const CARD_COLUMNS =
+  'id,slug,title,short_description,description,destination,original_price,discounted_price,discount_percentage,duration_days,duration_text,max_participants,current_participants,start_date,end_date,image_url,cover_image_url,is_active,status,booking_disabled,seat_lock_price,is_recurring,recurrence_day,recurrence_weeks_ahead,custom_dates,is_featured,created_at';
+const PAST_STATUSES = ['completed', 'cancelled', 'postponed'];
+
+/**
+ * "More trips in Uttarakhand" + "Trips nearby" for a trip page: same region
+ * first, then neighbouring regions; open trips leaving soonest first. Falls
+ * back to featured/newest trips when we can't place the trip.
+ */
+async function getNearby(trip: any): Promise<NearbyGroup[]> {
+  const supabase = createPublicClient();
+  const { data } = await supabase
+    .from('trips')
+    .select(CARD_COLUMNS)
+    .or('is_active.eq.true,status.eq.active,status.eq.scheduled')
+    .neq('id', trip.id)
+    .limit(60);
+  const today = todayInIndia();
+  const others = ((data || []) as any[])
+    .filter((t) => !PAST_STATUSES.includes(t.status || ''))
+    .map((t) => ({ t, next: upcomingDepartures(t, today)[0] || '9999-12-31', open: !t.booking_disabled }))
+    // Bookable trips first, then by the next departure.
+    .sort((a, b) => Number(b.open) - Number(a.open) || a.next.localeCompare(b.next))
+    .map((x) => x.t);
+
+  const region = regionOf(trip.destination, trip.title);
+  const near = neighboursOf(region);
+  const same = region ? others.filter((t) => regionOf(t.destination, t.title) === region).slice(0, 6) : [];
+  const neighbours = others.filter((t) => near.includes(regionOf(t.destination, t.title) || '')).slice(0, Math.max(3, 6 - same.length));
+
+  const groups: NearbyGroup[] = [];
+  if (same.length) groups.push({ title: `More trips in ${region}`, trips: same });
+  if (neighbours.length) groups.push({ title: same.length ? 'Trips nearby' : `Trips near ${region}`, trips: neighbours });
+  if (!groups.length) {
+    const picks = [...others].sort((a, b) => Number(!!b.is_featured) - Number(!!a.is_featured)).slice(0, 3);
+    if (picks.length) groups.push({ title: 'You might also like', trips: picks });
+  }
+  return groups;
+}
 
 export async function generateMetadata({ params }: { params: { id: string } }): Promise<Metadata> {
   const trip = await getTrip(String(params.id));
@@ -45,5 +88,6 @@ export default async function TripDetailPage({ params }: { params: { id: string 
   const trip = await getTrip(String(params.id));
   // Preserve the previous behaviour: a missing trip redirects to the list.
   if (!trip) redirect('/trips');
-  return <TripDetailClient trip={trip} />;
+  const nearby = await getNearby(trip).catch(() => [] as NearbyGroup[]);
+  return <TripDetailClient trip={trip} nearby={nearby} />;
 }
