@@ -5,10 +5,20 @@ import { requireAdmin } from '@/lib/auth-helpers';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+const METHODS = ['upi', 'card', 'netbanking', 'wallet', 'emi', 'paylater', 'cash', 'manual'];
+const isoOrNull = (v: string | null) => {
+  if (!v) return null;
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+};
+
 /**
  * GET /api/admin/payments
  * Query: ?q= search; ?status= verified|pending|rejected|refunded|partially_refunded;
- *        ?method= upi|card|netbanking|wallet; ?limit= ?offset=
+ *        ?method= upi|card|netbanking|wallet|emi|cash|manual (Razorpay's method, or how an
+ *                 offline payment was recorded); ?channel= online|offline;
+ *        ?from= ?to= ISO instants, [from, to) on the payment date (paid_at, else created_at);
+ *        ?limit= ?offset=
  */
 export async function GET(request: NextRequest) {
   const auth = await requireAdmin();
@@ -18,14 +28,27 @@ export async function GET(request: NextRequest) {
   // Strip characters that break PostgREST's or() filter syntax (e.g. "Sharma, Rahul").
   const q = (sp.get('q') || '').replace(/[,()"\\]/g, ' ').replace(/\s+/g, ' ').trim();
   const status = sp.get('status') || '';
-  const method = sp.get('method') || '';
+  const method = METHODS.includes(sp.get('method') || '') ? sp.get('method')! : '';
+  const channel = sp.get('channel') || '';
+  const from = isoOrNull(sp.get('from'));
+  const to = isoOrNull(sp.get('to'));
   const limit = Math.min(parseInt(sp.get('limit') || '50') || 50, 200);
   const offset = Math.max(0, parseInt(sp.get('offset') || '0') || 0);
 
   const admin = createAdminClient();
   const applyFilters = (query: any) => {
+    // Each entry is one OR-group; they're ANDed together in a single or=(and(...))
+    // so several groups can coexist (PostgREST takes one logic tree per key).
+    const groups: string[] = [];
     if (status) query = query.eq('payment_status', status);
-    if (method) query = query.eq('payment_method', method);
+    // Razorpay payments carry payment_method (upi/card/…); offline ones only have
+    // payment_mode (cash/upi/manual), so match either.
+    if (method) groups.push(`or(payment_method.eq.${method},and(payment_method.is.null,payment_mode.eq.${method}))`);
+    if (channel === 'online') query = query.eq('payment_mode', 'razorpay');
+    if (channel === 'offline') query = query.neq('payment_mode', 'razorpay');
+    // Date of a payment = when it was paid, or when it was created if never paid.
+    if (from) groups.push(`or(paid_at.gte."${from}",and(paid_at.is.null,created_at.gte."${from}"))`);
+    if (to) groups.push(`or(paid_at.lt."${to}",and(paid_at.is.null,created_at.lt."${to}"))`);
     if (q) {
       const isUuid = /^[0-9a-f-]{36}$/i.test(q);
       const digits = q.replace(/\D/g, '');
@@ -45,8 +68,9 @@ export async function GET(request: NextRequest) {
         const tail = digits.slice(-10);
         parts.push(`customer_phone.ilike.%${tail}%`, `primary_passenger_phone.ilike.%${tail}%`);
       }
-      query = query.or(parts.join(','));
+      groups.push(`or(${parts.join(',')})`);
     }
+    if (groups.length) query = query.or(`and(${groups.join(',')})`);
     return query;
   };
 

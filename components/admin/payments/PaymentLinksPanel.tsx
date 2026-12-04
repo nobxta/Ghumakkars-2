@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Copy, ExternalLink, Link2, MessageCircle, Mail, Plus, RefreshCcw, Search, Send, XCircle, CheckCircle2, MoreVertical } from 'lucide-react';
+import { Copy, ExternalLink, Link2, MessageCircle, Mail, Plus, RefreshCcw, Search, Send, XCircle, CheckCircle2, MoreVertical, Clock, Wallet } from 'lucide-react';
 import { Bone } from '@/components/ui/Skeleton';
-import { ui, Badge, CardTitle, CardState, Modal, Segmented, Field, fmtINR, fmtUnix, type Tone } from './ui';
+import { ui, Badge, CardState, Modal, Segmented, StatCard, SearchBox, fmtINR, fmtUnix, type Tone } from './ui';
 import LinkDetailsModal from './LinkDetailsModal';
 
 interface PLink {
@@ -218,57 +218,40 @@ export default function PaymentLinksPanel() {
 
   return (
     <div className="space-y-4">
-      {/* Headline numbers */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        {([
-          { k: 'Waiting to be paid', to: 'unpaid', v: fmtINR(outstanding), n: `${counts.unpaid} open link${counts.unpaid === 1 ? '' : 's'}` },
-          { k: 'Collected by links', to: 'paid', v: fmtINR(collected), n: `${counts.paid} paid` },
-          { k: 'Balance due', to: null, v: `${candidates.length} booking${candidates.length === 1 ? '' : 's'}`, n: `${fmtINR(candidates.reduce((s, c) => s + c.remaining, 0))} to collect` },
-          { k: 'Expired / cancelled', to: 'closed', v: String(counts.closed), n: 'Not paid' },
-        ] as { k: string; to: View | null; v: string; n: string }[]).map((c) => {
-          const body = (
-            <>
-              <p className="text-[11px] font-medium uppercase tracking-[0.06em] text-gray-500 truncate">{c.k}</p>
-              <p className="mt-1 text-lg sm:text-xl font-semibold tabular-nums text-gray-900 truncate">{loading ? '—' : c.v}</p>
-              <p className="mt-0.5 text-xs text-gray-500 truncate">{loading ? ' ' : c.n}</p>
-            </>
-          );
-          // Cards that match a filter work as shortcuts to it.
-          return c.to ? (
-            <button
-              key={c.k} type="button" aria-pressed={view === c.to}
-              onClick={() => setView(view === c.to ? 'all' : (c.to as View))}
-              className={`${ui.card} px-4 py-3.5 min-w-0 text-left transition hover:border-purple-300 hover:shadow-sm focus:outline-none focus-visible:ring-4 focus-visible:ring-purple-500/15 ${view === c.to ? 'border-purple-400 ring-1 ring-purple-400' : ''}`}
-            >
-              {body}
-            </button>
-          ) : (
-            <div key={c.k} className={`${ui.card} px-4 py-3.5 min-w-0`}>{body}</div>
-          );
-        })}
+      {/* Headline numbers: the filterable ones work as shortcuts */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+        <StatCard
+          label="Waiting to be paid" tone="amber" icon={<Clock className="h-4 w-4" />} loading={loading}
+          value={fmtINR(outstanding)}
+          sub={`${counts.unpaid} open link${counts.unpaid === 1 ? '' : 's'}`}
+          onClick={() => setView(view === 'unpaid' ? 'all' : 'unpaid')} active={view === 'unpaid'}
+        />
+        <StatCard
+          label="Collected by links" tone="green" icon={<CheckCircle2 className="h-4 w-4" />} loading={loading}
+          value={fmtINR(collected)}
+          sub={`${counts.paid} paid link${counts.paid === 1 ? '' : 's'}`}
+          onClick={() => setView(view === 'paid' ? 'all' : 'paid')} active={view === 'paid'}
+        />
+        <StatCard
+          label="Balance due" tone="purple" icon={<Wallet className="h-4 w-4" />} loading={loading}
+          value={fmtINR(candidates.reduce((s, c) => s + c.remaining, 0))}
+          sub={`${candidates.length} booking${candidates.length === 1 ? '' : 's'} still to pay`}
+          foot={candidates.length > 0 ? 'Create a link to collect it →' : undefined}
+          onClick={candidates.length > 0 ? () => setCreateOpen(true) : undefined}
+        />
+        <StatCard
+          label="Expired / cancelled" tone="gray" icon={<XCircle className="h-4 w-4" />} loading={loading}
+          value={String(counts.closed)}
+          sub="Links never paid"
+          onClick={() => setView(view === 'closed' ? 'all' : 'closed')} active={view === 'closed'}
+        />
       </div>
 
       <div className={`${ui.card} overflow-visible`}>
-        <div className={ui.cardHeader}>
-          <CardTitle title="Payment links" count={links.length} sub="Send a link to collect a booking's balance. Paid links update the booking automatically." />
-          <div className="flex w-full sm:w-auto gap-2">
-            <button onClick={load} className={`${ui.btn} flex-1 sm:flex-none`} disabled={loading}>
-              <RefreshCcw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
-            </button>
-            <button onClick={() => setCreateOpen(true)} className={`${ui.btnPrimary} flex-1 sm:flex-none`}>
-              <Plus className="h-4 w-4" /> Create link
-            </button>
-          </div>
-        </div>
-
-        <div className={ui.toolbar}>
-          <Field label="Search" grow>
-            <div className="relative">
-              <Search className="h-4 w-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name, phone, trip, link id" className={`${ui.input} w-full pl-9`} />
-            </div>
-          </Field>
-          <div className="w-full sm:w-auto">
+        {/* Search, status switch and actions in one row */}
+        <div className={ui.bar}>
+          <SearchBox value={q} onChange={setQ} placeholder="Search name, phone, trip, link ID" className="w-full md:w-auto md:flex-1 md:min-w-[200px]" />
+          <div className="min-w-0 flex-1 md:flex-none">
             <Segmented<View> value={view} onChange={setView} items={[
               { value: 'all', label: 'All', count: counts.all },
               { value: 'unpaid', label: 'Unpaid', count: counts.unpaid },
@@ -276,6 +259,12 @@ export default function PaymentLinksPanel() {
               { value: 'closed', label: 'Closed', count: counts.closed },
             ]} />
           </div>
+          <button onClick={load} className={ui.iconBtn} disabled={loading} title="Refresh" aria-label="Refresh">
+            <RefreshCcw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+          </button>
+          <button onClick={() => setCreateOpen(true)} className={ui.btnPrimary}>
+            <Plus className="h-4 w-4" /> <span className="hidden sm:inline">Create link</span><span className="sm:hidden">New</span>
+          </button>
         </div>
 
         {loading ? (

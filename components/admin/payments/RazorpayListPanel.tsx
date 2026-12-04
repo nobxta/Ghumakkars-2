@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { ExternalLink, RefreshCcw, Search, XCircle, Undo2, ShieldAlert } from 'lucide-react';
+import { ExternalLink, RefreshCcw, XCircle, Undo2, ShieldAlert, CalendarDays, Clock, Zap, CheckCircle2, IndianRupee, AlertTriangle } from 'lucide-react';
 import { Bone } from '@/components/ui/Skeleton';
-import { ui, Badge, CardTitle, CardState, Segmented, Field, fmtINR, fmtUnix, type Tone } from './ui';
+import { ui, Badge, CardState, Segmented, StatCard, SearchBox, fmtINR, fmtUnix, type Tone } from './ui';
 
 /**
  * Refunds and Disputes tabs. Both read straight from Razorpay, link each row to
@@ -22,6 +22,17 @@ interface Column<T> {
   cell: (row: T) => ReactNode;
 }
 
+interface Stat {
+  k: string;
+  v: string;
+  n: string;
+  tone?: 'warn' | 'bad';
+  icon: ReactNode;
+  accent: Tone;
+  /** Clicking the card switches to this view. */
+  view?: string;
+}
+
 interface Config<T> {
   endpoint: string;
   key: string; // response field holding the rows
@@ -32,7 +43,7 @@ interface Config<T> {
   icon: ReactNode;
   views: { value: string; label: string; match: (row: T) => boolean }[];
   search: (row: T) => string;
-  stats: (rows: T[]) => { k: string; v: string; n: string; tone?: 'warn' | 'bad' }[];
+  stats: (rows: T[]) => Stat[];
   columns: Column<T>[];
   mobile: (row: T) => { title: string; sub: string; amount: string; badge: ReactNode; meta: string };
   razorpayUrl: (row: T) => string;
@@ -87,35 +98,30 @@ function ListPanel<T>({ cfg }: { cfg: Config<T> }) {
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
         {stats.map((c) => (
-          <div key={c.k} className={`${ui.card} px-4 py-3.5 min-w-0`}>
-            <p className="truncate text-[11px] font-medium uppercase tracking-[0.06em] text-gray-500">{c.k}</p>
-            <p className="mt-1 truncate text-lg sm:text-xl font-semibold tabular-nums text-gray-900">{loading ? '—' : c.v}</p>
-            <p className={`mt-0.5 truncate text-xs ${c.tone === 'bad' ? 'text-red-600' : c.tone === 'warn' ? 'text-amber-700' : 'text-gray-500'}`}>{loading ? ' ' : c.n}</p>
-          </div>
+          <StatCard
+            key={c.k} label={c.k} value={c.v} loading={loading}
+            icon={c.icon} tone={c.accent}
+            sub={<span className={c.tone === 'bad' ? 'text-red-600' : c.tone === 'warn' ? 'text-amber-700' : undefined}>{c.n}</span>}
+            onClick={c.view ? () => setView(view === c.view ? cfg.views[0].value : c.view!) : undefined}
+            active={!!c.view && view === c.view}
+          />
         ))}
       </div>
 
       <div className={`${ui.card} overflow-hidden`}>
-        <div className={ui.cardHeader}>
-          <CardTitle title={cfg.title} count={rows.length} sub={cfg.sub} />
-          <button onClick={load} disabled={loading} className={`${ui.btn} w-full sm:w-auto`}>
-            <RefreshCcw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
-          </button>
-        </div>
-
-        <div className={ui.toolbar}>
-          <Field label="Search" grow>
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Customer, trip, payment id" className={`${ui.input} w-full pl-9`} />
-            </div>
-          </Field>
-          <div className="w-full sm:w-auto">
+        {/* Search, status switch and refresh in one row */}
+        <div className={ui.bar}>
+          <SearchBox value={q} onChange={setQ} placeholder="Search customer, trip, payment ID" className="w-full md:w-auto md:flex-1 md:min-w-[200px]" />
+          <div className="min-w-0 flex-1 md:flex-none">
             <Segmented value={view} onChange={setView} items={cfg.views.map((v) => ({ value: v.value, label: v.label, count: counts[v.value] }))} />
           </div>
+          <button onClick={load} disabled={loading} className={ui.iconBtn} title="Refresh" aria-label="Refresh">
+            <RefreshCcw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+          </button>
         </div>
+        <p className="border-b border-gray-200 px-3 sm:px-4 py-1.5 text-[11px] text-gray-500">{cfg.sub}</p>
 
         {loading ? (
           <div className="divide-y divide-gray-100">
@@ -225,10 +231,10 @@ const REFUNDS: Config<RRefund> = {
     const proc = rows.filter((r) => r.status === 'pending' || r.status === 'created');
     const failed = rows.filter((r) => r.status === 'failed');
     return [
-      { k: 'Refunded this month', v: fmtINR(sumBy(m, (r) => r.amount)), n: `${m.length} refund${m.length === 1 ? '' : 's'}` },
-      { k: 'Processing', v: fmtINR(sumBy(proc, (r) => r.amount)), n: `${proc.length} on the way`, tone: proc.length ? 'warn' : undefined },
-      { k: 'Failed', v: String(failed.length), n: failed.length ? 'Needs a retry' : 'None', tone: failed.length ? 'bad' : undefined },
-      { k: 'Instant refunds', v: String(rows.filter((r) => speedLabel(r.speed) === 'Instant').length), n: 'Of all refunds' },
+      { k: 'Refunded this month', v: fmtINR(sumBy(m, (r) => r.amount)), n: `${m.length} refund${m.length === 1 ? '' : 's'}`, icon: <CalendarDays className="h-4 w-4" />, accent: 'purple' },
+      { k: 'Processing', v: fmtINR(sumBy(proc, (r) => r.amount)), n: `${proc.length} on the way`, tone: proc.length ? 'warn' : undefined, icon: <Clock className="h-4 w-4" />, accent: 'amber', view: 'processing' },
+      { k: 'Failed', v: String(failed.length), n: failed.length ? 'Needs a retry' : 'None', tone: failed.length ? 'bad' : undefined, icon: <XCircle className="h-4 w-4" />, accent: 'red', view: 'failed' },
+      { k: 'Instant refunds', v: String(rows.filter((r) => speedLabel(r.speed) === 'Instant').length), n: `Of ${rows.length} refund${rows.length === 1 ? '' : 's'}`, icon: <Zap className="h-4 w-4" />, accent: 'blue' },
     ];
   },
   columns: [
@@ -289,10 +295,10 @@ const DISPUTES: Config<RDispute> = {
     const open = rows.filter((d) => d.status === 'open');
     const soon = open.filter((d) => d.respond_by && d.respond_by * 1000 - Date.now() < 3 * 86400000);
     return [
-      { k: 'Action needed', v: String(open.length), n: soon.length ? `${soon.length} due within 3 days` : 'Nothing urgent', tone: soon.length ? 'bad' : open.length ? 'warn' : undefined },
-      { k: 'Amount disputed', v: fmtINR(sumBy(rows.filter((d) => ['open', 'under_review'].includes(d.status)), (d) => d.amount)), n: 'Open + under review' },
-      { k: 'Won', v: String(rows.filter((d) => d.status === 'won').length), n: 'Money kept' },
-      { k: 'Lost', v: fmtINR(sumBy(rows.filter((d) => d.status === 'lost'), (d) => d.amount_deducted || d.amount)), n: 'Taken back' },
+      { k: 'Action needed', v: String(open.length), n: soon.length ? `${soon.length} due within 3 days` : 'Nothing urgent', tone: soon.length ? 'bad' : open.length ? 'warn' : undefined, icon: <AlertTriangle className="h-4 w-4" />, accent: 'red', view: 'open' },
+      { k: 'Amount disputed', v: fmtINR(sumBy(rows.filter((d) => ['open', 'under_review'].includes(d.status)), (d) => d.amount)), n: 'Open + under review', icon: <IndianRupee className="h-4 w-4" />, accent: 'amber', view: 'review' },
+      { k: 'Won', v: String(rows.filter((d) => d.status === 'won').length), n: 'Money kept', icon: <CheckCircle2 className="h-4 w-4" />, accent: 'green' },
+      { k: 'Lost', v: fmtINR(sumBy(rows.filter((d) => d.status === 'lost'), (d) => d.amount_deducted || d.amount)), n: 'Taken back', icon: <XCircle className="h-4 w-4" />, accent: 'gray' },
     ];
   },
   columns: [

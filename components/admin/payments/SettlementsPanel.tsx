@@ -3,8 +3,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Bone } from '@/components/ui/Skeleton';
-import { ui, Badge, SummaryBar, Segmented, Field } from './ui';
-import { Search, RefreshCcw, ChevronRight, Copy, Download, ExternalLink } from 'lucide-react';
+import { ui, Badge, Segmented, StatCard, SearchBox, FilterToggle, FilterPanel, MiniField, ResultBar } from './ui';
+import {
+  PRESETS, rangeOf, rangeLabel, pickPreset, ymd, expectedPayout, isLate, relDay, relDayLower, settlementOverview,
+  type DateFilter, type Preset,
+} from './periods';
+import { RefreshCcw, ChevronRight, Copy, Download, ExternalLink, Landmark, CalendarClock, CalendarCheck2, Sigma } from 'lucide-react';
 
 /* ───────────── Types (shapes returned by /api/admin/settlements) ───────────── */
 
@@ -123,10 +127,15 @@ interface Customer {
 
 /* ───────────── Helpers ───────────── */
 
-const fmtINR = (n: number | string | null | undefined, dp = 2) =>
-  '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: dp });
+/** ₹7,811.20 when there are paise, ₹7,000 when there aren't. */
+const fmtINR = (n: number | string | null | undefined, dp = 2) => {
+  const v = Number(n || 0);
+  return '₹' + v.toLocaleString('en-IN', { minimumFractionDigits: Number.isInteger(v) ? 0 : dp, maximumFractionDigits: dp });
+};
 const fmtDate = (d: string | null) =>
   d ? new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
+const fmtTime = (d: string | null) =>
+  d ? new Date(d).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '';
 const fmtDay = (d: string | null) =>
   d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
 const ago = (d: string | null) => {
@@ -138,17 +147,6 @@ const ago = (d: string | null) => {
   if (h < 24) return `${h} h ago`;
   return `${Math.round(h / 24)} d ago`;
 };
-/** Razorpay's standard cycle: T+2 working days (weekends skipped; bank holidays not known). */
-const expectedPayout = (from: string | null) => {
-  if (!from) return null;
-  const d = new Date(from);
-  let added = 0;
-  while (added < 2) {
-    d.setDate(d.getDate() + 1);
-    if (d.getDay() !== 0 && d.getDay() !== 6) added++;
-  }
-  return d.toISOString();
-};
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -158,16 +156,12 @@ const nameOf = (r: { profile_name?: string | null; profile_first_name?: string |
   r.customer_name || r.primary_passenger_name || r.profile_email || r.customer_email || 'Unknown payer';
 
 type View = 'payouts' | 'customers' | 'pending';
-type Preset = 'all' | 'today' | 'yesterday' | '7d' | '30d' | 'month' | 'last_month' | 'quarter' | 'fy' | 'last_fy' | 'custom';
 type Basis = 'settled' | 'received';
 type PayStatus = '' | 'settled' | 'awaiting' | 'refunded' | 'late';
 type CustomerSort = 'received' | 'net' | 'pending' | 'recent' | 'name';
 type PayoutSort = 'newest' | 'oldest' | 'largest' | 'smallest';
 
-interface Filters {
-  preset: Preset;
-  from: string;      // yyyy-mm-dd (custom range)
-  to: string;
+interface Filters extends DateFilter {
   basis: Basis;
   method: string;
   trip: string;
@@ -183,12 +177,6 @@ const DEFAULT_FILTERS: Filters = {
   min: '', max: '', customerSort: 'received', payoutSort: 'newest',
 };
 
-const PRESETS: [Preset, string][] = [
-  ['all', 'All time'], ['today', 'Today'], ['yesterday', 'Yesterday'], ['7d', 'Last 7 days'],
-  ['30d', 'Last 30 days'], ['month', 'This month'], ['last_month', 'Last month'],
-  ['quarter', 'This quarter'], ['fy', 'This FY'], ['last_fy', 'Last FY'], ['custom', 'Custom range'],
-];
-
 const STATUS_LABEL: Record<Exclude<PayStatus, ''>, string> = {
   settled: 'Settled', awaiting: 'Awaiting payout', late: 'Late payout', refunded: 'Has a refund',
 };
@@ -196,47 +184,7 @@ const METHOD_LABEL: Record<string, string> = {
   upi: 'UPI', card: 'Card', netbanking: 'Net banking', wallet: 'Wallet', emi: 'EMI', paylater: 'Pay later',
 };
 
-const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-const dayStart = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
-
-/** [start, end) in ms for the chosen range (local time). Indian FY runs 1 Apr – 31 Mar. */
-function rangeOf(f: Filters): [number, number] | null {
-  const now = new Date();
-  const today = dayStart(now).getTime();
-  const D = 86400000;
-  const fy = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
-  switch (f.preset) {
-    case 'today': return [today, today + D];
-    case 'yesterday': return [today - D, today];
-    case '7d': return [today - 6 * D, today + D];
-    case '30d': return [today - 29 * D, today + D];
-    case 'month': return [new Date(now.getFullYear(), now.getMonth(), 1).getTime(), new Date(now.getFullYear(), now.getMonth() + 1, 1).getTime()];
-    case 'last_month': return [new Date(now.getFullYear(), now.getMonth() - 1, 1).getTime(), new Date(now.getFullYear(), now.getMonth(), 1).getTime()];
-    case 'quarter': {
-      const q = Math.floor(now.getMonth() / 3) * 3;
-      return [new Date(now.getFullYear(), q, 1).getTime(), new Date(now.getFullYear(), q + 3, 1).getTime()];
-    }
-    case 'fy': return [new Date(fy, 3, 1).getTime(), new Date(fy + 1, 3, 1).getTime()];
-    case 'last_fy': return [new Date(fy - 1, 3, 1).getTime(), new Date(fy, 3, 1).getTime()];
-    case 'custom': {
-      if (!f.from && !f.to) return null;
-      const a = f.from ? new Date(`${f.from}T00:00:00`).getTime() : -Infinity;
-      const b = f.to ? new Date(`${f.to}T00:00:00`).getTime() + D : Infinity;
-      return a <= b ? [a, b] : [b - D, a + D];
-    }
-    default: return null;
-  }
-}
-
-const rangeLabel = (f: Filters) => {
-  if (f.preset !== 'custom') return PRESETS.find(([k]) => k === f.preset)?.[1] || '';
-  if (!f.from && !f.to) return 'Custom range';
-  const fmt = (s: string) => new Date(`${s}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
-  return `${f.from ? fmt(f.from) : 'Start'} – ${f.to ? fmt(f.to) : 'Today'}`;
-};
-
 const STALE_MS = 3 * 3600 * 1000;
-const isLate = (expected: string | null) => !!expected && new Date(expected).getTime() + 86400000 < Date.now();
 
 /* ───────────── Component ───────────── */
 
@@ -459,6 +407,12 @@ export default function SettlementsPanel({ onToast }: { onToast: (t: { type: 'su
     return { settlements, bySettlement, customers: [...customers.values()], pending, kpi };
   }, [data, f]);
 
+  /* ── Fixed overview: last / today / upcoming / overall, ignoring filters ── */
+  const overview = useMemo(
+    () => (data ? settlementOverview(data.settlements, data.items, data.pending) : null),
+    [data]
+  );
+
   /* ── Search ── */
   const needle = q.trim().toLowerCase();
   const matchItem = (i: Item) =>
@@ -524,12 +478,10 @@ export default function SettlementsPanel({ onToast }: { onToast: (t: { type: 'su
   if (f.trip) chips.push({ label: f.trip, clear: () => set('trip', '') });
   if (f.min || f.max) chips.push({ label: `${f.min ? fmtINR(f.min, 0) : '₹0'} – ${f.max ? fmtINR(f.max, 0) : 'any'}`, clear: () => setF((o) => ({ ...o, min: '', max: '' })) });
 
-  const pickPreset = (k: Preset) => setF((o) => ({
-    ...o,
-    preset: k,
-    // Opening "Custom" starts from the last 30 days so the inputs aren't blank.
-    ...(k === 'custom' && !o.from && !o.to ? { from: ymd(new Date(Date.now() - 29 * 86400000)), to: ymd(new Date()) } : {}),
-  }));
+  const choosePreset = (k: Preset) => setF((o) => pickPreset(o, k));
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  // Filters that live in the folded panel.
+  const panelFilters = [f.basis !== 'settled', !!f.status, !!f.method, !!f.trip, !!(f.min || f.max)].filter(Boolean).length;
 
   const downloadCsv = () => {
     if (!derived) return;
@@ -556,16 +508,12 @@ export default function SettlementsPanel({ onToast }: { onToast: (t: { type: 'su
     return (
       <div className="space-y-4" role="status" aria-busy="true">
         <span className="sr-only">Loading settlements</span>
-        <div className="rounded-xl bg-[#1d1433] grid grid-cols-2 lg:grid-cols-4 gap-px">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <div key={i} className="px-5 py-4 space-y-2.5">
-              <div className="h-3 w-24 rounded bg-white/10" /><div className="h-6 w-32 rounded bg-white/15" /><div className="h-3 w-28 rounded bg-white/10" />
-            </div>
-          ))}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+          {['Yesterday', 'Today', 'Upcoming', 'Total settled'].map((l) => <StatCard key={l} label={l} value="" loading />)}
         </div>
         <div className={`${ui.card} overflow-hidden`}>
           <div className={ui.cardHeader}><Bone className="h-8 w-72 rounded-lg" tone="soft" /></div>
-          <div className={ui.toolbar}><Bone className="h-9 w-full rounded-lg" tone="soft" /></div>
+          <div className={ui.bar}><Bone className="h-9 w-full rounded-lg" tone="soft" /></div>
           {Array.from({ length: 8 }).map((_, i) => (
             <div key={i} className="flex gap-4 px-4 py-3.5 border-b border-gray-100 last:border-b-0">
               <Bone className="h-3.5 w-32" /><Bone className="h-3.5 flex-1" tone="soft" /><Bone className="h-3.5 w-20" />
@@ -578,133 +526,179 @@ export default function SettlementsPanel({ onToast }: { onToast: (t: { type: 'su
 
   const { kpi } = derived;
   const feePct = kpi.gross > 0 ? (kpi.fees / kpi.gross) * 100 : 0;
+  // All-time fee share for the "Overall" card (the KPIs below follow the filters).
+  const kpiAll = {
+    gross: data!.items.filter((i) => i.type === 'payment').reduce((n, i) => n + Number(i.amount), 0),
+    fees: data!.items.reduce((n, i) => n + Number(i.fee), 0),
+  };
   const filtered = chips.length > 0 || !!needle;
   const clearAll = () => { setF((o) => ({ ...DEFAULT_FILTERS, customerSort: o.customerSort, payoutSort: o.payoutSort })); setQ(''); };
 
   return (
     <div className="space-y-4">
-      <SummaryBar items={[
-        { label: 'Settled to bank', value: fmtINR(kpi.settled), note: `${plural(derived.settlements.length, 'payout')} · ${plural(kpi.payments, 'payment')}` },
-        { label: 'Fees + GST', value: fmtINR(kpi.fees), note: kpi.gross > 0 ? `${feePct.toFixed(2)}% of ${fmtINR(kpi.gross, 0)} · GST ${fmtINR(kpi.tax)}` : '—' },
-        { label: 'Awaiting payout', value: fmtINR(kpi.pending), note: `${plural(kpi.pendingCount, 'payment')}${kpi.overdue ? ` · ${kpi.overdue} late` : ''}`, noteTone: kpi.overdue > 0 ? 'bad' : kpi.pendingCount > 0 ? 'warn' : undefined },
-        { label: 'Avg. days to settle', value: kpi.avgDays === null ? '—' : kpi.avgDays.toFixed(1), note: kpi.last ? `Last payout ${fmtINR(kpi.last.amount)} · ${fmtDay(kpi.last.settled_at)}` : 'No payouts yet' },
-      ]} />
+      {overview && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+          {(['yesterday', 'today'] as const).map((day) => {
+            const d = overview[day];
+            const isToday = day === 'today';
+            const expectedToday = isToday && overview.upcoming.next && relDay(overview.upcoming.next.at) === 'Today' ? overview.upcoming.next : null;
+            const showDay = () => { setView('payouts'); setF((o) => ({ ...o, preset: day, basis: 'settled' })); };
+            return (
+              <StatCard
+                key={day}
+                label={isToday ? 'Today' : 'Yesterday'}
+                tone={isToday ? 'purple' : 'green'}
+                icon={isToday ? <Landmark className="h-4 w-4" /> : <CalendarCheck2 className="h-4 w-4" />}
+                value={fmtINR(d.amount)}
+                onClick={d.count ? showDay : undefined}
+                active={f.preset === day && view === 'payouts'}
+                sub={d.count
+                  ? <>{plural(d.count, 'payout')} · {plural(d.payments, 'payment')}</>
+                  : isToday ? 'Nothing credited yet' : 'No payout yesterday'}
+                foot={expectedToday
+                  ? `${fmtINR(expectedToday.amount)} more expected today`
+                  : d.utrs.length
+                    ? <span className="font-mono font-normal text-gray-500">UTR {d.utrs[0]}{d.utrs.length > 1 ? ` +${d.utrs.length - 1}` : ''}</span>
+                    : overview.last && !d.count
+                      ? <span className="font-normal text-gray-500">Last payout {fmtINR(overview.last.amount)} · {relDay(overview.last.settled_at)}</span>
+                      : undefined}
+                footTone={expectedToday ? 'warn' : undefined}
+              />
+            );
+          })}
+          <StatCard
+            label="Upcoming" tone="amber" icon={<CalendarClock className="h-4 w-4" />}
+            value={overview.upcoming.next ? fmtINR(overview.upcoming.next.amount) : '₹0'}
+            onClick={overview.upcoming.count ? () => setView('pending') : undefined}
+            active={view === 'pending'}
+            sub={overview.upcoming.next
+              ? <>Expected {relDayLower(overview.upcoming.next.at)} · {plural(overview.upcoming.next.count, 'payment')}</>
+              : 'Everything is settled'}
+            foot={overview.upcoming.count > 0
+              ? <>{fmtINR(overview.upcoming.total)} awaiting in all{overview.upcoming.late > 0 ? ` · ${overview.upcoming.late} late` : ''}</>
+              : undefined}
+            footTone={overview.upcoming.late > 0 ? 'bad' : 'warn'}
+          />
+          <StatCard
+            label="Total settled" tone="blue" icon={<Sigma className="h-4 w-4" />}
+            value={fmtINR(overview.overall.amount)}
+            sub={<>{plural(overview.overall.count, 'payout')}{overview.overall.since ? ` since ${fmtDay(overview.overall.since)}` : ''}</>}
+            foot={kpiAll.gross > 0 ? <span className="font-normal text-gray-500">Fees + GST {fmtINR(kpiAll.fees)} ({((kpiAll.fees / kpiAll.gross) * 100).toFixed(2)}%)</span> : undefined}
+          />
+        </div>
+      )}
 
       <div className={`${ui.card} overflow-hidden`}>
         {/* View switch + actions */}
-        <div className={ui.cardHeader}>
+        <div className="flex items-center justify-between gap-2 border-b border-gray-200 px-3 sm:px-4 py-2.5">
+          <div className="min-w-0 flex-1">
           <Segmented<View>
             value={view}
             onChange={setView}
             items={[
               { value: 'payouts', label: 'Payouts', count: derived.settlements.length },
               { value: 'customers', label: 'Customers', count: derived.customers.length },
-              { value: 'pending', label: 'Awaiting payout', count: derived.pending.length },
+              { value: 'pending', label: 'Awaiting', count: derived.pending.length },
             ]}
           />
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-gray-500 hidden sm:inline-flex items-center gap-1.5">
+          </div>
+          <div className="flex flex-shrink-0 items-center gap-2">
+            <span className="hidden md:inline-flex items-center gap-1.5 text-xs text-gray-500" title={data!.sync?.last_error || undefined}>
               <span className={`h-1.5 w-1.5 rounded-full ${syncing ? 'bg-amber-500 animate-pulse' : data!.sync?.last_error ? 'bg-red-500' : 'bg-emerald-500'}`} />
-              {syncing ? 'Syncing with Razorpay…' : data!.sync?.last_error ? 'Last sync failed' : `Synced ${ago(data!.sync?.last_synced_at || null)}`}
+              {syncing ? 'Syncing…' : data!.sync?.last_error ? 'Last sync failed' : `Synced ${ago(data!.sync?.last_synced_at || null)}`}
             </span>
-            <button onClick={downloadCsv} className={ui.btn}>
-              <Download className="h-4 w-4" /> Export
+            <button onClick={downloadCsv} className={ui.iconBtn} title="Export CSV" aria-label="Export CSV">
+              <Download className="h-4 w-4" />
             </button>
-            <button onClick={() => sync(false)} disabled={syncing} className={ui.btnPrimary} title="Fetch new payouts from Razorpay">
-              <RefreshCcw className={`h-4 w-4 ${syncing ? 'animate-spin' : ''}`} /> Sync
+            <button onClick={() => sync(false)} disabled={syncing} className={`${ui.btnPrimary} w-9 px-0 sm:w-auto sm:px-3.5`} title="Sync with Razorpay" aria-label="Sync with Razorpay">
+              <RefreshCcw className={`h-4 w-4 flex-shrink-0 ${syncing ? 'animate-spin' : ''}`} /><span className="hidden sm:inline">Sync</span>
             </button>
           </div>
         </div>
 
-        {/* Filters */}
-        <div className={ui.toolbar}>
-          <Field label="Search" grow>
-            <div className="relative">
-              <Search className="h-4 w-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name, email, phone, booking, payment ID, UTR"
-                className={`${INPUT} pl-9 w-full`} />
-            </div>
-          </Field>
-          <Field label="Date">
-            <select value={f.preset} onChange={(e) => pickPreset(e.target.value as Preset)} className={INPUT}>
-              {PRESETS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
-            </select>
-          </Field>
+        {/* One compact filter row; the rest fold behind "Filters" */}
+        <div className={ui.bar}>
+          <SearchBox value={q} onChange={setQ} placeholder="Search name, phone, booking, payment ID, UTR" className="w-full lg:w-auto lg:flex-1 lg:min-w-[220px]" />
+          <select value={f.preset} onChange={(e) => choosePreset(e.target.value as Preset)} className={`${ui.select} flex-1 lg:flex-none`} aria-label="Date range">
+            {PRESETS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+          </select>
           {f.preset === 'custom' && (
-            <>
-              <Field label="From">
-                <input type="date" value={f.from} max={f.to || ymd(new Date())} onChange={(e) => set('from', e.target.value)} className={INPUT} />
-              </Field>
-              <Field label="To">
-                <input type="date" value={f.to} min={f.from || undefined} max={ymd(new Date())} onChange={(e) => set('to', e.target.value)} className={INPUT} />
-              </Field>
-            </>
-          )}
-          <Field label="Date of">
-            <select value={f.basis} onChange={(e) => set('basis', e.target.value as Basis)} className={INPUT}>
-              <option value="settled">Settlement</option>
-              <option value="received">Payment</option>
-            </select>
-          </Field>
-          <Field label="Status">
-            <select value={f.status} onChange={(e) => set('status', e.target.value as PayStatus)} className={INPUT}>
-              <option value="">All</option>
-              <option value="settled">Settled</option>
-              <option value="awaiting">Awaiting payout</option>
-              <option value="late">Late</option>
-              <option value="refunded">Has refund</option>
-            </select>
-          </Field>
-          <Field label="Method">
-            <select value={f.method} onChange={(e) => set('method', e.target.value)} className={INPUT}>
-              <option value="">All</option>
-              {options.methods.map((m) => <option key={m} value={m}>{METHOD_LABEL[m] || m.toUpperCase()}</option>)}
-            </select>
-          </Field>
-          <Field label="Trip">
-            <select value={f.trip} onChange={(e) => set('trip', e.target.value)} className={`${INPUT} max-w-[200px]`}>
-              <option value="">All</option>
-              {options.trips.map((t) => <option key={t} value={t}>{t}</option>)}
-            </select>
-          </Field>
-          <Field label="Amount (₹)">
-            <div className="flex items-center gap-1">
-              <input type="number" min={0} inputMode="numeric" placeholder="Min" value={f.min} onChange={(e) => set('min', e.target.value)} className={`${INPUT} w-20`} />
+            <span className="flex w-full items-center gap-1.5 sm:w-auto">
+              <input type="date" aria-label="From" value={f.from} max={f.to || ymd(new Date())} onChange={(e) => set('from', e.target.value)} className={`${ui.select} flex-1 pr-2.5`} />
               <span className="text-gray-400">–</span>
-              <input type="number" min={0} inputMode="numeric" placeholder="Max" value={f.max} onChange={(e) => set('max', e.target.value)} className={`${INPUT} w-20`} />
-            </div>
-          </Field>
+              <input type="date" aria-label="To" value={f.to} min={f.from || undefined} max={ymd(new Date())} onChange={(e) => set('to', e.target.value)} className={`${ui.select} flex-1 pr-2.5`} />
+            </span>
+          )}
           {view !== 'pending' && (
-            <Field label="Sort">
-              {view === 'payouts' ? (
-                <select value={f.payoutSort} onChange={(e) => set('payoutSort', e.target.value as PayoutSort)} className={INPUT}>
-                  <option value="newest">Newest</option>
-                  <option value="oldest">Oldest</option>
-                  <option value="largest">Largest</option>
-                  <option value="smallest">Smallest</option>
-                </select>
-              ) : (
-                <select value={f.customerSort} onChange={(e) => set('customerSort', e.target.value as CustomerSort)} className={INPUT}>
-                  <option value="received">Received</option>
-                  <option value="net">Settled</option>
-                  <option value="pending">Awaiting</option>
-                  <option value="recent">Latest payment</option>
-                  <option value="name">Name</option>
-                </select>
-              )}
-            </Field>
+            view === 'payouts' ? (
+              <select value={f.payoutSort} onChange={(e) => set('payoutSort', e.target.value as PayoutSort)} className={`${ui.select} flex-1 lg:flex-none`} aria-label="Sort">
+                <option value="newest">Newest</option>
+                <option value="oldest">Oldest</option>
+                <option value="largest">Largest</option>
+                <option value="smallest">Smallest</option>
+              </select>
+            ) : (
+              <select value={f.customerSort} onChange={(e) => set('customerSort', e.target.value as CustomerSort)} className={`${ui.select} flex-1 lg:flex-none`} aria-label="Sort">
+                <option value="received">Top received</option>
+                <option value="net">Top settled</option>
+                <option value="pending">Top awaiting</option>
+                <option value="recent">Latest payment</option>
+                <option value="name">Name A–Z</option>
+              </select>
+            )
           )}
-          {filtered && (
-            <button onClick={clearAll} className={`${ui.link} text-sm h-9`}>
-              Clear
-            </button>
-          )}
+          <FilterToggle open={filtersOpen} count={panelFilters} onClick={() => setFiltersOpen((o) => !o)} />
         </div>
-        {f.preset !== 'all' && (
-          <p className="px-4 py-2 text-xs text-gray-500 border-b border-gray-200 bg-purple-50/40">
-            Showing {f.basis === 'settled' ? 'payouts settled' : 'payments received'}: {rangeLabel(f)}
-            {f.basis === 'settled' && view !== 'payouts' && derived.pending.length > 0 && ' (awaiting payments are always shown)'}
-          </p>
+        {filtersOpen && (
+          <FilterPanel>
+            <MiniField label="Date is">
+              <select value={f.basis} onChange={(e) => set('basis', e.target.value as Basis)} className={ui.select}>
+                <option value="settled">Settled on</option>
+                <option value="received">Paid on</option>
+              </select>
+            </MiniField>
+            <MiniField label="Status">
+              <select value={f.status} onChange={(e) => set('status', e.target.value as PayStatus)} className={ui.select}>
+                <option value="">All</option>
+                <option value="settled">Settled</option>
+                <option value="awaiting">Awaiting payout</option>
+                <option value="late">Late</option>
+                <option value="refunded">Has refund</option>
+              </select>
+            </MiniField>
+            <MiniField label="Method">
+              <select value={f.method} onChange={(e) => set('method', e.target.value)} className={ui.select}>
+                <option value="">All</option>
+                {options.methods.map((m) => <option key={m} value={m}>{METHOD_LABEL[m] || m.toUpperCase()}</option>)}
+              </select>
+            </MiniField>
+            <MiniField label="Trip" wide>
+              <select value={f.trip} onChange={(e) => set('trip', e.target.value)} className={ui.select}>
+                <option value="">All trips</option>
+                {options.trips.map((t) => <option key={t} value={t}>{t}</option>)}
+              </select>
+            </MiniField>
+            <MiniField label="Amount (₹)" wide>
+              <span className="flex items-center gap-1">
+                <input type="number" min={0} inputMode="numeric" placeholder="Min" value={f.min} onChange={(e) => set('min', e.target.value)} className={`${ui.select} w-full px-2`} />
+                <span className="text-gray-400">–</span>
+                <input type="number" min={0} inputMode="numeric" placeholder="Max" value={f.max} onChange={(e) => set('max', e.target.value)} className={`${ui.select} w-full px-2`} />
+              </span>
+            </MiniField>
+          </FilterPanel>
+        )}
+        <ResultBar
+          chips={[...chips, ...(needle ? [{ label: `“${q.trim()}”`, clear: () => setQ('') }] : [])]}
+          onClearAll={clearAll}
+          items={[
+            { label: 'Settled', value: `${fmtINR(kpi.settled)} · ${plural(derived.settlements.length, 'payout')}`, tone: 'good' },
+            { label: 'Fees + GST', value: kpi.gross > 0 ? `${fmtINR(kpi.fees)} (${feePct.toFixed(2)}%)` : '—' },
+            { label: 'Awaiting', value: `${fmtINR(kpi.pending)} · ${kpi.pendingCount}`, tone: kpi.overdue > 0 ? 'bad' : kpi.pendingCount > 0 ? 'warn' : undefined },
+            { label: 'Avg. days', value: kpi.avgDays === null ? '—' : kpi.avgDays.toFixed(1) },
+          ]}
+        />
+        {f.preset !== 'all' && f.basis === 'settled' && view !== 'payouts' && derived.pending.length > 0 && (
+          <p className="px-3 sm:px-4 py-1.5 text-[11px] text-gray-500 border-b border-gray-200">Awaiting payments have no payout date yet, so they're always shown.</p>
         )}
 
         {/* ── Payouts ── */}
@@ -947,7 +941,6 @@ const TR = ui.tr;
 const TD = ui.td;
 const NUM = ui.num;
 const TFOOT = ui.tfoot;
-const INPUT = ui.input;
 
 const methodLabel = (m: string | null) => (m ? METHOD_LABEL[m.toLowerCase()] || m.toUpperCase() : '—');
 
