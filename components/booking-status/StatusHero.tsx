@@ -4,17 +4,18 @@ import type { StatusConfig } from './statusConfig';
 
 /**
  * Status Hero — the focal icon, status badge, headline and description.
- * Adapts text colour to the surface (white on vibrant gradients, dark on light tints).
+ * Sized like an app header: compact on phones, roomier on tablet/desktop.
+ * Text colour follows the surface (white on vibrant gradients, dark on light tints).
  */
 export default function StatusHero({ config }: { config: StatusConfig }) {
   const { Icon, badge, title, description, accent, surface } = config;
   const light = surface === 'light';
 
   return (
-    <div className="w-full max-w-[560px] flex flex-col items-center text-center">
+    <div className="mx-auto flex w-full max-w-[560px] flex-col items-center text-center">
       {/* Glass icon vessel */}
       <div
-        className="bs-pop relative mb-6 flex h-20 w-20 items-center justify-center rounded-full border md:h-24 md:w-24"
+        className="bs-pop relative mb-4 flex h-16 w-16 items-center justify-center rounded-full border sm:mb-5 sm:h-20 sm:w-20"
         style={
           light
             ? { background: '#fff', borderColor: 'rgba(0,0,0,0.06)', boxShadow: '0 12px 30px -8px rgba(186,26,26,0.25)' }
@@ -22,7 +23,7 @@ export default function StatusHero({ config }: { config: StatusConfig }) {
         }
       >
         <Icon
-          className="bs-icon-pop h-9 w-9 md:h-11 md:w-11"
+          className="bs-icon-pop h-8 w-8 sm:h-9 sm:w-9"
           strokeWidth={2.25}
           style={{ color: light ? accent : '#fff' }}
         />
@@ -30,7 +31,7 @@ export default function StatusHero({ config }: { config: StatusConfig }) {
 
       {/* Status badge */}
       <span
-        className="bs-fade mb-4 inline-block rounded-full px-4 py-1 text-[11px] font-bold uppercase tracking-[0.14em]"
+        className="bs-fade mb-3 inline-block rounded-full px-3.5 py-1 text-[10px] font-bold uppercase tracking-[0.14em] sm:text-[11px]"
         style={
           light
             ? { background: accent, color: '#fff' }
@@ -42,14 +43,14 @@ export default function StatusHero({ config }: { config: StatusConfig }) {
 
       {/* Headline */}
       <h1
-        className={`bs-fade bs-display mb-3 text-[32px] leading-[40px] font-extrabold tracking-[-0.02em] md:text-[44px] md:leading-[52px] ${light ? 'text-[#191b23]' : 'text-white'}`}
+        className={`bs-fade bs-display mb-2 text-balance text-[26px] font-extrabold leading-[1.18] tracking-[-0.02em] sm:text-[34px] lg:text-[40px] ${light ? 'text-[#191b23]' : 'text-white'}`}
       >
         {title}
       </h1>
 
       {/* Description */}
       <p
-        className={`bs-fade mb-10 max-w-md text-base leading-relaxed md:text-lg ${light ? 'text-[#414754]' : 'text-white/90'}`}
+        className={`bs-fade max-w-md text-[14px] leading-relaxed sm:text-base ${light ? 'text-[#414754]' : 'text-white/90'}`}
       >
         {description}
       </p>

@@ -7,8 +7,9 @@ import { ArrowUp } from 'lucide-react';
 export default function ScrollToTop() {
   const [isVisible, setIsVisible] = useState(false);
   const pathname = usePathname() || '';
-  // The checkout flow has a fixed bottom action bar; the button would sit on it.
-  const hidden = /^\/trips\/[^/]+\/book(?:\/|$)/.test(pathname);
+  // The checkout flow and booking status screen have a fixed bottom action
+  // bar; the button would sit on it.
+  const hidden = /^\/trips\/[^/]+\/book(?:\/|$)/.test(pathname) || pathname.startsWith('/booking-success');
 
   useEffect(() => {
     const toggleVisibility = () => {

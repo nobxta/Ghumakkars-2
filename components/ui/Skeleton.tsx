@@ -342,32 +342,49 @@ export function BookTripSkeleton() {
 /** /booking-success/[id] — centered confirmation card. */
 export function BookingSuccessSkeleton() {
   return (
-    <Busy label="Loading your booking" className="fixed inset-0 z-50 overflow-auto bg-[#f9f9ff]">
-      <div className="max-w-2xl mx-auto px-4 py-10 sm:py-16">
-        <div className="flex flex-col items-center text-center mb-8 space-y-3">
-          <Bone className="h-20 w-20 rounded-full" tone="purple" />
-          <Bone className="h-8 w-64 max-w-full" />
-          <Bone className="h-4 w-80 max-w-full" tone="soft" />
+    <Busy label="Loading your booking" className="fixed inset-0 z-50 overflow-auto bg-[#F6F5FB]">
+      {/* Status header */}
+      <div className="bg-[#E9E6F7] pb-14 pt-[env(safe-area-inset-top,0px)] sm:pb-16 lg:pb-20">
+        <div className="mx-auto flex h-14 max-w-[600px] items-center justify-between px-4 lg:max-w-5xl">
+          <Bone className="h-10 w-10 rounded-full" tone="soft" />
+          <Bone className="h-5 w-28" tone="purple" />
+          <Bone className="h-10 w-10 rounded-full" tone="soft" />
         </div>
-        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 sm:p-6 space-y-4 mb-5">
-          <div className="flex gap-4">
-            <Bone className="h-20 w-24 rounded-xl flex-shrink-0" />
-            <div className="flex-1 space-y-2">
-              <Bone className="h-5 w-3/4" />
-              <Bone className="h-3.5 w-1/2" tone="soft" />
-              <Bone className="h-3.5 w-1/3" tone="soft" />
-            </div>
+        <div className="mx-auto flex max-w-[600px] flex-col items-center space-y-3 px-4 pt-3 text-center sm:pt-6">
+          <Bone className="h-16 w-16 rounded-full sm:h-20 sm:w-20" tone="purple" />
+          <Bone className="h-4 w-24 rounded-full" tone="soft" />
+          <Bone className="h-7 w-60 max-w-full sm:h-9" />
+          <Bone className="h-4 w-72 max-w-full" tone="soft" />
+        </div>
+      </div>
+      {/* Ticket card + desktop side panel */}
+      <div className="mx-auto -mt-8 max-w-[600px] px-4 pb-32 lg:-mt-12 lg:grid lg:max-w-5xl lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start lg:gap-8 lg:pb-14">
+        <div className="space-y-4 rounded-[24px] border border-[#ECE9F6] bg-white p-5 sm:p-7">
+          <div className="flex justify-between">
+            <div className="space-y-2"><Bone className="h-3 w-16" tone="soft" /><Bone className="h-5 w-28" /></div>
+            <div className="space-y-2"><Bone className="ml-auto h-3 w-12" tone="soft" /><Bone className="ml-auto h-5 w-8" /></div>
           </div>
-          {repeat(4).map((j) => (
+          <div className="border-t-2 border-dashed border-[#ECE9F6]" />
+          <Bone className="h-5 w-3/4" />
+          <Bone className="h-3.5 w-1/2" tone="soft" />
+          {repeat(3).map((j) => (
             <div key={j} className="flex justify-between">
               <Bone className="h-3.5 w-1/3" tone="soft" />
               <Bone className="h-3.5 w-20" />
             </div>
           ))}
         </div>
-        <div className="flex gap-3">
-          <Bone className="h-12 flex-1 rounded-xl" tone="purple" />
-          <Bone className="h-12 flex-1 rounded-xl" tone="soft" />
+        <div className="hidden space-y-3 rounded-3xl border border-[#ECE9F6] bg-white p-5 lg:block">
+          <Bone className="h-4 w-40" />
+          <Bone className="h-12 w-full rounded-2xl" tone="purple" />
+          <Bone className="h-12 w-full rounded-2xl" tone="soft" />
+        </div>
+      </div>
+      {/* Phone action bar */}
+      <div className="fixed inset-x-0 bottom-0 border-t border-black/[0.06] bg-white px-4 pb-[calc(env(safe-area-inset-bottom,0px)+10px)] pt-2.5 lg:hidden">
+        <div className="mx-auto flex max-w-[600px] gap-2.5">
+          <Bone className="h-12 flex-1 rounded-2xl" tone="purple" />
+          <Bone className="h-12 flex-1 rounded-2xl" tone="soft" />
         </div>
       </div>
     </Busy>
