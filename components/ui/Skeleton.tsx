@@ -281,43 +281,58 @@ export function ReferralSkeleton() {
 
 /** /trips/[id]/book — stepper + form + price summary. */
 export function BookTripSkeleton() {
+  // Mirrors the app-style checkout: fixed app bar, form cards, bottom action bar.
   return (
-    <Busy label="Loading booking form" className="min-h-screen pt-16 md:pt-20 pb-24 bg-[#f8f7fc]">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-6">
-        <Bone className="h-4 w-24 mb-4" tone="purple" />
-        <Bone className="h-8 w-64 max-w-full mb-2" />
-        <Bone className="h-4 w-40 mb-6" tone="soft" />
-        <div className="flex items-center gap-2 mb-6">
-          {repeat(3).map((i) => (
-            <div key={i} className="flex items-center gap-2 flex-1">
-              <Bone className="h-8 w-8 rounded-full flex-shrink-0" tone={i === 0 ? 'purple' : 'soft'} />
-              <Bone className="h-1.5 flex-1 rounded-full" tone="soft" />
-            </div>
-          ))}
-        </div>
-        <div className="grid lg:grid-cols-3 gap-5">
-          <div className="lg:col-span-2 bg-white rounded-2xl border border-gray-100 p-5 sm:p-6 space-y-5">
-            <Bone className="h-6 w-48" />
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {repeat(6).map((i) => (
-                <div key={i} className="space-y-2">
-                  <Bone className="h-3.5 w-24" />
-                  <Bone className="h-11 w-full rounded-xl" tone="soft" />
-                </div>
-              ))}
-            </div>
-            <Bone className="h-12 w-full sm:w-48 rounded-xl" tone="purple" />
+    <Busy label="Loading booking form" className="min-h-[100dvh] -mb-16 md:mb-0 bg-[#F6F5FB]">
+      <div className="bk-safe-top fixed top-0 inset-x-0 z-40 bg-white/90 border-b border-slate-100">
+        <div className="bk-safe-x max-w-[680px] lg:max-w-6xl mx-auto h-12 sm:h-14 lg:h-16 flex items-center gap-3">
+          <Bone className="h-9 w-9 rounded-full shrink-0" tone="soft" />
+          <div className="flex-1 flex flex-col items-center gap-1.5">
+            <Bone className="h-3.5 w-40 max-w-full" />
+            <Bone className="h-2.5 w-24" tone="purple" />
           </div>
-          <div className="hidden lg:block bg-white rounded-2xl border border-gray-100 p-5 space-y-3 h-fit">
-            <Bone className="h-32 w-full rounded-xl" />
-            <Bone className="h-5 w-3/4" />
-            {repeat(4).map((j) => (
-              <div key={j} className="flex justify-between">
-                <Bone className="h-3.5 w-1/3" tone="soft" />
-                <Bone className="h-3.5 w-16" />
+          <Bone className="h-9 w-9 rounded-full shrink-0" tone="soft" />
+        </div>
+        <div className="bk-safe-x max-w-[680px] mx-auto pb-2 flex lg:hidden gap-1">
+          {repeat(3).map((i) => <Bone key={i} className="h-1 flex-1 rounded-full" tone={i === 0 ? 'purple' : 'soft'} />)}
+        </div>
+      </div>
+      <div className="bk-safe-x bk-content max-w-[680px] lg:max-w-6xl mx-auto lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-10 lg:items-start" style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + var(--bk-top, 70px))', paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + var(--bk-bottom, 92px))' }}>
+        <div className="space-y-5 min-w-0">
+        <div className="space-y-2">
+          <Bone className="h-6 sm:h-7 w-56 max-w-full" />
+          <Bone className="h-4 w-72 max-w-full" tone="soft" />
+        </div>
+        <Bone className="h-[46px] sm:h-[52px] w-full rounded-xl sm:rounded-2xl" tone="soft" />
+        <div className="bg-white rounded-[20px] border border-[#E2E8F0] p-3.5 sm:p-5 space-y-3 sm:space-y-4">
+          <Bone className="h-5 w-44" />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {repeat(4).map((i) => (
+              <div key={i} className={`space-y-2 ${i === 0 ? 'sm:col-span-2' : ''}`}>
+                <Bone className="h-3.5 w-24" />
+                <Bone className="h-11 sm:h-12 w-full rounded-xl sm:rounded-[14px]" tone="soft" />
               </div>
             ))}
           </div>
+        </div>
+      </div>
+        <div className="hidden lg:block bg-white rounded-3xl border border-[#ECE9F6] overflow-hidden">
+          <Bone className="h-36 w-full rounded-none" tone="purple" />
+          <div className="p-5 space-y-4">
+            <div className="grid grid-cols-2 gap-3">{repeat(4).map((i) => <Bone key={i} className="h-8 w-full rounded-lg" tone="soft" />)}</div>
+            <Bone className="h-4 w-full" tone="soft" />
+            <Bone className="h-7 w-1/2 ml-auto" />
+            <Bone className="h-12 w-full rounded-2xl" tone="purple" />
+          </div>
+        </div>
+      </div>
+      <div className="bk-safe-bottom lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-100">
+        <div className="bk-safe-x max-w-[680px] mx-auto py-2 sm:py-3 flex items-center gap-3">
+          <div className="flex-1 space-y-1.5">
+            <Bone className="h-2.5 w-28" tone="soft" />
+            <Bone className="h-5 w-20" />
+          </div>
+          <Bone className="h-11 sm:h-12 w-[50%] sm:w-[240px] rounded-xl sm:rounded-2xl" tone="purple" />
         </div>
       </div>
     </Busy>

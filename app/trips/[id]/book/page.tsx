@@ -4,9 +4,10 @@ import { useState, useEffect, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { createClient, getSessionUser } from '@/lib/supabase/client';
-import { ArrowLeft, ArrowRight, Plus, X, User, Mail, Phone, Users, AlertCircle, CreditCard, QrCode, IndianRupee, Save, ChevronDown, ChevronUp, CheckCircle, Check, MapPin, Tag, Lock, Shield, Zap, Headphones, Info, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronUp, CalendarDays, Clock, Plus, X, User, Mail, Phone, Users, AlertCircle, CreditCard, QrCode, IndianRupee, Save, ChevronDown, CheckCircle, Check, MapPin, Tag, Lock, Shield, Zap, Headphones, Info, Sparkles } from 'lucide-react';
 import { tripDepartures, formatDeparture } from '@/lib/recurrence';
 import UpiPayButton from '@/components/UpiPayButton';
+import BrandWordmark from '@/components/BrandWordmark';
 import { upiNote } from '@/lib/upi';
 import { reportClientError } from '@/lib/report-error';
 import { effectivePerPersonPrice } from '@/lib/early-bird';
@@ -67,18 +68,22 @@ interface Trip {
   duration_days?: number;
   pickup_points?: string[];
   addons_enabled?: boolean;
+  cover_image_url?: string | null;
+  image_url?: string | null;
+  start_date?: string | null;
 }
 
 // Removed college list — no longer needed
 
 // ── Booking redesign tokens ──
 const PURPLE_GRAD = 'linear-gradient(135deg,#7C3AED,#9333EA)';
-const BOOK_CARD = 'rounded-[20px] bg-white border border-[#E2E8F0]';
-const BOOK_CARD_SHADOW = { boxShadow: '0 8px 24px rgba(15,23,42,0.06)' } as const;
+const BOOK_CARD = 'rounded-2xl sm:rounded-[20px] bg-white border border-[#E2E8F0]';
+const BOOK_CARD_SHADOW = { boxShadow: '0 4px 16px rgba(15,23,42,0.05)' } as const;
 const BOOK_FIELD = 'w-full h-11 px-4 text-sm rounded-[14px] bg-white border-2 border-gray-200 text-gray-900 placeholder-gray-400 outline-none transition-all focus:border-purple-500 focus:ring-4 focus:ring-purple-100';
 const BOOK_LABEL = 'block text-sm font-semibold text-[#0F172A] mb-1.5';
-const BOOK_SECTION_TITLE = 'text-sm font-semibold text-[#0F172A] mb-3 uppercase tracking-wide';
-const BOOK_INPUT = 'w-full h-11 pr-4 text-sm rounded-[14px] bg-white border-[1.5px] border-[#E2E8F0] text-[#0F172A] placeholder-[#94a3b8] outline-none transition-all focus:border-[#7C3AED] focus:ring-[3px] focus:ring-[rgba(124,58,237,0.1)]';
+const BOOK_SECTION_TITLE = 'text-[11px] sm:text-xs font-bold text-[#475569] mb-2 sm:mb-3 uppercase tracking-wider';
+const BOOK_INVALID = '!border-red-400 !ring-[3px] !ring-red-100';
+const BOOK_INPUT = 'w-full h-11 sm:h-12 pr-3 sm:pr-4 text-[15px] rounded-xl sm:rounded-[14px] bg-white border-[1.5px] border-[#E2E8F0] text-[#0F172A] placeholder-[#94a3b8] outline-none transition-all focus:border-[#7C3AED] focus:ring-[3px] focus:ring-[rgba(124,58,237,0.1)]';
 
 // Normalise an Indian mobile number to its 10 digits. Profiles / pasted values
 // often carry a country code or trunk prefix ("+91 98765 43210", "09876543210"),
@@ -91,19 +96,23 @@ function normalizePhone(raw: string | null | undefined): string {
 }
 
 // Labelled input with an optional leading icon (mockup "Field").
-function BookField({ label, value, onChange, placeholder, type = 'text', Icon, maxLength, inputMode }: {
+function BookField({ label, value, onChange, placeholder, type = 'text', Icon, maxLength, inputMode, autoComplete, fieldId, invalid }: {
   label: string; value: string; onChange: (v: string) => void; placeholder?: string;
   type?: string; Icon?: React.ElementType; maxLength?: number; inputMode?: 'numeric' | 'text' | 'email' | 'tel';
+  autoComplete?: string; fieldId?: string; invalid?: boolean;
 }) {
+  const id = fieldId ? `bk-${fieldId}` : undefined;
   return (
-    <div className="space-y-1.5">
-      <label className="text-sm font-semibold text-[#0F172A]">{label}</label>
+    <div className={`space-y-1 sm:space-y-1.5 scroll-mt-24 ${invalid ? 'bk-shake' : ''}`}>
+      <label htmlFor={id} className="text-[13px] sm:text-sm font-semibold text-[#334155] sm:text-[#0F172A]">{label}</label>
       <div className="relative">
-        {Icon && <Icon className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#94a3b8] pointer-events-none" />}
+        {Icon && <Icon className={`absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 pointer-events-none ${invalid ? 'text-red-400' : 'text-[#94a3b8]'}`} />}
         <input
+          id={id}
           type={type} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder}
-          maxLength={maxLength} inputMode={inputMode}
-          className={`${BOOK_INPUT} ${Icon ? 'pl-10' : 'pl-4'}`}
+          maxLength={maxLength} inputMode={inputMode} autoComplete={autoComplete}
+          aria-invalid={invalid || undefined}
+          className={`${BOOK_INPUT} ${Icon ? 'pl-10' : 'pl-4'} ${invalid ? BOOK_INVALID : ''}`}
         />
       </div>
     </div>
@@ -111,20 +120,24 @@ function BookField({ label, value, onChange, placeholder, type = 'text', Icon, m
 }
 
 // Labelled native select (mockup "SelectField").
-function BookSelect({ label, value, onChange, children }: {
+function BookSelect({ label, value, onChange, children, fieldId, invalid }: {
   label: string; value: string; onChange: (v: string) => void; children: React.ReactNode;
+  fieldId?: string; invalid?: boolean;
 }) {
+  const id = fieldId ? `bk-${fieldId}` : undefined;
   return (
-    <div className="space-y-1.5">
-      <label className="text-sm font-semibold text-[#0F172A]">{label}</label>
+    <div className={`space-y-1 sm:space-y-1.5 scroll-mt-24 ${invalid ? 'bk-shake' : ''}`}>
+      <label htmlFor={id} className="text-[13px] sm:text-sm font-semibold text-[#334155] sm:text-[#0F172A]">{label}</label>
       <div className="relative">
         <select
+          id={id}
           value={value} onChange={(e) => onChange(e.target.value)}
-          className={`${BOOK_INPUT} pl-4 appearance-none ${value ? '' : 'text-[#94a3b8]'}`}
+          aria-invalid={invalid || undefined}
+          className={`${BOOK_INPUT} pl-3 sm:pl-4 !pr-8 appearance-none truncate ${value ? '' : 'text-[#94a3b8]'} ${invalid ? BOOK_INVALID : ''}`}
         >
           {children}
         </select>
-        <ChevronDown className="absolute right-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#94a3b8] pointer-events-none" />
+        <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#94a3b8] pointer-events-none" />
       </div>
     </div>
   );
@@ -204,6 +217,11 @@ export default function BookTripPage() {
     }>;
   }>({});
   const [selectedManualMethodId, setSelectedManualMethodId] = useState('');
+  const [payVia, setPayVia] = useState<PayVia | ''>('');
+  const [errField, setErrField] = useState(''); // field that failed validation
+  const [errTick, setErrTick] = useState(0); // bumps on every failed attempt (re-scroll / re-shake)
+  const [kbOpen, setKbOpen] = useState(false); // on-screen keyboard showing (touch devices)
+  const [priceOpen, setPriceOpen] = useState(false); // price breakdown sheet
   const [processingRazorpay, setProcessingRazorpay] = useState(false);
   const [paymentOverlay, setPaymentOverlay] = useState<'idle' | 'preparing' | 'processing'>('idle');
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' | 'info' } | null>(null);
@@ -480,7 +498,7 @@ export default function BookTripPage() {
     try {
       const idOrSlug = String(params.id);
       const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idOrSlug);
-      const query = supabase.from('trips').select('id, title, destination, discounted_price, seat_lock_price, max_participants, current_participants, early_bird_price, early_bird_conditions, is_recurring, recurrence_day, recurrence_weeks_ahead, custom_dates, duration_days, pickup_points, addons_enabled');
+      const query = supabase.from('trips').select('id, title, destination, discounted_price, seat_lock_price, max_participants, current_participants, early_bird_price, early_bird_conditions, is_recurring, recurrence_day, recurrence_weeks_ahead, custom_dates, duration_days, pickup_points, addons_enabled, cover_image_url, image_url, start_date');
       const { data, error } = isUuid
         ? await query.eq('id', idOrSlug).single()
         : await query.eq('slug', idOrSlug).single();
@@ -978,99 +996,112 @@ export default function BookTripPage() {
     return true;
   };
 
+  // Show an error and remember which field caused it (it gets a red outline,
+  // the screen scrolls to it, and the phone gives a short buzz).
+  const fail = (msg: string, field = ''): false => {
+    setError(msg);
+    setErrField(field);
+    setErrTick((t) => t + 1);
+    haptic('error');
+    return false;
+  };
+  // Editing the field that failed clears its error.
+  const clearErr = () => { if (errField) { setErrField(''); setError(''); } };
+  const ed = <T,>(fn: (v: T) => void) => (v: T) => { fn(v); clearErr(); };
+  const isPhone = (v: string) => /^\d{10}$/.test(v.replace(/\D/g, ''));
+  const badAge = (v: string) => parseInt(v) < 1 || parseInt(v) > 120;
+
   const validateStep = (step: number): boolean => {
     setError('');
+    setErrField('');
     const key = stepKeys[step - 1];
     if (key === 'payment' && showPaymentDetails) {
       // Don't validate payment step while showing payment details — that happens on submit.
       return true;
     }
     switch (key) {
-      case 'passenger':
+      case 'passenger': {
         if (trip?.is_recurring && (!departureDate || !tripDepartures(trip).includes(departureDate))) {
           if (departureDate) setDepartureDate('');
-          setError('Please choose a departure date for this trip');
-          return false;
+          return fail('Please choose a departure date for this trip', 'departure');
         }
         if (trip?.pickup_points && trip.pickup_points.length > 0 && (!pickupPoint || !trip.pickup_points.includes(pickupPoint))) {
           if (pickupPoint) setPickupPoint('');
-          setError('Please choose a pickup point');
-          return false;
+          return fail('Please choose a pickup point', 'pickup');
         }
-        if (!primaryName || !primaryEmail || !primaryPhone || !primaryGender || !primaryAge) {
-          setError('Please fill in all primary passenger details');
-          return false;
-        }
-        if (!/^\d{10}$/.test(primaryPhone.replace(/\D/g, ''))) {
-          setError('Please enter a valid 10-digit phone number');
-          return false;
-        }
-        if (parseInt(primaryAge) < 1 || parseInt(primaryAge) > 120) {
-          setError('Please enter a valid age');
-          return false;
-        }
-        if (!emergencyContactName || !emergencyContactPhone) {
-          setError('Please provide emergency contact details');
-          return false;
-        }
-        if (!/^\d{10}$/.test(emergencyContactPhone.replace(/\D/g, ''))) {
-          setError('Please enter a valid 10-digit emergency contact number');
-          return false;
-        }
+        const missing = !primaryName ? 'name' : !primaryEmail ? 'email' : !primaryPhone ? 'phone' : !primaryGender ? 'gender' : !primaryAge ? 'age' : '';
+        if (missing) return fail('Please fill in all primary passenger details', missing);
+        if (!/^\S+@\S+\.\S+$/.test(primaryEmail.trim())) return fail('Please enter a valid email address', 'email');
+        if (!isPhone(primaryPhone)) return fail('Please enter a valid 10-digit phone number', 'phone');
+        if (badAge(primaryAge)) return fail('Please enter a valid age', 'age');
+        if (!emergencyContactName) return fail('Please provide emergency contact details', 'ecName');
+        if (!emergencyContactPhone) return fail('Please provide emergency contact details', 'ecPhone');
+        if (!isPhone(emergencyContactPhone)) return fail('Please enter a valid 10-digit emergency contact number', 'ecPhone');
         // Validate additional passengers
         for (let i = 0; i < passengers.length; i++) {
           const p = passengers[i];
-          if (!p.name || !p.phone || !p.age || !p.gender) {
-            setError(`Please fill in all details for passenger ${i + 1}`);
-            return false;
-          }
-          if (!/^\d{10}$/.test(p.phone.replace(/\D/g, ''))) {
-            setError(`Please enter a valid phone number for passenger ${i + 1}`);
-            return false;
-          }
-          if (parseInt(p.age) < 1 || parseInt(p.age) > 120) {
-            setError(`Please enter a valid age for passenger ${i + 1}`);
-            return false;
-          }
+          const m = !p.name ? 'name' : !p.phone ? 'phone' : !p.gender ? 'gender' : !p.age ? 'age' : '';
+          if (m) return fail(`Please fill in all details for passenger ${i + 2}`, `pax${i}-${m}`);
+          if (!isPhone(p.phone)) return fail(`Please enter a valid phone number for passenger ${i + 2}`, `pax${i}-phone`);
+          if (badAge(p.age)) return fail(`Please enter a valid age for passenger ${i + 2}`, `pax${i}-age`);
         }
         return true;
-      case 'customize':
-        return validateCustomize();
+      }
+      case 'customize': {
+        const ok = validateCustomize();
+        if (!ok) { setErrTick((t) => t + 1); haptic('error'); }
+        return ok;
+      }
       case 'id':
         // Aadhaar is optional, but if entered it must be a valid 12-digit number.
         if (aadhaarId && aadhaarId.replace(/\D/g, '').length !== 12) {
-          setError('Please enter a valid 12-digit Aadhaar number');
-          return false;
+          return fail('Please enter a valid 12-digit Aadhaar number', 'aadhaar');
         }
         return true;
       case 'payment':
-        if (!transactionId.trim()) {
-          setError('Please enter your transaction ID');
-          return false;
-        }
-        if (transactionId.trim().length < 5) {
-          setError('Please enter a valid transaction ID');
-          return false;
-        }
+        if (!transactionId.trim()) return fail('Please enter your transaction ID', 'utr');
+        if (transactionId.trim().length < 5) return fail('Please enter a valid transaction ID', 'utr');
         return true;
       default:
         return true;
     }
   };
 
+  // ── Step history: each step is its own browser-history entry, so the phone's
+  //    back button / swipe-back moves between steps instead of leaving checkout.
+  const pushScreen = (step: number, upi = false) => {
+    try { window.history.pushState({ bkStep: step, bkUpi: upi }, ''); } catch { /* ignore */ }
+  };
+  const onOurEntry = () => typeof window !== 'undefined' && typeof window.history.state?.bkStep === 'number';
+
   const nextStep = () => {
     if (validateStep(currentStep)) {
       if (currentStep < totalSteps) {
         setCurrentStep(currentStep + 1);
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        pushScreen(currentStep + 1);
+        haptic('tap');
+        scrollTopNow();
       }
     }
   };
 
+  const openUpiDetails = () => {
+    setShowPaymentDetails(true);
+    pushScreen(currentStep, true);
+    haptic('tap');
+    scrollTopNow();
+  };
+
   const prevStep = () => {
+    // Prefer real history so the browser stack stays in step with the screens.
+    if (onOurEntry() && (window.history.state.bkStep > 1 || window.history.state.bkUpi)) {
+      window.history.back();
+      return;
+    }
     if (currentStep > 1) {
       setCurrentStep(currentStep - 1);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      setShowPaymentDetails(false);
+      scrollTopNow();
     }
   };
 
@@ -1223,16 +1254,111 @@ export default function BookTripPage() {
     }
   };
 
+  // ── App-shell side effects (must run before any early return) ──
+
+  // Seat lock is only offered when the (discounted) total is more than the
+  // seat-lock amount — switch back to full payment when it no longer applies.
+  useEffect(() => {
+    if (!trip || paymentMethod !== 'seat_lock') return;
+    const seat = (trip.seat_lock_price || 0) * (1 + passengers.length);
+    const discounted = Math.max(0, getBasePrice() - (couponApplied ? couponApplied.discount_amount : 0));
+    if (!trip.seat_lock_price || discounted <= seat) setPaymentMethod('full');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trip, paymentMethod, passengers.length, couponApplied]);
+
+  // Bring a new error into view: the field that failed (focused, so the user
+  // can fix it straight away), otherwise the banner under the app bar.
+  useEffect(() => {
+    if (!error || typeof window === 'undefined') return;
+    const el = errField ? document.getElementById(`bk-${errField}`) : null;
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const input = el.matches('input,select,button') ? el : el.querySelector('input,select,button');
+      // Focus without a second jump; skip on touch so the keyboard doesn't pop
+      // up for dates / pickup buttons.
+      if (input && !(input as HTMLElement).matches('button')) (input as HTMLElement).focus({ preventScroll: true });
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [error, errTick]);
+
+  // Step history: tag the entry we arrived on as step 1, then follow the
+  // browser's back / forward buttons between steps.
+  useEffect(() => {
+    if (!trip) return;
+    if (!onOurEntry()) {
+      try { window.history.replaceState({ ...(window.history.state || {}), bkStep: 1, bkUpi: false }, ''); } catch { /* ignore */ }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trip?.id]);
+  const stepRef = useRef(currentStep);
+  stepRef.current = currentStep;
+  const validateRef = useRef(validateStep);
+  validateRef.current = validateStep;
+  useEffect(() => {
+    const onPop = (e: PopStateEvent) => {
+      const target = e.state?.bkStep;
+      if (typeof target !== 'number') return; // left the checkout — Next handles it
+      setSeatLockModal(false); setShowCashConfirm(false); setPickupOpen(false); setPriceOpen(false);
+      // Going forward again (browser ▶): re-check each step on the way.
+      let dest = Math.min(Math.max(target, 1), totalSteps);
+      for (let st = stepRef.current; st < dest; st++) {
+        if (!validateRef.current(st)) { dest = st; break; }
+      }
+      setCurrentStep(dest);
+      setShowPaymentDetails(dest === target && !!e.state?.bkUpi);
+      scrollTopNow();
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [totalSteps]);
+
+  // Hide the bottom action bar while the on-screen keyboard is up, so it never
+  // floats over the field being typed in.
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia('(pointer: coarse)').matches) return;
+    const isTyping = () => {
+      const a = document.activeElement as HTMLElement | null;
+      if (!a) return false;
+      if (a.tagName === 'TEXTAREA') return true;
+      if (a.tagName !== 'INPUT') return false;
+      return !['checkbox', 'radio', 'button', 'submit', 'range', 'color', 'file'].includes((a as HTMLInputElement).type);
+    };
+    let t: ReturnType<typeof setTimeout> | null = null;
+    const update = () => {
+      if (t) clearTimeout(t);
+      // focusout fires before the next focusin when hopping fields — wait a beat.
+      t = setTimeout(() => setKbOpen(isTyping()), 60);
+    };
+    document.addEventListener('focusin', update);
+    document.addEventListener('focusout', update);
+    return () => {
+      if (t) clearTimeout(t);
+      document.removeEventListener('focusin', update);
+      document.removeEventListener('focusout', update);
+    };
+  }, []);
+
+  // Lock the page behind open sheets / overlays so it can't scroll underneath.
+  const anySheetOpen = seatLockModal || showCashConfirm || pickupOpen || priceOpen || paymentOverlay !== 'idle';
+  useEffect(() => {
+    if (!anySheetOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = prev; };
+  }, [anySheetOpen]);
+
   if (loading) {
     return <BookTripSkeleton />;
   }
 
   if (!trip) {
     return (
-      <div className="min-h-screen pt-16 md:pt-20 flex items-center justify-center">
+      <div className="min-h-[100dvh] flex items-center justify-center px-6 bg-[#F6F5FB]">
         <div className="text-center">
           <p className="text-gray-600 mb-4">Trip not found</p>
-          <Link href="/trips" className="text-purple-600 hover:underline">Back to Trips</Link>
+          <Link href="/trips" className="text-purple-600 font-semibold hover:underline">Back to Trips</Link>
         </div>
       </div>
     );
@@ -1245,80 +1371,226 @@ export default function BookTripPage() {
   const canBook = unlimitedSeats || availableSpots >= totalPassengers;
   const selectedManualMethod = (paymentSettings.manualMethods || []).find((m) => m.id === selectedManualMethodId) || paymentSettings.manualMethods?.[0];
 
-  // Polished progress bar (Passenger → [Customize] → ID → Payment)
-  const StepIndicator = () => {
-    const labels = stepKeys.map((k) => STEP_SHORT[k]);
-    return (
-      <div className="flex items-center justify-center">
-        {labels.map((label, i) => {
-          const n = i + 1;
-          const done = currentStep > n;
-          const active = currentStep === n;
-          return (
-            <div key={n} className="flex items-center">
-              <div className="flex flex-col items-center gap-1.5">
-                <div
-                  className="w-8 h-8 md:w-9 md:h-9 rounded-full flex items-center justify-center text-xs md:text-sm font-bold transition-all duration-300"
-                  style={{
-                    background: done ? '#10B981' : active ? 'linear-gradient(135deg,#7C3AED,#9333EA)' : '#E2E8F0',
-                    color: done || active ? '#fff' : '#94a3b8',
-                    boxShadow: active ? '0 4px 14px rgba(124,58,237,0.4)' : 'none',
-                  }}
-                >
-                  {done ? <Check className="w-4 h-4" strokeWidth={3} /> : n}
-                </div>
-                <span
-                  className="text-[10px] md:text-[11px] font-semibold hidden sm:block whitespace-nowrap"
-                  style={{ color: done ? '#10B981' : active ? '#7C3AED' : '#94a3b8' }}
-                >
-                  {label}
-                </span>
-              </div>
-              {i < labels.length - 1 && (
-                <div
-                  className="h-0.5 w-8 sm:w-14 md:w-20 mx-2 sm:mb-5 rounded-full transition-all duration-500"
-                  style={{ background: done ? '#10B981' : '#E2E8F0' }}
-                />
-              )}
-            </div>
-          );
-        })}
-      </div>
-    );
+  // Ways to pay that are switched on in admin settings, in display order.
+  const payOptions: PayVia[] = [
+    ...(paymentMode === 'razorpay' || paymentMode === 'both' ? (['online'] as PayVia[]) : []),
+    ...((paymentMode === 'manual' || paymentMode === 'both') && (paymentSettings.manualMethods || []).length ? (['upi'] as PayVia[]) : []),
+    ...(paymentSettings.allowCashPayment !== false ? (['cash'] as PayVia[]) : []),
+  ];
+  const activePay: PayVia | undefined = payVia && payOptions.includes(payVia) ? payVia : payOptions[0];
+
+  const inUpiDetails = stepKey === 'payment' && showPaymentDetails && (paymentMode === 'manual' || paymentMode === 'both');
+  const headerTitle = inUpiDetails ? 'Pay by UPI' : STEP_SHORT[stepKey];
+  const busy = paymentOverlay !== 'idle';
+
+  const goBack = () => {
+    if (inUpiDetails || currentStep > 1) {
+      if (onOurEntry() && (window.history.state.bkStep > 1 || window.history.state.bkUpi)) { window.history.back(); return; }
+      if (inUpiDetails) { setShowPaymentDetails(false); scrollTopNow(); return; }
+      prevStep(); return;
+    }
+    router.push(`/trips/${params.id}`);
   };
 
+  // ── Bottom action bar: what it shows and does on each screen ──
+  let bar: { caption: string; amount: number | null; label: React.ReactNode; onClick: () => void; disabled?: boolean } | null = null;
+  if (stepKey === 'passenger') {
+    bar = {
+      caption: `Trip total · ${totalPassengers} ${totalPassengers === 1 ? 'traveller' : 'travellers'}`,
+      amount: getBasePrice(),
+      label: <>Continue <ArrowRight className="w-4 h-4" /></>,
+      onClick: nextStep,
+      disabled: !canBook,
+    };
+  } else if (stepKey === 'customize') {
+    bar = {
+      caption: addonsTotalClient > 0 ? 'Add-ons selected' : 'No add-ons yet',
+      amount: addonsTotalClient,
+      label: <>Continue <ArrowRight className="w-4 h-4" /></>,
+      onClick: nextStep,
+    };
+  } else if (stepKey === 'id') {
+    bar = {
+      caption: `Trip total · ${totalPassengers} ${totalPassengers === 1 ? 'traveller' : 'travellers'}`,
+      amount: getBasePrice() + (hasAddons ? addonsTotalClient : 0),
+      label: <>Go to payment <ArrowRight className="w-4 h-4" /></>,
+      onClick: nextStep,
+    };
+  } else if (inUpiDetails) {
+    bar = {
+      caption: 'Amount to pay',
+      amount: getPayableNow(),
+      label: submitting
+        ? <><span className="animate-spin rounded-full h-4 w-4 border-2 border-white border-t-transparent" />Submitting…</>
+        : <><Save className="h-4 w-4" />Submit booking</>,
+      onClick: handleSubmit,
+      disabled: submitting || !transactionId.trim(),
+    };
+  } else if (stepKey === 'payment') {
+    const payNow = getPayableNow();
+    const caption = paymentMethod === 'seat_lock' ? 'Paying today' : 'Total to pay';
+    if (activePay === 'online') {
+      bar = {
+        caption, amount: payNow,
+        label: payNow < 1
+          ? <><CheckCircle className="h-4 w-4" />Confirm booking</>
+          : <><Lock className="h-4 w-4" />Pay ₹{payNow.toLocaleString('en-IN')}</>,
+        onClick: handleRazorpayPayment,
+        disabled: processingRazorpay || busy,
+      };
+    } else if (activePay === 'upi') {
+      bar = {
+        caption, amount: payNow,
+        label: <>Continue to UPI <ArrowRight className="w-4 h-4" /></>,
+        onClick: openUpiDetails,
+        disabled: busy,
+      };
+    } else if (activePay === 'cash') {
+      bar = {
+        caption, amount: payNow,
+        label: submitting
+          ? <><span className="animate-spin rounded-full h-4 w-4 border-2 border-white border-t-transparent" />Creating booking…</>
+          : <><IndianRupee className="h-4 w-4 shrink-0" />Confirm booking</>,
+        onClick: handleCashPayment,
+        disabled: submitting || busy,
+      };
+    }
+  }
+
+  // Content width per screen; the app bar and bottom bar line up with it.
+  // Phones/tablets: one centred column sized per screen. Desktop (lg): a wide
+  // two-column layout (form + sticky booking summary) for every step.
+  const widthClass = (
+    stepKey === 'passenger' ? 'max-w-[680px]'
+      : stepKey === 'id' ? 'max-w-[560px]'
+      : inUpiDetails ? 'max-w-[520px]'
+      : 'max-w-5xl'
+  ) + ' lg:max-w-6xl';
+  const sideTotal = stepKey === 'payment' ? getPayableNow() : getBasePrice() + (hasAddons ? addonsTotalClient : 0);
+  const sideTotalLabel = stepKey === 'payment' ? (paymentMethod === 'seat_lock' ? 'Paying today' : 'Total to pay') : 'Trip total';
+
+  const PAY_META: Record<PayVia, { Icon: React.ElementType; title: string; sub: string }> = {
+    online: { Icon: CreditCard, title: 'Pay online', sub: 'UPI apps, cards & net banking · instant confirmation' },
+    upi: { Icon: QrCode, title: 'UPI / QR transfer', sub: 'Pay to our UPI ID, then enter the reference number' },
+    cash: { Icon: IndianRupee, title: 'Pay in person', sub: 'Our team contacts you to collect payment' },
+  };
+
+  const tripDateLabel = (() => {
+    const d = trip.is_recurring ? departureDate : trip.start_date;
+    if (!d) return trip.is_recurring ? 'Pick a date' : '';
+    try { return formatDeparture(String(d).slice(0, 10), { weekday: 'short', day: 'numeric', month: 'short' }); } catch { return ''; }
+  })();
+
+  // Price lines shared by the order summary and the bottom-bar breakdown sheet.
+  const couponOff = couponApplied ? Number(couponApplied.discount_amount) || 0 : 0;
+  const dueLater = paymentMethod === 'seat_lock' && trip.seat_lock_price
+    ? Math.max(0, (getBasePrice() - couponOff) - getAmountToPayBeforeWallet()) + (hasAddons ? addonsTotalClient : 0)
+    : 0;
+  const priceRows = (
+    <div className="space-y-3 text-sm">
+      <SummaryRow label={`Base fare · ₹${getEffectivePrice().toLocaleString('en-IN')} × ${totalPassengers}`} value={`₹${getBasePrice().toLocaleString('en-IN')}`} />
+      {hasAddons && addonsTotalClient > 0 && <SummaryRow label={<><Sparkles className="w-3 h-3 text-[#7C3AED]" />Add-ons &amp; upgrades</>} value={`₹${addonsTotalClient.toLocaleString('en-IN')}`} />}
+      {couponApplied && <SummaryRow tone="good" label={<><Tag className="w-3 h-3" />Discount{couponApplied.coupon?.code ? ` (${couponApplied.coupon.code})` : ''}</>} value={`−₹${couponOff.toLocaleString('en-IN')}`} />}
+      {useWallet && walletAmount > 0 && <SummaryRow tone="good" label="Wallet used" value={`−₹${walletAmount.toLocaleString('en-IN')}`} />}
+      {dueLater > 0 && <SummaryRow tone="warn" label="Due later (before departure)" value={`₹${dueLater.toLocaleString('en-IN')}`} />}
+    </div>
+  );
+
+  const pickupFiltered = (trip.pickup_points || []).filter((c) => c.toLowerCase().includes(pickupSearch.toLowerCase()));
+
   return (
-    <div className="min-h-screen pt-16 md:pt-20 pb-24 md:pb-12" style={{ background: '#FAFAFC' }}>
-      {/* Toast notifications — replaces native alert() */}
-      {toast && (
-        <div
-          role="alert"
-          className={`fixed bottom-6 left-4 right-4 md:left-auto md:right-6 md:max-w-sm z-[100] rounded-xl shadow-2xl border-2 px-4 py-3 flex items-center justify-between gap-3 transition-all duration-300 ${
-            toast.type === 'success'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-              : toast.type === 'error'
-              ? 'bg-red-50 border-red-200 text-red-800'
-              : 'bg-sky-50 border-sky-200 text-sky-800'
-          }`}
-        >
-          <p className="text-sm font-medium flex-1">{toast.message}</p>
-          <button
-            type="button"
-            onClick={() => setToast(null)}
-            className="p-1 rounded-lg opacity-70 hover:opacity-100 transition-opacity"
-            aria-label="Dismiss"
-          >
-            <X className="h-5 w-5" />
+    <div className="bk-app relative min-h-[100dvh] overflow-x-clip -mb-16 md:mb-0" style={{ background: '#F6F5FB' }}>
+      {/* ───────── App bar ───────── */}
+      <header className="bk-safe-top fixed top-0 inset-x-0 z-40 bg-white/90 backdrop-blur-xl" style={{ borderBottom: '1px solid rgba(15,23,42,0.06)' }}>
+        {/* Desktop bar: brand · labelled steps · exit */}
+        <div className={`bk-safe-x ${widthClass} mx-auto h-16 hidden lg:grid grid-cols-[minmax(max-content,1fr)_auto_minmax(max-content,1fr)] items-center gap-4`}>
+          <div className="flex items-center gap-3 justify-self-start">
+            <button type="button" onClick={goBack} aria-label="Go back"
+              className="w-10 h-10 shrink-0 rounded-full flex items-center justify-center text-[#0F172A] border border-[#E2E8F0] hover:bg-slate-50 transition-colors">
+              <ArrowLeft className="w-[18px] h-[18px]" />
+            </button>
+            <Link href="/" aria-label="Ghumakkars home" className="shrink-0"><BrandWordmark className="h-5" /></Link>
+          </div>
+          <ol className="flex items-center justify-center gap-1" aria-label="Booking steps">
+            {stepKeys.map((k, i) => {
+              const n = i + 1;
+              const done = currentStep > n;
+              const active = currentStep === n;
+              return (
+                <li key={k} className="flex items-center gap-1" aria-current={active ? 'step' : undefined}>
+                  <span className={`w-7 h-7 rounded-full text-xs font-bold flex items-center justify-center shrink-0 transition-colors ${done ? 'bg-emerald-500 text-white' : active ? 'text-white' : 'bg-slate-100 text-slate-400'}`}
+                    style={active ? { background: PURPLE_GRAD, boxShadow: '0 4px 12px rgba(124,58,237,0.35)' } : undefined}>
+                    {done ? <Check className="w-3.5 h-3.5" strokeWidth={3} /> : n}
+                  </span>
+                  <span className={`ml-1 text-[13px] font-semibold whitespace-nowrap ${active ? 'text-[#0F172A]' : `hidden xl:inline ${done ? 'text-emerald-600' : 'text-slate-400'}`}`}>{STEP_SHORT[k]}</span>
+                  {i < stepKeys.length - 1 && <span className={`w-6 xl:w-8 h-px mx-1.5 ${done ? 'bg-emerald-400' : 'bg-slate-200'}`} />}
+                </li>
+              );
+            })}
+          </ol>
+          <div className="flex justify-self-end">
+            <Link href={`/trips/${params.id}`}
+              className="inline-flex items-center gap-1.5 h-10 px-4 rounded-full text-sm font-semibold text-[#64748B] border border-[#E2E8F0] hover:text-red-600 hover:border-red-200 hover:bg-red-50 transition-colors">
+              <X className="w-4 h-4" /> Exit
+            </Link>
+          </div>
+        </div>
+
+        {/* Phone / tablet app bar */}
+        <div className={`bk-safe-x ${widthClass} mx-auto h-12 sm:h-14 flex lg:hidden items-center gap-2`}>
+          <button type="button" onClick={goBack} aria-label="Go back"
+            className="no-min-touch -ml-2 w-10 h-10 shrink-0 rounded-full flex items-center justify-center text-[#0F172A] hover:bg-slate-100 active:bg-slate-200 transition-colors">
+            <ArrowLeft className="w-5 h-5" />
           </button>
+          <div className="flex-1 min-w-0 text-center">
+            <p className="text-sm sm:text-[15px] font-bold text-[#0F172A] leading-tight truncate">{trip.title}</p>
+            <p className="text-[11px] font-medium text-[#7C3AED] leading-tight truncate mt-0.5">
+              Step {currentStep} of {totalSteps} · {headerTitle}
+            </p>
+          </div>
+          <Link href={`/trips/${params.id}`} aria-label="Cancel booking"
+            className="no-min-touch -mr-2 w-10 h-10 shrink-0 rounded-full flex items-center justify-center text-[#64748B] hover:bg-slate-100 hover:text-red-500 active:bg-slate-200 transition-colors">
+            <X className="w-5 h-5" />
+          </Link>
+        </div>
+        {/* Segmented progress */}
+        <div className={`bk-safe-x ${widthClass} mx-auto pb-2 flex lg:hidden gap-1`} aria-hidden="true">
+          {stepKeys.map((k, i) => (
+            <span key={k} className="h-1 flex-1 rounded-full overflow-hidden bg-[#E9E5F5]">
+              <span className="block h-full rounded-full transition-all duration-500 ease-out"
+                style={{ width: currentStep > i ? '100%' : '0%', background: PURPLE_GRAD }} />
+            </span>
+          ))}
+        </div>
+      </header>
+
+      {/* Toast — just under the app bar so it never sits behind the action bar */}
+      {toast && (
+        <div className="bk-toast-wrap fixed inset-x-0 z-[70] flex justify-center pointer-events-none px-4">
+          <div
+            role="alert"
+            className={`bk-step-in pointer-events-auto w-full max-w-md rounded-2xl shadow-xl border px-4 py-3 flex items-center justify-between gap-3 ${
+              toast.type === 'success'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                : toast.type === 'error'
+                ? 'bg-red-50 border-red-200 text-red-800'
+                : 'bg-sky-50 border-sky-200 text-sky-800'
+            }`}
+          >
+            <p className="text-sm font-medium flex-1 min-w-0 break-words">{toast.message}</p>
+            <button type="button" onClick={() => setToast(null)} className="no-min-touch p-1 rounded-lg opacity-70 hover:opacity-100 transition-opacity shrink-0" aria-label="Dismiss">
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
       )}
 
-      {/* Payment overlay — professional loading when Razorpay is preparing or open */}
+      {/* Payment overlay — while Razorpay is preparing or open */}
       {paymentOverlay !== 'idle' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-          <div className="bg-white rounded-2xl shadow-2xl border-2 border-purple-200 p-8 max-w-sm mx-4 text-center">
-            <div className="animate-spin rounded-full h-12 w-12 border-4 border-purple-200 border-t-purple-600 mx-auto mb-4" />
-            <p className="text-gray-800 font-semibold text-lg">
+        <div className="bk-backdrop fixed inset-0 z-[60] flex items-center justify-center bg-black/50 backdrop-blur-sm px-6">
+          <div className="bk-sheet bg-white rounded-3xl shadow-2xl p-8 w-full max-w-sm text-center">
+            <div className="animate-spin rounded-full h-12 w-12 border-4 border-purple-200 border-t-purple-700 mx-auto mb-4" />
+            <p className="text-gray-900 font-semibold text-lg">
               {paymentOverlay === 'preparing' ? 'Preparing payment…' : 'Complete payment in the window'}
             </p>
             <p className="text-gray-500 text-sm mt-1">
@@ -1328,792 +1600,883 @@ export default function BookTripPage() {
         </div>
       )}
 
-      {/* Seat-lock agreement modal */}
+      {/* Seat-lock agreement sheet */}
       {seatLockModal && (() => {
         const net = Math.max(0, getBasePrice() - (couponApplied ? couponApplied.discount_amount : 0));
         const lockNow = Math.min((trip?.seat_lock_price || 0) * totalPassengers, net);
         const remaining = Math.max(0, net - lockNow) + (hasAddons ? addonsTotalClient : 0);
         return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="seatlock-title">
-            <div className="bg-white rounded-[20px] shadow-2xl max-w-sm w-full p-6" style={{ border: '1px solid #E2E8F0' }}>
-              <div className="w-12 h-12 rounded-2xl flex items-center justify-center mb-4" style={{ background: '#fffbeb', border: '1px solid #fde68a' }}>
-                <AlertCircle className="w-6 h-6 text-amber-500" />
-              </div>
-              <h3 id="seatlock-title" className="text-lg font-bold text-[#0F172A] mb-2">Before you lock your seat</h3>
-              <div className="text-sm text-[#64748B] space-y-2.5 mb-5">
-                <p>You&apos;ll pay <strong className="text-[#0F172A]">₹{lockNow.toLocaleString('en-IN')}</strong> now to reserve your seat.</p>
-                <p>The remaining <strong className="text-[#0F172A]">₹{remaining.toLocaleString('en-IN')}</strong> must be paid <strong>5 days before departure</strong>.</p>
-                <p className="flex items-start gap-1.5"><span className="text-amber-500 mt-0.5">•</span><span>The seat-lock amount is <strong className="text-[#0F172A]">non-refundable</strong>.</span></p>
-              </div>
-              <div className="flex gap-3">
-                <button type="button" onClick={() => setSeatLockModal(false)}
-                  className="flex-1 py-3 rounded-[12px] text-sm font-semibold bg-white transition-colors hover:bg-gray-50" style={{ border: '1.5px solid #E2E8F0', color: '#64748B' }}>
-                  Cancel
-                </button>
-                <button type="button" onClick={() => { setPaymentMethod('seat_lock'); setSeatLockModal(false); }}
-                  className="flex-1 py-3 rounded-[12px] text-sm font-bold text-white transition-all hover:opacity-95" style={{ background: PURPLE_GRAD }}>
-                  I Agree
-                </button>
-              </div>
+          <Sheet onClose={() => setSeatLockModal(false)} labelledBy="seatlock-title">
+            <div className="w-12 h-12 rounded-2xl flex items-center justify-center mb-4" style={{ background: '#fffbeb', border: '1px solid #fde68a' }}>
+              <AlertCircle className="w-6 h-6 text-amber-500" />
             </div>
-          </div>
+            <h3 id="seatlock-title" className="text-lg font-bold text-[#0F172A] mb-2">Before you lock your seat</h3>
+            <div className="text-sm text-[#64748B] space-y-2.5 mb-6">
+              <p>You&apos;ll pay <strong className="text-[#0F172A]">₹{lockNow.toLocaleString('en-IN')}</strong> now to reserve your seat.</p>
+              <p>The remaining <strong className="text-[#0F172A]">₹{remaining.toLocaleString('en-IN')}</strong> must be paid <strong>5 days before departure</strong>.</p>
+              <p className="flex items-start gap-1.5"><span className="text-amber-500 mt-0.5">•</span><span>The seat-lock amount is <strong className="text-[#0F172A]">non-refundable</strong>.</span></p>
+            </div>
+            <div className="flex gap-3">
+              <button type="button" onClick={() => setSeatLockModal(false)}
+                className="flex-1 h-12 rounded-2xl text-sm font-semibold bg-white transition-colors hover:bg-gray-50" style={{ border: '1.5px solid #E2E8F0', color: '#64748B' }}>
+                Cancel
+              </button>
+              <button type="button" onClick={() => { setPaymentMethod('seat_lock'); setSeatLockModal(false); }}
+                className="flex-1 h-12 rounded-2xl text-sm font-bold text-white transition-all hover:opacity-95" style={{ background: PURPLE_GRAD }}>
+                I agree
+              </button>
+            </div>
+          </Sheet>
         );
       })()}
 
-      {/* Pay in Person confirmation modal */}
+      {/* Pay in Person confirmation sheet */}
       {showCashConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="cash-confirm-title">
-          <div className="bg-white rounded-2xl shadow-2xl border-2 border-green-200 max-w-md w-full p-6 md:p-8">
-            <h3 id="cash-confirm-title" className="text-xl font-bold text-gray-900 mb-2">Pay in Person</h3>
-            <p className="text-gray-600 text-sm md:text-base mb-6">
-              You will need to meet and pay the amount in person. Our team will contact you to collect payment and confirm your booking.
-            </p>
-            <div className="flex gap-3">
-              <button
-                type="button"
-                onClick={() => setShowCashConfirm(false)}
-                className="flex-1 px-4 py-3 rounded-xl font-semibold border-2 border-gray-300 text-gray-700 hover:bg-gray-50 transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleCashPaymentConfirm}
-                className="flex-1 px-4 py-3 rounded-xl font-semibold bg-green-600 text-white hover:bg-green-700 transition-colors"
-              >
-                Confirm
-              </button>
-            </div>
+        <Sheet onClose={() => setShowCashConfirm(false)} labelledBy="cash-confirm-title">
+          <div className="w-12 h-12 rounded-2xl flex items-center justify-center mb-4 bg-emerald-50 border border-emerald-200">
+            <IndianRupee className="w-6 h-6 text-emerald-600" />
           </div>
-        </div>
+          <h3 id="cash-confirm-title" className="text-lg font-bold text-[#0F172A] mb-2">Pay in person</h3>
+          <p className="text-sm text-[#64748B] mb-6">
+            You will need to meet and pay the amount in person. Our team will contact you to collect payment and confirm your booking.
+          </p>
+          <div className="flex gap-3">
+            <button type="button" onClick={() => setShowCashConfirm(false)}
+              className="flex-1 h-12 rounded-2xl text-sm font-semibold bg-white transition-colors hover:bg-gray-50" style={{ border: '1.5px solid #E2E8F0', color: '#64748B' }}>
+              Cancel
+            </button>
+            <button type="button" onClick={handleCashPaymentConfirm}
+              className="flex-1 h-12 rounded-2xl text-sm font-bold text-white bg-emerald-600 hover:bg-emerald-700 transition-colors">
+              Confirm
+            </button>
+          </div>
+        </Sheet>
       )}
 
-      {/* Sticky progress header — 3-column grid keeps the steps perfectly centred */}
-      <div className="sticky top-16 md:top-20 z-30 backdrop-blur-xl" style={{ background: 'rgba(255,255,255,0.9)', borderBottom: '1px solid rgba(124,58,237,0.1)' }}>
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3 grid grid-cols-[auto_1fr_auto] items-center gap-3">
-          <Link href={`/trips/${params.id}`} className="flex items-center gap-1.5 text-sm font-medium text-gray-500 hover:text-red-500 transition-colors">
-            <X className="h-4 w-4" /><span className="hidden sm:inline">Cancel</span>
-          </Link>
-          <div className="flex justify-center min-w-0"><StepIndicator /></div>
-          <span className="text-[11px] font-bold text-purple-600 bg-purple-50 px-2.5 py-1 rounded-full whitespace-nowrap" style={{ border: '1px solid rgba(124,58,237,0.2)' }}>Step {currentStep}/{totalSteps}</span>
-        </div>
-      </div>
-
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 md:py-8">
-        {!(stepKey === 'payment' && showPaymentDetails) && (
-          <div className="mb-6 md:mb-8">
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-gray-900">{STEP_TITLE[stepKey]}</h1>
-            <p className="text-gray-500 mt-1.5 text-sm">{STEP_SUB[stepKey]}</p>
+      {/* Pickup picker sheet */}
+      {pickupOpen && (
+        <Sheet onClose={() => { setPickupOpen(false); setPickupSearch(''); }} labelledBy="pickup-title" flush>
+          <div className="px-5 pt-1 pb-3">
+            <h3 id="pickup-title" className="text-lg font-bold text-[#0F172A]">Pickup location</h3>
+            <p className="text-xs text-[#64748B] mt-0.5">Where should we pick you up?</p>
+            {(trip.pickup_points || []).length > 6 && (
+              <input value={pickupSearch} onChange={(e) => setPickupSearch(e.target.value)} placeholder="Search city…"
+                className="mt-3 w-full h-11 px-4 text-sm rounded-2xl outline-none bg-[#F6F5FB] text-[#0F172A] border border-[#E2E8F0] focus:border-[#7C3AED]" />
+            )}
           </div>
-        )}
+          <div className="max-h-[min(55dvh,420px)] overflow-y-auto overscroll-contain px-2 pb-2">
+            {pickupFiltered.map((city) => {
+              const on = city === pickupPoint;
+              return (
+                <button key={city} type="button" onClick={() => { setPickupPoint(city); setPickupOpen(false); setPickupSearch(''); haptic('tap'); if (errField === 'pickup') clearErr(); }}
+                  className={`w-full flex items-center gap-3 px-3 py-3.5 rounded-2xl text-sm text-left transition-colors ${on ? 'bg-[#f5f3ff] text-[#7C3AED] font-semibold' : 'text-[#0F172A] hover:bg-slate-50 active:bg-slate-100'}`}>
+                  <span className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${on ? 'bg-white' : 'bg-[#F6F5FB]'}`}><MapPin className="w-4 h-4 text-[#7C3AED]" /></span>
+                  <span className="flex-1 min-w-0 break-words">{city}</span>
+                  {on && <Check className="w-4 h-4 text-[#7C3AED] shrink-0" strokeWidth={3} />}
+                </button>
+              );
+            })}
+            {pickupFiltered.length === 0 && <p className="px-4 py-6 text-sm text-center text-[#64748B]">No cities found</p>}
+          </div>
+        </Sheet>
+      )}
 
+      {/* Price breakdown sheet (tap the amount in the bottom bar) */}
+      {priceOpen && (
+        <Sheet onClose={() => setPriceOpen(false)} labelledBy="price-title">
+          <h3 id="price-title" className="text-lg font-bold text-[#0F172A]">Price details</h3>
+          <p className="text-xs text-[#64748B] mt-0.5 mb-4">{totalPassengers} {totalPassengers === 1 ? 'traveller' : 'travellers'} · {trip.title}</p>
+          {priceRows}
+          <div className="h-px bg-[#f1f5f9] my-4" />
+          <div className="flex justify-between items-center gap-3">
+            <span className="text-sm font-semibold text-[#0F172A]">{paymentMethod === 'seat_lock' ? 'Paying today' : 'Total amount'}</span>
+            <span className="text-2xl font-extrabold text-[#7C3AED] whitespace-nowrap">₹{getPayableNow().toLocaleString('en-IN')}</span>
+          </div>
+          <p className="text-[11px] text-[#94a3b8] mt-2">All taxes &amp; fees included · No hidden charges{stepKey !== 'payment' ? ' · Coupons & wallet can be applied at payment' : ''}</p>
+          <button type="button" onClick={() => setPriceOpen(false)}
+            className="mt-5 w-full h-12 rounded-2xl text-sm font-semibold bg-[#F6F5FB] text-[#0F172A] hover:bg-slate-100 transition-colors">
+            Close
+          </button>
+        </Sheet>
+      )}
+
+      {/* ───────── Screen content ───────── */}
+      <div
+        className={`bk-safe-x bk-content ${widthClass} mx-auto lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-10 lg:items-start`}
+        style={{
+          paddingTop: 'calc(env(safe-area-inset-top, 0px) + var(--bk-top, 70px))',
+          paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + var(--bk-bottom, 92px))',
+        }}
+      >
+       <div className="min-w-0">
         {!canBook && (
-          <div className="mb-6 p-4 rounded-2xl" style={{ background: '#fef2f2', border: '1px solid #fecaca' }}>
+          <div className="mb-5 p-4 rounded-2xl" style={{ background: '#fef2f2', border: '1px solid #fecaca' }}>
             <p className="font-semibold text-sm text-red-800">Not enough spots available</p>
             <p className="text-xs mt-1 text-red-600">Only {availableSpots} spot(s) available, but you&apos;re trying to book {totalPassengers}.</p>
           </div>
         )}
 
         {error && (
-          <div className="mb-6 p-3.5 rounded-2xl text-sm flex items-start gap-2" style={{ background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b' }}>
-            <AlertCircle className="h-4 w-4 flex-shrink-0 mt-0.5" /><span className="break-words">{error}</span>
+          <div role="alert" className="bk-step-in mb-4 sm:mb-5 p-3 sm:p-3.5 rounded-xl sm:rounded-2xl text-[13px] sm:text-sm flex items-start gap-2" style={{ background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b' }}>
+            <AlertCircle className="h-4 w-4 flex-shrink-0 mt-0.5" /><span className="break-words min-w-0">{error}</span>
           </div>
         )}
 
-        {/* Step 1: Passenger Details */}
-        {stepKey === 'passenger' && (
-          <div className="max-w-[680px] mx-auto space-y-6">
+        <div key={inUpiDetails ? 'upi' : stepKey} className="bk-step-in">
+          <div className="mb-4 sm:mb-5">
+            <h1 className="text-lg sm:text-2xl lg:text-[28px] font-extrabold text-[#0F172A] leading-tight">{inUpiDetails ? 'Complete your payment' : STEP_TITLE[stepKey]}</h1>
+            <p className="text-[#64748B] mt-0.5 sm:mt-1 text-[13px] sm:text-sm">{inUpiDetails ? 'Pay via UPI, then enter the reference number.' : STEP_SUB[stepKey]}</p>
+          </div>
 
-            {/* Departure date — horizontal cards */}
-            {trip?.is_recurring && (
+          {/* ── Passenger details ── */}
+          {stepKey === 'passenger' && (
+            <div className="space-y-5 sm:space-y-6">
+              {/* Trip at a glance (desktop shows this in the sidebar) */}
+              <div className={`${BOOK_CARD} lg:hidden p-2.5 sm:p-3 flex items-center gap-2.5 sm:gap-3`} style={BOOK_CARD_SHADOW}>
+                <div className="w-12 h-12 sm:w-16 sm:h-16 rounded-xl sm:rounded-2xl overflow-hidden shrink-0 bg-gradient-to-br from-purple-100 to-purple-200 flex items-center justify-center">
+                  {trip.cover_image_url || trip.image_url
+                    ? <img src={(trip.cover_image_url || trip.image_url) as string} alt="" className="w-full h-full object-cover" loading="lazy" />
+                    : <MapPin className="w-6 h-6 text-purple-700" />}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[13px] sm:text-sm font-bold text-[#0F172A] leading-snug line-clamp-2">{trip.title}</p>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-[#64748B]">
+                    {trip.duration_days ? <span className="inline-flex items-center gap-1"><Clock className="w-3 h-3" />{trip.duration_days} days</span> : null}
+                    {tripDateLabel && <span className="inline-flex items-center gap-1"><CalendarDays className="w-3 h-3" />{tripDateLabel}</span>}
+                  </div>
+                </div>
+                <div className="text-right shrink-0">
+                  <p className="text-sm font-extrabold text-[#7C3AED] whitespace-nowrap">₹{getEffectivePrice().toLocaleString('en-IN')}</p>
+                  <p className="text-[10px] text-[#94a3b8]">per person</p>
+                </div>
+              </div>
+
+              {trip?.is_recurring && (
+                <section id="bk-departure" className={`scroll-mt-28 ${errField === 'departure' ? 'bk-shake' : ''}`}>
+                  <h2 className={`${BOOK_SECTION_TITLE} ${errField === 'departure' ? '!text-red-600' : ''}`}>Departure date</h2>
+                  <div className="grid grid-cols-[repeat(auto-fill,minmax(64px,1fr))] sm:grid-cols-[repeat(auto-fill,minmax(72px,1fr))] gap-1.5 sm:gap-2">
+                    {tripDepartures(trip).length === 0 && (
+                      <p className="col-span-full text-sm text-gray-500">No upcoming departures are open right now.</p>
+                    )}
+                    {tripDepartures(trip).map((d) => {
+                      const selected = departureDate === d;
+                      return (
+                        <button
+                          key={d}
+                          type="button"
+                          onClick={() => { setDepartureDate(d); haptic('tap'); if (errField === 'departure') clearErr(); }}
+                          aria-pressed={selected}
+                          className="no-min-touch flex flex-col items-center justify-center gap-0.5 sm:gap-1 h-12 sm:h-[60px] rounded-xl sm:rounded-2xl transition-all active:scale-[0.97]"
+                          style={selected
+                            ? { background: PURPLE_GRAD, color: '#fff', boxShadow: '0 6px 16px rgba(124,58,237,0.3)' }
+                            : { background: '#fff', border: `1.5px solid ${errField === 'departure' ? '#f87171' : '#E2E8F0'}`, color: '#0F172A' }}
+                        >
+                          <span className="text-[10px] font-semibold uppercase tracking-wide" style={{ opacity: 0.75 }}>{formatDeparture(d, { weekday: 'short' })}</span>
+                          <span className="text-xs sm:text-[13px] font-bold leading-none whitespace-nowrap">{formatDeparture(d, { day: 'numeric', month: 'short' })}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+
+              {trip?.pickup_points && trip.pickup_points.length > 0 && (
+                <section className={`scroll-mt-28 ${errField === 'pickup' ? 'bk-shake' : ''}`}>
+                  <h2 className={`${BOOK_SECTION_TITLE} ${errField === 'pickup' ? '!text-red-600' : ''}`}>Pickup location</h2>
+                  <button
+                    id="bk-pickup"
+                    type="button"
+                    onClick={() => setPickupOpen(true)}
+                    className="w-full min-h-[46px] sm:min-h-[52px] px-3 sm:px-4 py-2 sm:py-3 flex items-center gap-2.5 sm:gap-3 text-left text-sm rounded-xl sm:rounded-2xl bg-white transition-all active:scale-[0.995]"
+                    style={{ border: `1.5px solid ${errField === 'pickup' ? '#f87171' : '#E2E8F0'}`, boxShadow: errField === 'pickup' ? '0 0 0 3px #fee2e2' : '0 4px 14px rgba(15,23,42,0.04)' }}
+                  >
+                    <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl flex items-center justify-center shrink-0" style={{ background: 'rgba(124,58,237,0.08)' }}><MapPin className="w-4 h-4 text-[#7C3AED]" /></span>
+                    <span className={`flex-1 min-w-0 truncate ${pickupPoint ? 'text-[#0F172A] font-semibold' : 'text-[#94a3b8]'}`}>{pickupPoint || 'Select your pickup city'}</span>
+                    <ChevronDown className="w-4 h-4 text-[#64748B] shrink-0" />
+                  </button>
+                </section>
+              )}
+
               <section>
-                <h2 className={BOOK_SECTION_TITLE}>Select Departure Date</h2>
-                <div className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-6 gap-2">
-                  {tripDepartures(trip).length === 0 && (
-                    <p className="col-span-full text-sm text-gray-500">No upcoming departures are open right now.</p>
+                <h2 className={BOOK_SECTION_TITLE}>Primary passenger</h2>
+                <div className={`${BOOK_CARD} p-3.5 sm:p-5 space-y-3 sm:space-y-4`} style={BOOK_CARD_SHADOW}>
+                  <CardHead Icon={User} title="Passenger 1 (Primary)" />
+                  <div className="grid grid-cols-2 gap-3 sm:gap-4">
+                    <div className="col-span-2"><BookField fieldId="name" invalid={errField === 'name'} label="Full Name" value={primaryName} onChange={ed(setPrimaryName)} placeholder="Rahul Sharma" Icon={User} autoComplete="name" /></div>
+                    <div className="col-span-2 sm:col-span-1"><BookField fieldId="email" invalid={errField === 'email'} label="Email Address" value={primaryEmail} onChange={ed(setPrimaryEmail)} placeholder="rahul@example.com" type="email" Icon={Mail} inputMode="email" autoComplete="email" /></div>
+                    <div className="col-span-2 sm:col-span-1"><BookField fieldId="phone" invalid={errField === 'phone'} label="Mobile Number" value={primaryPhone} onChange={ed((v) => setPrimaryPhone(normalizePhone(v)))} placeholder="98765 43210" Icon={Phone} maxLength={16} inputMode="tel" type="tel" autoComplete="tel-national" /></div>
+                    <BookSelect fieldId="gender" invalid={errField === 'gender'} label="Gender" value={primaryGender} onChange={ed(setPrimaryGender)}>
+                      <option value="">Select gender</option>
+                      <option value="male">Male</option>
+                      <option value="female">Female</option>
+                      <option value="other">Other</option>
+                      <option value="prefer_not_to_say">Prefer not to say</option>
+                    </BookSelect>
+                    <BookField fieldId="age" invalid={errField === 'age'} label="Age" value={primaryAge} onChange={ed((v) => setPrimaryAge(v.replace(/\D/g, '').slice(0, 3)))} placeholder="25" inputMode="numeric" />
+                  </div>
+                </div>
+              </section>
+
+              <section>
+                <h2 className={BOOK_SECTION_TITLE}>Emergency contact</h2>
+                <div className={`${BOOK_CARD} p-3.5 sm:p-5 space-y-3 sm:space-y-4`} style={BOOK_CARD_SHADOW}>
+                  <CardHead Icon={Phone} title="Someone we can reach" />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+                    <BookField fieldId="ecName" invalid={errField === 'ecName'} label="Contact Name" value={emergencyContactName} onChange={ed(setEmergencyContactName)} placeholder="Contact name" Icon={User} />
+                    <BookField fieldId="ecPhone" invalid={errField === 'ecPhone'} label="Contact Number" value={emergencyContactPhone} onChange={ed((v) => setEmergencyContactPhone(normalizePhone(v)))} placeholder="10-digit number" Icon={Phone} maxLength={16} inputMode="tel" type="tel" />
+                  </div>
+                </div>
+              </section>
+
+              <section>
+                <div className="flex items-center justify-between gap-3 mb-3">
+                  <div className="min-w-0">
+                    <h2 className="text-xs font-bold text-[#475569] uppercase tracking-wider">More travellers</h2>
+                    <p className="text-xs text-[#64748B] mt-1">{totalPassengers} of {trip.max_participants && trip.max_participants > 0 ? trip.max_participants : 5} total</p>
+                  </div>
+                  {(!trip.max_participants || trip.max_participants <= 0 || totalPassengers < trip.max_participants) ? (
+                    <button type="button" onClick={addPassenger}
+                      className="shrink-0 flex items-center gap-1.5 h-10 px-4 text-sm font-semibold text-[#7C3AED] bg-white hover:bg-purple-50 active:bg-purple-100 transition-colors rounded-full" style={{ border: '1.5px solid #7C3AED' }}>
+                      <Plus className="w-4 h-4" /> Add
+                    </button>
+                  ) : (
+                    <span className="shrink-0 text-xs font-semibold text-[#D97706] bg-amber-50 px-3 py-1.5 rounded-full border border-amber-200">Max reached</span>
                   )}
-                  {tripDepartures(trip).map((d) => {
-                    const selected = departureDate === d;
+                </div>
+
+                {passengers.length === 0 ? (
+                  <button type="button" onClick={addPassenger}
+                    className="w-full rounded-[20px] flex flex-col items-center py-7 gap-1.5 transition-colors hover:bg-white active:bg-white"
+                    style={{ border: '2px dashed #DDD6FE', background: 'rgba(255,255,255,0.5)' }}
+                    disabled={!!trip.max_participants && trip.max_participants > 0 && totalPassengers >= trip.max_participants}>
+                    <Users className="w-7 h-7 text-[#C4B5FD]" />
+                    <p className="text-sm font-medium text-[#64748B]">Travelling with friends?</p>
+                    <p className="text-xs text-[#94a3b8]">Tap to add another traveller</p>
+                  </button>
+                ) : (
+                  <div className="space-y-4">
+                    {passengers.map((passenger, index) => (
+                      <div key={passenger.pid || index} className={`${BOOK_CARD} p-3.5 sm:p-5 space-y-3 sm:space-y-4`} style={BOOK_CARD_SHADOW}>
+                        <div className="flex items-center justify-between gap-2">
+                          <CardHead Icon={User} title={`Passenger ${index + 2}`} />
+                          <button type="button" onClick={() => removePassenger(index)} aria-label={`Remove passenger ${index + 2}`}
+                            className="no-min-touch w-9 h-9 rounded-full flex items-center justify-center text-[#EF4444] hover:bg-red-50 active:bg-red-100 transition-colors shrink-0">
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-2 gap-3 sm:gap-4">
+                          <div className="col-span-2"><BookField fieldId={`pax${index}-name`} invalid={errField === `pax${index}-name`} label="Full Name" value={passenger.name} onChange={ed((v) => updatePassenger(index, 'name', v))} placeholder="Full name" Icon={User} /></div>
+                          <div className="col-span-2 sm:col-span-1"><BookField fieldId={`pax${index}-phone`} invalid={errField === `pax${index}-phone`} label="Mobile Number" value={passenger.phone} onChange={ed((v) => updatePassenger(index, 'phone', normalizePhone(v)))} placeholder="10-digit number" Icon={Phone} maxLength={16} inputMode="tel" type="tel" /></div>
+                          <BookSelect fieldId={`pax${index}-gender`} invalid={errField === `pax${index}-gender`} label="Gender" value={passenger.gender} onChange={ed((v) => updatePassenger(index, 'gender', v))}>
+                            <option value="">Select gender</option>
+                            <option value="male">Male</option>
+                            <option value="female">Female</option>
+                            <option value="other">Other</option>
+                            <option value="prefer_not_to_say">Prefer not to say</option>
+                          </BookSelect>
+                          <BookField fieldId={`pax${index}-age`} invalid={errField === `pax${index}-age`} label="Age" value={passenger.age} onChange={ed((v) => updatePassenger(index, 'age', v.replace(/\D/g, '').slice(0, 3)))} placeholder="25" inputMode="numeric" />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </div>
+          )}
+
+          {/* ── Customize trip (only when the trip has active add-ons) ── */}
+          {stepKey === 'customize' && (
+            <CustomizeTripStep
+              addons={addons}
+              passengers={paxList}
+              selections={addonSelections}
+              onSelectionsChange={setAddonSelections}
+              tripDurationDays={trip.duration_days || 1}
+              basePackageLabel={`₹${getEffectivePrice().toLocaleString('en-IN')} × ${totalPassengers} traveller${totalPassengers === 1 ? '' : 's'}`}
+              baseGrandTotal={Math.max(0, getBasePrice() - (couponApplied ? couponApplied.discount_amount : 0) - (useWallet ? walletAmount : 0))}
+              amountPayableNowBase={calculateTotalPrice()}
+              paymentMethod={paymentMethod}
+              onBack={prevStep}
+              onContinue={nextStep}
+              hideNav
+            />
+          )}
+
+          {/* ── ID verification ── */}
+          {stepKey === 'id' && (
+            <div className="space-y-4">
+              <div className={`${BOOK_CARD} p-3.5 sm:p-5 space-y-3 sm:space-y-4`} style={BOOK_CARD_SHADOW}>
+                <div className="flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0" style={{ background: 'rgba(124,58,237,0.08)' }}>
+                    <Shield className="h-5 w-5 text-[#7C3AED]" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="text-base font-semibold text-[#0F172A]">Aadhaar number</h2>
+                    <p className="text-sm text-[#64748B]">Optional · 12 digits</p>
+                  </div>
+                </div>
+                <input
+                  id="bk-aadhaar"
+                  type="text"
+                  value={aadhaarId}
+                  aria-invalid={errField === 'aadhaar' || undefined}
+                  onChange={(e) => {
+                    const val = e.target.value.replace(/\D/g, '').slice(0, 12);
+                    setAadhaarId(val.replace(/(\d{4})(?=\d)/g, '$1 ').trim());
+                    clearErr();
+                  }}
+                  placeholder="XXXX XXXX XXXX"
+                  maxLength={14}
+                  inputMode="numeric"
+                  autoComplete="off"
+                  className={`${errField === 'aadhaar' ? `bk-shake ${BOOK_INVALID}` : ''} w-full h-12 sm:h-14 px-3 sm:px-4 text-base sm:text-lg font-mono tracking-[0.15em] sm:tracking-[0.2em] text-center rounded-2xl bg-white border-[1.5px] border-[#E2E8F0] text-[#0F172A] placeholder-[#cbd5e1] outline-none transition-all focus:border-[#7C3AED] focus:ring-[3px] focus:ring-[rgba(124,58,237,0.1)]`}
+                />
+                {/* digit progress */}
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-[#64748B]">{aadhaarId.replace(/\D/g, '').length}/12 digits</span>
+                  {aadhaarId.replace(/\D/g, '').length === 12 && <span className="inline-flex items-center gap-1 font-semibold text-emerald-600"><Check className="w-3.5 h-3.5" strokeWidth={3} />Looks good</span>}
+                </div>
+                <p className="text-xs text-[#64748B]">Your Aadhaar is kept confidential and used only for identity verification.</p>
+              </div>
+
+              <div className="flex items-start gap-3 px-4 py-3.5 rounded-2xl" style={{ background: '#eff6ff', border: '1px solid #bfdbfe' }}>
+                <Info className="w-4 h-4 text-blue-500 flex-shrink-0 mt-0.5" />
+                <p className="text-xs text-blue-700">We follow strict privacy protocols and never share your information with third parties.</p>
+              </div>
+            </div>
+          )}
+
+          {/* ── Payment: options, wallet, coupon, summary, pay method ── */}
+          {stepKey === 'payment' && !inUpiDetails && (
+            <div className="grid grid-cols-1 gap-6">
+              <div className="space-y-5 sm:space-y-6 min-w-0">
+                <section>
+                  <h3 className={BOOK_SECTION_TITLE}>Payment option</h3>
+                  {(() => {
+                    const fullPrice = getBasePrice();
+                    const seatLockPrice = trip.seat_lock_price ? trip.seat_lock_price * totalPassengers : 0;
+                    const discountedPrice = couponApplied ? Math.max(0, fullPrice - couponApplied.discount_amount) : fullPrice;
+                    const showSeatLock = trip.seat_lock_price && discountedPrice > seatLockPrice;
+
+                    if (showSeatLock) {
+                      return (
+                        <div className="space-y-3 pt-2">
+                          <OptionCard selected={paymentMethod === 'full'} onClick={() => setPaymentMethod('full')}
+                            badge="Recommended"
+                            title="Full payment"
+                            sub="Pay the complete amount now and secure your seat."
+                            note={couponApplied ? `✓ Coupon applied: save ₹${couponApplied.discount_amount.toLocaleString('en-IN')}` : undefined}
+                            price={`₹${discountedPrice.toLocaleString('en-IN')}`} />
+                          {!isEarlyBirdActive() ? (
+                            <OptionCard selected={paymentMethod === 'seat_lock'}
+                              onClick={() => { if (paymentMethod === 'seat_lock') setPaymentMethod('full'); else setSeatLockModal(true); }}
+                              title="Seat lock"
+                              titleExtra="(Partial)"
+                              sub={`Pay ₹${seatLockPrice.toLocaleString('en-IN')} now to reserve your seat.`}
+                              price={`₹${seatLockPrice.toLocaleString('en-IN')}`} />
+                          ) : (
+                            <div className="p-4 rounded-2xl flex items-start gap-2" style={{ background: '#fffbeb', border: '1px solid #fde68a' }}>
+                              <span className="mt-0.5">✨</span>
+                              <div className="min-w-0">
+                                <p className="text-sm font-semibold text-amber-900">Seat lock unavailable during early bird</p>
+                                <p className="text-xs text-amber-800 mt-0.5">You&apos;re saving so much already — just pay the early bird amount in full.</p>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    }
                     return (
-                      <button
-                        key={d}
-                        type="button"
-                        onClick={() => setDepartureDate(d)}
-                        className="flex flex-col items-center justify-center gap-0.5 py-2.5 rounded-[12px] transition-all"
-                        style={selected
-                          ? { background: PURPLE_GRAD, color: '#fff', boxShadow: '0 4px 14px rgba(124,58,237,0.3)' }
-                          : { background: '#fff', border: '1.5px solid #E2E8F0', color: '#0F172A' }}
-                      >
-                        <span className="text-[10px] font-medium" style={{ opacity: 0.7 }}>{formatDeparture(d, { weekday: 'short' })}</span>
-                        <span className="text-[13px] font-bold leading-none">{formatDeparture(d, { day: 'numeric', month: 'short' })}</span>
+                      <div className={`${BOOK_CARD} p-3.5 sm:p-5`} style={BOOK_CARD_SHADOW}>
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="font-semibold text-[#0F172A]">Full payment</span>
+                          <span className="text-lg font-bold text-[#7C3AED] shrink-0">₹{discountedPrice.toLocaleString('en-IN')}</span>
+                        </div>
+                        {couponApplied && (
+                          <p className="text-xs text-emerald-600 font-medium mt-1">✓ Coupon applied: save ₹{couponApplied.discount_amount.toLocaleString('en-IN')}</p>
+                        )}
+                        {trip.seat_lock_price && discountedPrice <= seatLockPrice && (
+                          <p className="text-xs text-blue-600 mt-2">Seat lock isn&apos;t available because the discounted amount (₹{discountedPrice.toLocaleString('en-IN')}) is not more than the seat-lock price (₹{seatLockPrice.toLocaleString('en-IN')}).</p>
+                        )}
+                      </div>
+                    );
+                  })()}
+                </section>
+
+                {/* Wallet */}
+                {walletBalance > 0 && (
+                  <section>
+                    <h3 className={BOOK_SECTION_TITLE}>Wallet</h3>
+                    <div className={`${BOOK_CARD} p-3.5 sm:p-5`} style={BOOK_CARD_SHADOW}>
+                      <label className="flex items-center justify-between gap-3 cursor-pointer">
+                        <span className="flex items-center gap-3 min-w-0">
+                          <span className="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 bg-emerald-50 border border-emerald-100"><IndianRupee className="w-4 h-4 text-emerald-600" /></span>
+                          <span className="min-w-0">
+                            <span className="block text-sm font-semibold text-[#0F172A]">Use wallet balance</span>
+                            <span className="block text-xs text-[#64748B]">Available <strong className="text-emerald-600">₹{walletBalance.toLocaleString('en-IN')}</strong></span>
+                          </span>
+                        </span>
+                        <input
+                          type="checkbox"
+                          role="switch"
+                          checked={useWallet}
+                          onChange={(e) => {
+                            setUseWallet(e.target.checked);
+                            if (e.target.checked) {
+                              // Cap to the actual amount due AFTER coupon
+                              const amountToPayNowBeforeWallet = getAmountToPayBeforeWallet();
+                              setWalletAmount(Math.min(walletBalance, amountToPayNowBeforeWallet));
+                            } else {
+                              setWalletAmount(0);
+                            }
+                          }}
+                          className="bk-switch shrink-0"
+                        />
+                      </label>
+                      {useWallet && (
+                        <div className="mt-4 pt-4 border-t border-[#f1f5f9]">
+                          <label className="block text-sm font-semibold text-[#0F172A] mb-1.5">
+                            Amount to use
+                          </label>
+                          <div className="relative">
+                            <span className="absolute left-4 top-1/2 -translate-y-1/2 text-sm font-semibold text-[#64748B] pointer-events-none">₹</span>
+                            <input
+                              type="number"
+                              inputMode="numeric"
+                              min="0"
+                              max={Math.min(walletBalance, calculateTotalPrice() + walletAmount)}
+                              step="1"
+                              value={walletAmount}
+                              onChange={(e) => {
+                                const value = Math.max(0, Math.min(
+                                  parseFloat(e.target.value) || 0,
+                                  Math.min(walletBalance, calculateTotalPrice() + walletAmount)
+                                ));
+                                setWalletAmount(value);
+                              }}
+                              className={`${BOOK_INPUT} pl-8`}
+                            />
+                          </div>
+                          <p className="text-xs text-[#64748B] mt-1.5">
+                            You can use up to ₹{Math.min(walletBalance, calculateTotalPrice() + walletAmount).toLocaleString('en-IN')} from your wallet
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  </section>
+                )}
+
+                {/* Coupon — collapsible */}
+                <section className={`${BOOK_CARD} overflow-hidden`} style={BOOK_CARD_SHADOW}>
+                  <button type="button" onClick={() => setCouponOpen(!couponOpen)} aria-expanded={couponOpen}
+                    className="w-full flex items-center justify-between gap-3 px-4 sm:px-5 py-4 hover:bg-[#faf9ff] transition-colors">
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <Tag className="w-4 h-4 text-[#7C3AED] shrink-0" />
+                      <span className="text-sm font-semibold text-[#0F172A] truncate">Have a coupon code?</span>
+                      {couponApplied && <span className="shrink-0 text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full">₹{couponApplied.discount_amount.toLocaleString('en-IN')} off</span>}
+                    </span>
+                    <ChevronDown className={`w-4 h-4 text-[#64748B] shrink-0 transition-transform ${couponOpen ? 'rotate-180' : ''}`} />
+                  </button>
+                  {couponOpen && (
+                    <div className="px-4 sm:px-5 pb-5 pt-4 border-t border-[#f1f5f9]">
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          value={couponCode}
+                          onChange={(e) => {
+                            setCouponCode(e.target.value.toUpperCase());
+                            setCouponError('');
+                            if (couponApplied) setCouponApplied(null);
+                          }}
+                          onKeyDown={(e) => { if (e.key === 'Enter' && !couponApplied) handleApplyCoupon(); }}
+                          placeholder="Enter code"
+                          autoCapitalize="characters"
+                          className={`${BOOK_INPUT} pl-4 flex-1 min-w-0 font-semibold uppercase tracking-wide`}
+                          disabled={applyingCoupon || !!couponApplied}
+                        />
+                        {couponApplied ? (
+                          <button type="button" onClick={handleRemoveCoupon}
+                            className="shrink-0 h-11 px-4 rounded-[14px] text-sm font-semibold text-red-600 bg-red-50 border border-red-200 hover:bg-red-100 transition-colors">
+                            Remove
+                          </button>
+                        ) : (
+                          <button type="button" onClick={handleApplyCoupon} disabled={applyingCoupon || !couponCode.trim()}
+                            className="shrink-0 h-11 px-5 rounded-[14px] text-sm font-bold text-white transition-opacity disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+                            style={{ background: PURPLE_GRAD }}>
+                            {applyingCoupon ? <span className="animate-spin rounded-full h-4 w-4 border-2 border-white border-t-transparent" /> : 'Apply'}
+                          </button>
+                        )}
+                      </div>
+                      {couponError && (
+                        <p className="mt-2 text-xs text-red-600 flex items-start gap-1">
+                          <AlertCircle className="h-3.5 w-3.5 mt-px flex-shrink-0" />
+                          <span>{couponError}</span>
+                        </p>
+                      )}
+                      {couponApplied && (
+                        <div className="mt-3 p-3 bg-emerald-50 border border-emerald-200 rounded-xl">
+                          <p className="text-xs text-emerald-700 font-medium">✓ Coupon applied! You saved ₹{couponApplied.discount_amount.toLocaleString('en-IN')}</p>
+                          {couponApplied.coupon?.description && (
+                            <p className="text-xs text-emerald-600 mt-1">{couponApplied.coupon.description}</p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </section>
+
+                {/* Pay with */}
+                {payOptions.length > 0 && (
+                  <section>
+                    <h3 className={BOOK_SECTION_TITLE}>Pay with</h3>
+                    <div className="space-y-3" role="radiogroup" aria-label="Payment method">
+                      {payOptions.map((opt) => {
+                        const meta = PAY_META[opt];
+                        const on = activePay === opt;
+                        return (
+                          <button key={opt} type="button" role="radio" aria-checked={on} onClick={() => setPayVia(opt)}
+                            className="w-full flex items-center gap-3 p-3.5 sm:p-5 rounded-2xl sm:rounded-[20px] text-left transition-all active:scale-[0.995]"
+                            style={on
+                              ? { background: 'linear-gradient(135deg,rgba(124,58,237,0.06),rgba(147,51,234,0.02))', border: '2px solid #7C3AED', boxShadow: '0 0 0 4px rgba(124,58,237,0.08)' }
+                              : { background: '#fff', border: '2px solid #E2E8F0', boxShadow: '0 4px 16px rgba(15,23,42,0.05)' }}>
+                            <Radio on={on} />
+                            <span className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl flex items-center justify-center shrink-0 ${on ? 'bg-white' : 'bg-[#F6F5FB]'}`} style={on ? { border: '1px solid rgba(124,58,237,0.2)' } : undefined}>
+                              <meta.Icon className={`w-[18px] h-[18px] ${on ? 'text-[#7C3AED]' : 'text-[#64748B]'}`} />
+                            </span>
+                            <span className="flex-1 min-w-0">
+                              <span className="block text-sm font-semibold text-[#0F172A]">{meta.title}</span>
+                              <span className="block text-xs sm:text-[13px] text-[#64748B] mt-0.5">{meta.sub}</span>
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+                )}
+                {payOptions.length === 0 && (
+                  <div className="p-4 rounded-2xl text-sm text-amber-900 bg-amber-50 border border-amber-200">
+                    Online booking is paused right now. Please contact us to book this trip.
+                  </div>
+                )}
+              </div>
+
+              {/* Order summary for phones/tablets (desktop has the sidebar) */}
+              <aside className="lg:hidden min-w-0">
+                <div className="rounded-[20px] bg-white overflow-hidden" style={{ boxShadow: '0 8px 32px rgba(124,58,237,0.10)', border: '1px solid rgba(124,58,237,0.14)' }}>
+                  <div className="px-4 sm:px-5 py-3.5" style={{ background: 'linear-gradient(135deg,rgba(124,58,237,0.07),rgba(147,51,234,0.02))', borderBottom: '1px solid rgba(124,58,237,0.08)' }}>
+                    <p className="text-sm font-bold text-[#0F172A]">Order summary</p>
+                  </div>
+                  <div className="px-4 sm:px-5 py-4 space-y-4">
+                    <div className="space-y-2">
+                      <div className="flex items-center gap-2 text-xs text-[#64748B] min-w-0"><MapPin className="w-3.5 h-3.5 text-[#7C3AED] flex-shrink-0" /><span className="truncate">{trip.title}</span></div>
+                      <div className="flex items-center gap-2 text-xs text-[#64748B]"><Users className="w-3.5 h-3.5 text-[#7C3AED] flex-shrink-0" />{totalPassengers} {totalPassengers === 1 ? 'Traveller' : 'Travellers'}</div>
+                    </div>
+                    <div className="h-px bg-[#f1f5f9]" />
+                    {priceRows}
+                    <div className="h-px bg-[#f1f5f9]" />
+                    <div className="flex justify-between items-center gap-3">
+                      <span className="text-sm font-semibold text-[#0F172A]">{paymentMethod === 'seat_lock' ? 'Paying today' : 'Total amount'}</span>
+                      <span className="text-2xl font-bold text-[#7C3AED] whitespace-nowrap">₹{getPayableNow().toLocaleString('en-IN')}</span>
+                    </div>
+                    <p className="text-[11px] text-[#94a3b8] text-center">All taxes &amp; fees included · No hidden charges</p>
+                  </div>
+                </div>
+                <div className="mt-4 rounded-[20px] bg-white px-3 py-4 grid grid-cols-3 gap-2 border border-[#E2E8F0]" style={BOOK_CARD_SHADOW}>
+                  {[{ Icon: Lock, label: 'Secure' }, { Icon: Zap, label: 'Instant' }, { Icon: Headphones, label: '24/7 Help' }].map((t) => (
+                    <div key={t.label} className="flex flex-col items-center text-center gap-1.5">
+                      <div className="w-8 h-8 rounded-xl flex items-center justify-center" style={{ background: 'rgba(124,58,237,0.08)' }}><t.Icon className="w-4 h-4 text-[#7C3AED]" /></div>
+                      <p className="text-[10px] font-semibold text-[#0F172A] leading-tight">{t.label}</p>
+                    </div>
+                  ))}
+                </div>
+                <p className="text-[11px] text-[#94a3b8] text-center leading-relaxed mt-4 px-2">
+                  By booking, you agree to our{' '}
+                  <a href="/terms" target="_blank" rel="noopener noreferrer" className="text-[#7C3AED] hover:underline">Terms &amp; Conditions</a>,{' '}
+                  <a href="/privacy-policy" target="_blank" rel="noopener noreferrer" className="text-[#7C3AED] hover:underline">Privacy Policy</a>{' '}and{' '}
+                  <a href="/refund-policy" target="_blank" rel="noopener noreferrer" className="text-[#7C3AED] hover:underline">Refund &amp; Cancellation Policy</a>, and confirm you have read them.
+                </p>
+              </aside>
+            </div>
+          )}
+
+          {/* ── UPI / QR payment details (manual mode) ── */}
+          {inUpiDetails && (
+            <div className="space-y-4">
+              <div className="rounded-[20px] px-4 sm:px-5 py-4 flex items-center justify-between gap-3" style={{ background: 'linear-gradient(135deg,rgba(124,58,237,0.08),rgba(147,51,234,0.02))', border: '1px solid rgba(124,58,237,0.14)' }}>
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-[#64748B]">Amount to pay</p>
+                  <p className="text-[11px] text-[#94a3b8] truncate">{trip.title}</p>
+                </div>
+                <span className="text-2xl font-extrabold text-[#7C3AED] whitespace-nowrap">₹{getPayableNow().toLocaleString('en-IN')}</span>
+              </div>
+
+              {(paymentSettings.manualMethods || []).length > 1 && (
+                <div className="flex gap-2 overflow-x-auto bk-no-scrollbar -mx-1 px-1 pb-1">
+                  {(paymentSettings.manualMethods || []).map((m) => {
+                    const on = m.id === selectedManualMethod?.id;
+                    return (
+                      <button key={m.id} type="button" onClick={() => setSelectedManualMethodId(m.id)}
+                        className="no-min-touch shrink-0 h-9 px-3.5 rounded-full text-xs font-semibold font-mono transition-colors"
+                        style={on ? { background: '#7C3AED', color: '#fff' } : { background: '#fff', color: '#475569', border: '1px solid #E2E8F0' }}>
+                        {m.upi_id}
                       </button>
                     );
                   })}
                 </div>
-              </section>
-            )}
+              )}
 
-            {/* Pickup — searchable dropdown */}
-            {trip?.pickup_points && trip.pickup_points.length > 0 && (
-              <section>
-                <h2 className={BOOK_SECTION_TITLE}>Pickup Location</h2>
-                <div className="relative">
-                  <button
-                    type="button"
-                    onClick={() => setPickupOpen(!pickupOpen)}
-                    className="w-full h-11 px-4 flex items-center justify-between text-sm rounded-[14px] bg-white transition-all"
-                    style={{ border: `1.5px solid ${pickupOpen ? '#7C3AED' : '#E2E8F0'}`, color: pickupPoint ? '#0F172A' : '#94a3b8', boxShadow: pickupOpen ? '0 0 0 3px rgba(124,58,237,0.1)' : 'none' }}
-                  >
-                    <span className="flex items-center gap-2"><MapPin className="w-4 h-4 text-[#7C3AED]" />{pickupPoint || 'Select your pickup city'}</span>
-                    {pickupOpen ? <ChevronUp className="w-4 h-4 text-[#64748B]" /> : <ChevronDown className="w-4 h-4 text-[#64748B]" />}
-                  </button>
-                  {pickupOpen && (
-                    <div className="absolute top-full left-0 right-0 mt-2 bg-white z-20 overflow-hidden rounded-[16px]" style={{ boxShadow: '0 16px 40px rgba(15,23,42,0.14)', border: '1px solid #E2E8F0' }}>
-                      <div className="p-2 border-b border-[#f1f5f9]">
-                        <input autoFocus value={pickupSearch} onChange={(e) => setPickupSearch(e.target.value)} placeholder="Search city..."
-                          className="w-full px-3 py-2 text-sm rounded-xl outline-none bg-[#FAFAFC] text-[#0F172A]" style={{ border: '1px solid #E2E8F0' }} />
-                      </div>
-                      <div className="max-h-56 overflow-y-auto">
-                        {trip.pickup_points.filter((c) => c.toLowerCase().includes(pickupSearch.toLowerCase())).map((city) => (
-                          <button key={city} type="button" onClick={() => { setPickupPoint(city); setPickupOpen(false); setPickupSearch(''); }}
-                            className="w-full flex items-center gap-3 px-4 py-3 text-sm hover:bg-[#f5f3ff] transition-colors text-left"
-                            style={{ color: city === pickupPoint ? '#7C3AED' : '#0F172A' }}>
-                            <MapPin className="w-3.5 h-3.5 text-[#94a3b8]" />{city}
-                            {city === pickupPoint && <Check className="w-3.5 h-3.5 text-[#7C3AED] ml-auto" strokeWidth={3} />}
-                          </button>
-                        ))}
-                        {trip.pickup_points.filter((c) => c.toLowerCase().includes(pickupSearch.toLowerCase())).length === 0 && (
-                          <p className="px-4 py-3 text-sm text-[#64748B]">No cities found</p>
-                        )}
-                      </div>
+              <div className={`${BOOK_CARD} p-3.5 sm:p-5`} style={BOOK_CARD_SHADOW}>
+                <UpiPayButton
+                  amount={getPayableNow()}
+                  note={upiNote(paymentMethod === 'seat_lock' ? 'seat_lock' : 'full', trip?.title || 'Ghumakkars')}
+                  upiId={selectedManualMethod?.upi_id}
+                />
+              </div>
+
+              <div className={`${BOOK_CARD} p-3.5 sm:p-5`} style={BOOK_CARD_SHADOW}>
+                {selectedManualMethod?.qr_image_url ? (
+                  <div className="flex flex-col items-center">
+                    <p className="text-xs font-semibold text-[#64748B] mb-3">Scan QR</p>
+                    <div className="w-48 h-48 max-w-full rounded-2xl bg-white flex items-center justify-center overflow-hidden" style={{ border: '1px solid #E2E8F0' }}>
+                      <img src={selectedManualMethod.qr_image_url} alt="Payment QR" className="w-full h-full object-contain p-1.5" />
                     </div>
-                  )}
-                </div>
-              </section>
-            )}
-
-            {/* Primary passenger card */}
-            <section>
-              <h2 className={BOOK_SECTION_TITLE}>Primary Passenger</h2>
-              <div className="rounded-[20px] bg-white p-5 space-y-4 border border-[#E2E8F0]" style={BOOK_CARD_SHADOW}>
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-xl flex items-center justify-center" style={{ background: 'rgba(124,58,237,0.08)' }}><User className="w-4 h-4 text-[#7C3AED]" /></div>
-                  <span className="font-semibold text-[#0F172A]">Passenger 1 (Primary)</span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="sm:col-span-2"><BookField label="Full Name" value={primaryName} onChange={setPrimaryName} placeholder="Rahul Sharma" Icon={User} /></div>
-                  <BookField label="Email Address" value={primaryEmail} onChange={setPrimaryEmail} placeholder="rahul@example.com" type="email" Icon={Mail} />
-                  <BookField label="Mobile Number" value={primaryPhone} onChange={(v) => setPrimaryPhone(normalizePhone(v))} placeholder="98765 43210" Icon={Phone} maxLength={16} inputMode="tel" />
-                  <BookSelect label="Gender" value={primaryGender} onChange={setPrimaryGender}>
-                    <option value="">Select gender</option>
-                    <option value="male">Male</option>
-                    <option value="female">Female</option>
-                    <option value="other">Other</option>
-                    <option value="prefer_not_to_say">Prefer not to say</option>
-                  </BookSelect>
-                  <BookField label="Age" value={primaryAge} onChange={(v) => setPrimaryAge(v.replace(/\D/g, '').slice(0, 3))} placeholder="25" inputMode="numeric" />
-                </div>
-              </div>
-            </section>
-
-            {/* Emergency contact (required) */}
-            <section>
-              <h2 className={BOOK_SECTION_TITLE}>Emergency Contact</h2>
-              <div className="rounded-[20px] bg-white p-5 space-y-4 border border-[#E2E8F0]" style={BOOK_CARD_SHADOW}>
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-xl flex items-center justify-center" style={{ background: 'rgba(124,58,237,0.08)' }}><Phone className="w-4 h-4 text-[#7C3AED]" /></div>
-                  <span className="font-semibold text-[#0F172A]">Emergency Contact</span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <BookField label="Contact Name" value={emergencyContactName} onChange={setEmergencyContactName} placeholder="Contact name" Icon={User} />
-                  <BookField label="Contact Number" value={emergencyContactPhone} onChange={(v) => setEmergencyContactPhone(normalizePhone(v))} placeholder="10-digit number" Icon={Phone} maxLength={16} inputMode="tel" />
-                </div>
-              </div>
-            </section>
-
-            {/* Additional passengers */}
-            <section>
-              <div className="flex items-center justify-between mb-3">
-                <div>
-                  <h2 className="text-sm font-semibold text-[#0F172A] uppercase tracking-wide">Additional Passengers</h2>
-                  <p className="text-xs text-[#64748B] mt-1">{totalPassengers} of {trip.max_participants && trip.max_participants > 0 ? trip.max_participants : 5} total</p>
-                </div>
-                {(!trip.max_participants || trip.max_participants <= 0 || totalPassengers < trip.max_participants) ? (
-                  <button type="button" onClick={addPassenger}
-                    className="flex items-center gap-1.5 px-4 py-2 text-sm font-semibold text-[#7C3AED] hover:bg-purple-50 transition-colors rounded-xl" style={{ border: '1.5px solid #7C3AED' }}>
-                    <Plus className="w-4 h-4" /> Add Passenger
-                  </button>
+                  </div>
                 ) : (
-                  <span className="text-xs font-semibold text-[#D97706] bg-amber-50 px-3 py-1.5 rounded-xl border border-amber-200">Max reached</span>
+                  <div className="w-44 h-44 mx-auto rounded-2xl bg-[#FAFAFC] flex flex-col items-center justify-center gap-2" style={{ border: '1px dashed #E2E8F0' }}>
+                    <QrCode className="h-8 w-8 text-[#cbd5e1]" />
+                    <p className="text-xs text-[#94a3b8]">QR not configured</p>
+                  </div>
+                )}
+
+                {selectedManualMethod?.upi_id && (
+                  <>
+                    <div className="flex items-center gap-3 my-4">
+                      <div className="flex-1 h-px bg-[#E2E8F0]" /><span className="text-xs text-[#94a3b8]">or pay on UPI ID</span><div className="flex-1 h-px bg-[#E2E8F0]" />
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <div className="flex-1 rounded-[14px] px-3.5 h-11 flex items-center justify-center bg-[#FAFAFC] min-w-0" style={{ border: '1px solid #E2E8F0' }}>
+                        <p className="font-mono text-sm font-bold text-[#7C3AED] truncate">{selectedManualMethod.upi_id}</p>
+                      </div>
+                      <button type="button" onClick={() => { navigator.clipboard?.writeText(selectedManualMethod.upi_id || '').then(() => showToast('UPI ID copied!', 'success')).catch(() => showToast('Could not copy — please copy it manually.', 'error')); }}
+                        className="shrink-0 h-11 px-4 rounded-[14px] text-sm font-semibold text-white transition-all hover:opacity-95" style={{ background: PURPLE_GRAD }}>Copy</button>
+                    </div>
+                  </>
                 )}
               </div>
 
-              {passengers.length === 0 ? (
-                <div className="rounded-[16px] flex flex-col items-center py-8 gap-2" style={{ border: '2px dashed #E2E8F0', background: '#FAFAFC' }}>
-                  <Users className="w-8 h-8 text-[#cbd5e1]" />
-                  <p className="text-sm text-[#64748B]">No additional passengers added</p>
-                  <p className="text-xs text-[#94a3b8]">You can add more travellers</p>
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  {passengers.map((passenger, index) => (
-                    <div key={index} className="rounded-[20px] bg-white p-5 space-y-4 border border-[#E2E8F0]" style={BOOK_CARD_SHADOW}>
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2.5">
-                          <div className="w-8 h-8 rounded-xl flex items-center justify-center" style={{ background: 'rgba(124,58,237,0.08)' }}><User className="w-4 h-4 text-[#7C3AED]" /></div>
-                          <span className="font-semibold text-[#0F172A]">Passenger {index + 2}</span>
-                        </div>
-                        <button type="button" onClick={() => removePassenger(index)} className="p-1.5 rounded-lg text-[#EF4444] hover:bg-red-50 transition-colors"><X className="w-4 h-4" /></button>
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <div className="sm:col-span-2"><BookField label="Full Name" value={passenger.name} onChange={(v) => updatePassenger(index, 'name', v)} placeholder="Full name" Icon={User} /></div>
-                        <BookField label="Mobile Number" value={passenger.phone} onChange={(v) => updatePassenger(index, 'phone', normalizePhone(v))} placeholder="10-digit number" Icon={Phone} maxLength={16} inputMode="tel" />
-                        <BookSelect label="Gender" value={passenger.gender} onChange={(v) => updatePassenger(index, 'gender', v)}>
-                          <option value="">Select gender</option>
-                          <option value="male">Male</option>
-                          <option value="female">Female</option>
-                          <option value="other">Other</option>
-                          <option value="prefer_not_to_say">Prefer not to say</option>
-                        </BookSelect>
-                        <BookField label="Age" value={passenger.age} onChange={(v) => updatePassenger(index, 'age', v.replace(/\D/g, '').slice(0, 3))} placeholder="25" inputMode="numeric" />
-                      </div>
-                    </div>
-                  ))}
-                </div>
+              <div className="flex items-start gap-2.5 px-4 py-3 rounded-2xl" style={{ background: '#eff6ff', border: '1px solid #bfdbfe' }}>
+                <Info className="w-4 h-4 text-blue-500 flex-shrink-0 mt-0.5" />
+                <p className="text-xs text-blue-700 leading-relaxed">Pay using the QR or UPI ID above. After paying, your UPI app shows a <strong>UTR / reference number</strong> — enter it below to confirm your booking.</p>
+              </div>
+
+              <div className={`${BOOK_CARD} p-3.5 sm:p-5`} style={BOOK_CARD_SHADOW}>
+                <label htmlFor="bk-utr" className="block text-sm font-semibold text-[#0F172A] mb-1.5">UTR / Transaction reference no.</label>
+                <input
+                  id="bk-utr"
+                  type="text"
+                  value={transactionId}
+                  aria-invalid={errField === 'utr' || undefined}
+                  onChange={(e) => { setTransactionId(e.target.value); setError(''); setErrField(''); }}
+                  placeholder="e.g. 4012 3456 7890"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  className={`${BOOK_INPUT} pl-4 font-mono ${errField === 'utr' ? BOOK_INVALID : ''}`}
+                />
+                <p className="text-xs text-[#94a3b8] mt-1.5">The 12-digit UTR / UPI reference number — shown in your payment app and confirmation SMS.</p>
+              </div>
+            </div>
+          )}
+        </div>
+       </div>
+
+        {/* ───────── Desktop booking summary (sticky) ───────── */}
+        <aside className="hidden lg:block sticky top-[88px] min-w-0">
+          <div className="rounded-3xl bg-white overflow-hidden" style={{ boxShadow: '0 12px 40px rgba(15,23,42,0.08)', border: '1px solid #ECE9F6' }}>
+            <div className="relative h-36 bg-gradient-to-br from-purple-200 via-purple-100 to-white">
+              {(trip.cover_image_url || trip.image_url) && (
+                <img src={(trip.cover_image_url || trip.image_url) as string} alt="" className="absolute inset-0 w-full h-full object-cover" />
               )}
-            </section>
-
-            {/* Continue */}
-            <button type="button" onClick={nextStep} disabled={!canBook}
-              className="w-full py-4 text-white font-bold text-base rounded-[12px] transition-all hover:opacity-95 active:scale-[0.99] flex items-center justify-center gap-2 disabled:opacity-50"
-              style={{ background: PURPLE_GRAD, boxShadow: '0 8px 24px rgba(124,58,237,0.35)' }}>
-              Continue to {STEP_SHORT[stepKeys[1]]} <ArrowRight className="w-4 h-4" />
-            </button>
-          </div>
-        )}
-
-        {/* Step: Customize Trip (only when the trip has active add-ons) */}
-        {stepKey === 'customize' && (
-          <CustomizeTripStep
-            addons={addons}
-            passengers={paxList}
-            selections={addonSelections}
-            onSelectionsChange={setAddonSelections}
-            tripDurationDays={trip.duration_days || 1}
-            basePackageLabel={`₹${getEffectivePrice().toLocaleString('en-IN')} × ${totalPassengers} traveller${totalPassengers === 1 ? '' : 's'}`}
-            baseGrandTotal={Math.max(0, getBasePrice() - (couponApplied ? couponApplied.discount_amount : 0) - (useWallet ? walletAmount : 0))}
-            amountPayableNowBase={calculateTotalPrice()}
-            paymentMethod={paymentMethod}
-            onBack={prevStep}
-            onContinue={nextStep}
-          />
-        )}
-
-        {/* Step 2: ID Verification (centered) */}
-        {stepKey === 'id' && (
-          <div className="max-w-[560px] mx-auto space-y-5">
-            <div className="rounded-[20px] bg-white p-5 sm:p-6 space-y-4 border border-[#E2E8F0]" style={BOOK_CARD_SHADOW}>
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl flex items-center justify-center" style={{ background: 'rgba(124,58,237,0.08)' }}>
-                  <Shield className="h-5 w-5 text-[#7C3AED]" />
-                </div>
-                <div>
-                  <h2 className="text-base font-semibold text-[#0F172A]">Aadhaar Verification</h2>
-                  <p className="text-sm text-[#64748B]">Enter your 12-digit Aadhaar number</p>
-                </div>
+              <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-transparent" />
+              <p className="absolute left-5 right-5 bottom-4 text-white font-bold text-[15px] leading-snug line-clamp-2 [text-shadow:0_1px_3px_rgba(0,0,0,0.6)]">{trip.title}</p>
+            </div>
+            <div className="p-5 space-y-4">
+              <dl className="grid grid-cols-2 gap-x-3 gap-y-3 text-xs">
+                <SideFact Icon={CalendarDays} label="Departure" value={tripDateLabel || '—'} />
+                <SideFact Icon={Clock} label="Duration" value={trip.duration_days ? `${trip.duration_days} days` : '—'} />
+                <SideFact Icon={MapPin} label="Pickup" value={pickupPoint || ((trip.pickup_points || []).length ? 'Not chosen' : '—')} />
+                <SideFact Icon={Users} label="Travellers" value={`${totalPassengers}`} />
+              </dl>
+              <div className="h-px bg-[#f1f5f9]" />
+              {priceRows}
+              <div className="h-px bg-[#f1f5f9]" />
+              <div className="flex justify-between items-baseline gap-3">
+                <span className="text-sm font-semibold text-[#0F172A]">{sideTotalLabel}</span>
+                <span key={sideTotal} className="bk-pop-num text-[26px] leading-none font-extrabold text-[#7C3AED] whitespace-nowrap">₹{sideTotal.toLocaleString('en-IN')}</span>
               </div>
-              <input
-                type="text"
-                value={aadhaarId}
-                onChange={(e) => {
-                  const val = e.target.value.replace(/\D/g, '').slice(0, 12);
-                  setAadhaarId(val.replace(/(\d{4})(?=\d)/g, '$1 ').trim());
-                }}
-                placeholder="XXXX XXXX XXXX"
-                maxLength={14}
-                inputMode="numeric"
-                className="w-full h-12 px-4 text-lg font-mono tracking-[0.25em] rounded-[14px] bg-white border-[1.5px] border-[#E2E8F0] text-[#0F172A] placeholder-[#cbd5e1] outline-none transition-all focus:border-[#7C3AED] focus:ring-[3px] focus:ring-[rgba(124,58,237,0.1)]"
-              />
-              <p className="text-xs text-[#64748B]">Your Aadhaar is kept confidential and used only for identity verification.</p>
-            </div>
-
-            <div className="flex items-start gap-3 px-4 py-3.5 rounded-[14px]" style={{ background: '#eff6ff', border: '1px solid #bfdbfe' }}>
-              <Info className="w-4 h-4 text-blue-500 flex-shrink-0 mt-0.5" />
-              <p className="text-xs text-blue-700">We follow strict privacy protocols and never share your information with third parties.</p>
-            </div>
-
-            <div className="flex gap-3">
-              <button type="button" onClick={prevStep}
-                className="flex-1 py-3.5 text-sm font-semibold rounded-[12px] flex items-center justify-center gap-1.5 transition-colors hover:bg-gray-50 bg-white"
-                style={{ border: '1.5px solid #E2E8F0', color: '#64748B' }}>
-                <ArrowLeft className="w-4 h-4" />Back
-              </button>
-              <button type="button" onClick={nextStep}
-                className="flex-[2] py-3.5 text-white font-bold text-sm rounded-[12px] flex items-center justify-center gap-2 transition-all hover:opacity-95"
-                style={{ background: PURPLE_GRAD, boxShadow: '0 8px 24px rgba(124,58,237,0.3)' }}>
-                Continue to Payment <ArrowRight className="w-4 h-4" />
-              </button>
+              {bar && (
+                <button type="button" onClick={bar.onClick} disabled={bar.disabled}
+                  className="w-full h-12 px-5 rounded-2xl text-white font-bold text-[15px] whitespace-nowrap flex items-center justify-center gap-2 transition-all hover:opacity-95 hover:-translate-y-px active:translate-y-0 disabled:opacity-50 disabled:hover:translate-y-0"
+                  style={{ background: PURPLE_GRAD, boxShadow: '0 10px 24px rgba(124,58,237,0.3)' }}>
+                  {bar.label}
+                </button>
+              )}
+              {(currentStep > 1 || inUpiDetails) && (
+                <button type="button" onClick={goBack}
+                  className="w-full h-10 rounded-xl text-sm font-medium text-[#64748B] hover:text-[#0F172A] hover:bg-slate-50 transition-colors flex items-center justify-center gap-1.5">
+                  <ArrowLeft className="w-4 h-4" /> Back
+                </button>
+              )}
+              <p className="text-[11px] text-[#94a3b8] text-center">All taxes &amp; fees included · No hidden charges</p>
             </div>
           </div>
-        )}
-
-        {/* Step 3: Payment */}
-        {stepKey === 'payment' && !showPaymentDetails && (
-          <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-5 lg:gap-8 lg:items-start">
-            {/* A — options, wallet, coupon */}
-            <div className="lg:col-start-1 lg:row-start-1 space-y-6">
-
-            {/* Payment option */}
-            <div>
-              <h3 className={BOOK_SECTION_TITLE}>Payment Option</h3>
-              {(() => {
-                const fullPrice = getBasePrice();
-                const seatLockPrice = trip.seat_lock_price ? trip.seat_lock_price * totalPassengers : 0;
-                // Calculate discounted price - if coupon is applied, use final_amount; otherwise use fullPrice
-                const discountedPrice = couponApplied ? Math.max(0, fullPrice - couponApplied.discount_amount) : fullPrice;
-                const showSeatLock = trip.seat_lock_price && discountedPrice > seatLockPrice;
-
-                if (showSeatLock) {
-                  return (
-                    <div className="space-y-3">
-                      {/* Full payment */}
-                      <button type="button" onClick={() => setPaymentMethod('full')}
-                        className="w-full text-left p-5 transition-all relative rounded-[20px]"
-                        style={paymentMethod === 'full'
-                          ? { background: 'linear-gradient(135deg,rgba(124,58,237,0.06),rgba(147,51,234,0.02))', border: '2px solid #7C3AED', boxShadow: '0 0 0 4px rgba(124,58,237,0.08),0 8px 24px rgba(124,58,237,0.15)' }
-                          : { background: '#fff', border: '2px solid #E2E8F0', boxShadow: '0 8px 24px rgba(15,23,42,0.06)' }}>
-                        <span className="absolute -top-2.5 left-5 text-[11px] font-bold px-3 py-0.5 rounded-full text-white" style={{ background: PURPLE_GRAD }}>Recommended</span>
-                        <div className="flex items-start justify-between gap-4">
-                          <div className="flex items-start gap-3">
-                            <span className="mt-0.5 w-5 h-5 rounded-full border-2 flex-shrink-0 flex items-center justify-center" style={{ borderColor: paymentMethod === 'full' ? '#7C3AED' : '#cbd5e1', background: paymentMethod === 'full' ? '#7C3AED' : '#fff' }}>
-                              {paymentMethod === 'full' && <span className="w-2 h-2 rounded-full bg-white" />}
-                            </span>
-                            <div>
-                              <p className="font-semibold text-[#0F172A]">Full Payment</p>
-                              <p className="text-sm text-[#64748B] mt-0.5">Pay the complete amount now and secure your seat.</p>
-                              {couponApplied && <p className="text-xs text-[#10B981] mt-1 font-medium">✓ Coupon applied: save ₹{couponApplied.discount_amount.toLocaleString()}</p>}
-                            </div>
-                          </div>
-                          <p className="text-xl font-bold flex-shrink-0" style={{ background: PURPLE_GRAD, WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>₹{discountedPrice.toLocaleString()}</p>
-                        </div>
-                      </button>
-
-                      {!isEarlyBirdActive() ? (
-                        <button type="button" onClick={() => { if (paymentMethod === 'seat_lock') setPaymentMethod('full'); else setSeatLockModal(true); }}
-                          className="w-full text-left p-5 transition-all rounded-[20px]"
-                          style={paymentMethod === 'seat_lock'
-                            ? { background: 'rgba(124,58,237,0.03)', border: '2px solid #7C3AED', boxShadow: '0 0 0 4px rgba(124,58,237,0.08)' }
-                            : { background: '#fff', border: '2px solid #E2E8F0', boxShadow: '0 8px 24px rgba(15,23,42,0.06)' }}>
-                          <div className="flex items-start justify-between gap-4">
-                            <div className="flex items-start gap-3">
-                              <span className="mt-0.5 w-5 h-5 rounded-full border-2 flex-shrink-0 flex items-center justify-center" style={{ borderColor: paymentMethod === 'seat_lock' ? '#7C3AED' : '#cbd5e1', background: paymentMethod === 'seat_lock' ? '#7C3AED' : '#fff' }}>
-                                {paymentMethod === 'seat_lock' && <span className="w-2 h-2 rounded-full bg-white" />}
-                              </span>
-                              <div>
-                                <p className="font-semibold text-[#0F172A]">Seat Lock <span className="text-sm font-normal text-[#64748B]">(Partial)</span></p>
-                                <p className="text-sm text-[#64748B] mt-0.5">Pay ₹{seatLockPrice.toLocaleString()} now to reserve your seat.</p>
-                              </div>
-                            </div>
-                            <p className="text-xl font-bold text-[#0F172A] flex-shrink-0">₹{seatLockPrice.toLocaleString()}</p>
-                          </div>
-                        </button>
-                      ) : (
-                        <div className="p-4 rounded-[16px] flex items-start gap-2" style={{ background: '#fffbeb', border: '1px solid #fde68a' }}>
-                          <span className="mt-0.5">✨</span>
-                          <div>
-                            <p className="text-sm font-semibold text-amber-900">Seat lock unavailable during early bird</p>
-                            <p className="text-xs text-amber-800 mt-0.5">You're saving so much already — just pay the early bird amount in full.</p>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  );
-                } else {
-                  // If discounted price < seat lock price, only show full payment
-                  if (paymentMethod === 'seat_lock') {
-                    // Auto-switch to full payment
-                    setPaymentMethod('full');
-                  }
-                  return (
-                    <div className="p-3 md:p-5 border-2 border-purple-200 rounded-xl bg-purple-50">
-                      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-0 mb-2">
-                        <span className="font-semibold text-gray-900 text-base md:text-lg">Full Payment</span>
-                        <span className="text-lg md:text-xl font-bold text-purple-600">
-                          ₹{discountedPrice.toLocaleString()}
-                        </span>
-                      </div>
-                      {couponApplied && (
-                        <p className="text-xs md:text-sm text-green-600 font-medium">✓ Coupon applied: Save ₹{couponApplied.discount_amount.toLocaleString()}</p>
-                      )}
-                      {trip.seat_lock_price && discountedPrice <= seatLockPrice && (
-                        <p className="text-xs text-blue-600 mt-2 font-medium">ℹ️ Seat lock option unavailable as discounted amount (₹{discountedPrice.toLocaleString()}) is less than or equal to seat lock price (₹{seatLockPrice.toLocaleString()})</p>
-                      )}
-                    </div>
-                  );
-                }
-              })()}
-            </div>
-
-            {/* Step 2: Wallet Usage Section */}
-            {walletBalance > 0 && (
-              <div className="mb-6 md:mb-8">
-                <h3 className="text-base md:text-lg font-semibold text-gray-900 mb-3 md:mb-4">Use Wallet Balance</h3>
-                <div className="p-4 md:p-6 bg-gradient-to-br from-green-50 to-emerald-50 rounded-xl border-2 border-green-200">
-                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-0 mb-4">
-                    <div>
-                      <p className="text-xs md:text-sm text-gray-600 mb-1">Available Wallet Balance</p>
-                      <p className="text-xl md:text-2xl font-bold text-green-600">₹{walletBalance.toLocaleString()}</p>
-                    </div>
-                    <label className="flex items-center space-x-2 md:space-x-3 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={useWallet}
-                        onChange={(e) => {
-                          setUseWallet(e.target.checked);
-                          if (e.target.checked) {
-                            // Cap to the actual amount due AFTER coupon
-                            const basePrice = getBasePrice();
-                            const amountToPayNowBeforeWallet = getAmountToPayBeforeWallet();
-                            const maxWalletUse = Math.min(walletBalance, amountToPayNowBeforeWallet);
-                            setWalletAmount(maxWalletUse);
-                          } else {
-                            setWalletAmount(0);
-                          }
-                        }}
-                        className="w-4 h-4 md:w-5 md:h-5 text-green-600 rounded focus:ring-green-500"
-                      />
-                      <span className="font-semibold text-sm md:text-base text-gray-900">Use Wallet</span>
-                    </label>
-                  </div>
-                  {useWallet && (
-                    <div className="mt-4">
-                      <label className="block text-sm font-semibold text-gray-700 mb-2">
-                        Amount to Use (Max: ₹{Math.min(walletBalance, calculateTotalPrice() + walletAmount).toLocaleString()})
-                      </label>
-                      <input
-                        type="number"
-                        min="0"
-                        max={Math.min(walletBalance, calculateTotalPrice() + walletAmount)}
-                        step="1"
-                        value={walletAmount}
-                        onChange={(e) => {
-                          const value = Math.max(0, Math.min(
-                            parseFloat(e.target.value) || 0,
-                            Math.min(walletBalance, calculateTotalPrice() + walletAmount)
-                          ));
-                          setWalletAmount(value);
-                        }}
-                        className="w-full px-4 py-3 border-2 border-green-200 rounded-xl focus:border-green-500 focus:ring-4 focus:ring-green-100 outline-none transition-all text-gray-900"
-                      />
-                      <p className="text-xs text-gray-500 mt-2">
-                        You can use up to ₹{Math.min(walletBalance, calculateTotalPrice() + walletAmount).toLocaleString()} from your wallet
-                      </p>
-                    </div>
-                  )}
-                </div>
+          <div className="mt-4 grid grid-cols-3 gap-2">
+            {[{ Icon: Lock, label: 'Secure payment' }, { Icon: Zap, label: 'Instant confirmation' }, { Icon: Headphones, label: '24/7 support' }].map((t) => (
+              <div key={t.label} className="rounded-2xl bg-white border border-[#ECE9F6] px-2 py-3 flex flex-col items-center text-center gap-1.5">
+                <t.Icon className="w-4 h-4 text-[#7C3AED]" />
+                <p className="text-[10px] font-semibold text-[#475569] leading-tight">{t.label}</p>
               </div>
+            ))}
+          </div>
+          {stepKey === 'payment' && (
+            <p className="text-[11px] text-[#94a3b8] text-center leading-relaxed mt-4 px-2">
+              By booking, you agree to our{' '}
+              <a href="/terms" target="_blank" rel="noopener noreferrer" className="text-[#7C3AED] hover:underline">Terms &amp; Conditions</a>,{' '}
+              <a href="/privacy-policy" target="_blank" rel="noopener noreferrer" className="text-[#7C3AED] hover:underline">Privacy Policy</a>{' '}and{' '}
+              <a href="/refund-policy" target="_blank" rel="noopener noreferrer" className="text-[#7C3AED] hover:underline">Refund &amp; Cancellation Policy</a>, and confirm you have read them.
+            </p>
+          )}
+        </aside>
+      </div>
+
+      {/* ───────── Bottom action bar ───────── */}
+      {bar && (
+        <div className={`bk-safe-bottom lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-xl transition-transform duration-200 ${kbOpen ? 'translate-y-full' : ''}`} aria-hidden={kbOpen || undefined} style={{ borderTop: '1px solid rgba(15,23,42,0.06)', boxShadow: '0 -8px 24px rgba(15,23,42,0.06)' }}>
+          <div className={`bk-safe-x ${widthClass} mx-auto py-2 sm:py-3 flex items-center gap-3`}>
+            {bar.amount !== null && (
+              <button type="button" onClick={() => setPriceOpen(true)} aria-label="View price details"
+                className="no-min-touch shrink-0 max-w-[45%] sm:max-w-none sm:flex-1 sm:min-w-0 text-left rounded-xl -ml-1 px-1 py-0.5 hover:bg-slate-50 active:bg-slate-100 transition-colors">
+                <span className="block text-[11px] text-[#64748B] leading-tight truncate">{bar.caption}</span>
+                <span className="flex items-center gap-1">
+                  <span key={bar.amount} className="bk-pop-num text-base sm:text-xl font-extrabold text-[#0F172A] leading-tight whitespace-nowrap">₹{bar.amount.toLocaleString('en-IN')}</span>
+                  <ChevronUp className="w-4 h-4 text-[#7C3AED] shrink-0" />
+                </span>
+              </button>
             )}
-
-            {/* Coupon — collapsible */}
-            <div className="rounded-[20px] bg-white overflow-hidden border border-[#E2E8F0]" style={BOOK_CARD_SHADOW}>
-              <button type="button" onClick={() => setCouponOpen(!couponOpen)} className="w-full flex items-center justify-between px-5 py-4 hover:bg-[#faf9ff] transition-colors">
-                <div className="flex items-center gap-2.5">
-                  <Tag className="w-4 h-4 text-[#7C3AED]" />
-                  <span className="text-sm font-semibold text-[#0F172A]">Have a coupon code?</span>
-                  {couponApplied && <span className="text-xs font-bold text-[#10B981] bg-green-50 px-2 py-0.5 rounded-full">₹{couponApplied.discount_amount.toLocaleString()} off</span>}
-                </div>
-                {couponOpen ? <ChevronUp className="w-4 h-4 text-[#64748B]" /> : <ChevronDown className="w-4 h-4 text-[#64748B]" />}
-              </button>
-              {couponOpen && (
-              <div className="px-5 pb-5 pt-4 border-t border-[#f1f5f9]">
-                <div className="flex flex-col sm:flex-row gap-2 md:gap-3">
-                  <input
-                    type="text"
-                    value={couponCode}
-                    onChange={(e) => {
-                      setCouponCode(e.target.value.toUpperCase());
-                      setCouponError('');
-                      if (couponApplied) {
-                        setCouponApplied(null);
-                      }
-                    }}
-                    placeholder="Enter coupon code"
-                    className="flex-1 px-3 md:px-4 py-2 md:py-3 border-2 border-gray-200 rounded-xl focus:border-purple-500 focus:ring-2 md:focus:ring-4 focus:ring-purple-100 outline-none transition-all text-gray-900 font-medium text-sm md:text-base"
-                    disabled={applyingCoupon || !!couponApplied}
-                  />
-                  {couponApplied ? (
-                    <button
-                      type="button"
-                      onClick={handleRemoveCoupon}
-                      className="px-4 md:px-6 py-2 md:py-3 bg-red-600 text-white rounded-xl font-semibold hover:bg-red-700 transition-colors flex items-center justify-center space-x-2 text-sm md:text-base"
-                    >
-                      <X className="h-4 w-4 md:h-5 md:w-5" />
-                      <span>Remove</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={handleApplyCoupon}
-                      disabled={applyingCoupon || !couponCode.trim()}
-                      className="px-4 md:px-6 py-2 md:py-3 bg-purple-600 text-white rounded-xl font-semibold hover:bg-purple-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center space-x-2 text-sm md:text-base"
-                    >
-                      {applyingCoupon ? (
-                        <>
-                          <div className="animate-spin rounded-full h-4 w-4 md:h-5 md:w-5 border-2 border-white border-t-transparent"></div>
-                          <span>Applying...</span>
-                        </>
-                      ) : (
-                        <>
-                          <CreditCard className="h-4 w-4 md:h-5 md:w-5" />
-                          <span>Apply</span>
-                        </>
-                      )}
-                    </button>
-                  )}
-                </div>
-                {couponError && (
-                  <p className="mt-2 md:mt-3 text-xs md:text-sm text-red-600 flex items-center">
-                    <AlertCircle className="h-3 w-3 md:h-4 md:w-4 mr-1 flex-shrink-0" />
-                    <span>{couponError}</span>
-                  </p>
-                )}
-                {couponApplied && (
-                  <div className="mt-2 md:mt-3 p-2 md:p-3 bg-green-100 border-2 border-green-200 rounded-lg">
-                    <p className="text-xs md:text-sm text-green-700 font-medium">
-                      ✓ Coupon applied! You saved ₹{couponApplied.discount_amount.toLocaleString()}
-                    </p>
-                    {couponApplied.coupon.description && (
-                      <p className="text-xs text-green-600 mt-1">{couponApplied.coupon.description}</p>
-                    )}
-                  </div>
-                )}
-              </div>
-              )}
-            </div>
-
-            </div>
-
-            {/* B — Order summary: above the pay buttons on mobile, sticky sidebar on desktop */}
-            <aside className="lg:col-start-2 lg:row-start-1 lg:row-span-2 lg:sticky lg:top-32">
-              <div className="rounded-[20px] bg-white overflow-hidden" style={{ boxShadow: '0 8px 32px rgba(124,58,237,0.12)', border: '1px solid rgba(124,58,237,0.14)' }}>
-                <div className="px-5 py-4" style={{ background: 'linear-gradient(135deg,rgba(124,58,237,0.07),rgba(147,51,234,0.02))', borderBottom: '1px solid rgba(124,58,237,0.08)' }}>
-                  <p className="text-sm font-bold text-[#0F172A]">Order Summary</p>
-                </div>
-                <div className="px-5 py-5 space-y-4">
-                  <div className="space-y-2">
-                    <div className="flex items-center gap-2 text-xs text-[#64748B]"><MapPin className="w-3.5 h-3.5 text-[#7C3AED] flex-shrink-0" /><span className="truncate">{trip.title}</span></div>
-                    <div className="flex items-center gap-2 text-xs text-[#64748B]"><Users className="w-3.5 h-3.5 text-[#7C3AED] flex-shrink-0" />{totalPassengers} {totalPassengers === 1 ? 'Traveller' : 'Travellers'}</div>
-                  </div>
-                  <div className="h-px bg-[#f1f5f9]" />
-                  <div className="space-y-3 text-sm">
-                    <div className="flex justify-between"><span className="text-[#64748B]">Base Fare</span><span className="font-medium text-[#0F172A]">₹{getBasePrice().toLocaleString('en-IN')}</span></div>
-                    {hasAddons && addonsTotalClient > 0 && <div className="flex justify-between"><span className="text-[#64748B] flex items-center gap-1"><Sparkles className="w-3 h-3 text-[#7C3AED]" />Add-ons &amp; Upgrades</span><span className="font-medium text-[#0F172A]">₹{addonsTotalClient.toLocaleString('en-IN')}</span></div>}
-                    {couponApplied && <div className="flex justify-between"><span className="text-[#10B981] flex items-center gap-1"><Tag className="w-3 h-3" />Discount</span><span className="font-semibold text-[#10B981]">−₹{couponApplied.discount_amount.toLocaleString('en-IN')}</span></div>}
-                    {useWallet && walletAmount > 0 && <div className="flex justify-between"><span className="text-[#10B981]">Wallet Used</span><span className="font-semibold text-[#10B981]">−₹{walletAmount.toLocaleString('en-IN')}</span></div>}
-                    {paymentMethod === 'seat_lock' && trip.seat_lock_price && <div className="flex justify-between"><span className="text-[#D97706]">Due Later</span><span className="font-medium text-[#D97706]">₹{(Math.max(0, (getBasePrice() - (couponApplied ? couponApplied.discount_amount : 0)) - getAmountToPayBeforeWallet()) + (hasAddons ? addonsTotalClient : 0)).toLocaleString('en-IN')}</span></div>}
-                  </div>
-                  <div className="h-px bg-[#f1f5f9]" />
-                  <div className="flex justify-between items-center">
-                    <span className="text-sm font-semibold text-[#0F172A]">{paymentMethod === 'seat_lock' ? 'Paying Today' : 'Total Amount'}</span>
-                    <span className="text-2xl font-bold" style={{ background: PURPLE_GRAD, WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>₹{getPayableNow().toLocaleString('en-IN')}</span>
-                  </div>
-                  <p className="text-[11px] text-[#94a3b8] text-center">All taxes &amp; fees included · No hidden charges</p>
-                </div>
-              </div>
-              <div className="mt-4 rounded-[20px] bg-white px-4 py-4 grid grid-cols-3 gap-2 border border-[#E2E8F0]" style={BOOK_CARD_SHADOW}>
-                {[{ Icon: Lock, label: 'Secure' }, { Icon: Zap, label: 'Instant' }, { Icon: Headphones, label: '24/7 Help' }].map((t) => (
-                  <div key={t.label} className="flex flex-col items-center text-center gap-1.5">
-                    <div className="w-8 h-8 rounded-xl flex items-center justify-center" style={{ background: 'rgba(124,58,237,0.08)' }}><t.Icon className="w-4 h-4 text-[#7C3AED]" /></div>
-                    <p className="text-[10px] font-semibold text-[#0F172A] leading-tight">{t.label}</p>
-                  </div>
-                ))}
-              </div>
-            </aside>
-
-            {/* C — Pay buttons (bottom of the flow) */}
-            <div className="lg:col-start-1 lg:row-start-2 space-y-3">
-              <p className="text-sm font-medium text-gray-600 mb-1">Choose payment method</p>
-              <div className="space-y-2 md:space-y-3">
-                {/* Pay Now — show only configured payment options */}
-                {(paymentMode === 'manual' || paymentMode === 'both') && (
-                  <button
-                    type="button"
-                    onClick={() => setShowPaymentDetails(true)}
-                    disabled={paymentOverlay !== 'idle' || !(paymentSettings.manualMethods || []).length}
-                    className="w-full px-4 md:px-8 py-3 md:py-4 bg-gradient-to-r from-purple-600 to-purple-700 text-white rounded-xl font-bold text-sm md:text-lg hover:from-purple-700 hover:to-purple-800 transition-all shadow-lg hover:shadow-xl flex items-center justify-center space-x-2 disabled:opacity-60 disabled:cursor-not-allowed"
-                  >
-                    <CreditCard className="h-4 w-4 md:h-6 md:w-6" />
-                    <span>Pay by UPI / QR</span>
-                  </button>
-                )}
-                {(paymentMode === 'razorpay' || paymentMode === 'both') && (
-                  <button
-                    type="button"
-                    onClick={handleRazorpayPayment}
-                    disabled={processingRazorpay || paymentOverlay !== 'idle'}
-                    className="w-full px-4 md:px-8 py-3 md:py-4 bg-gradient-to-r from-purple-600 to-purple-700 text-white rounded-xl font-bold text-sm md:text-lg hover:from-purple-700 hover:to-purple-800 transition-all shadow-lg hover:shadow-xl flex items-center justify-center space-x-2 disabled:opacity-60 disabled:cursor-not-allowed"
-                  >
-                    {getPayableNow() < 1 ? (
-                      <>
-                        <CheckCircle className="h-4 w-4 md:h-6 md:w-6" />
-                        <span>Confirm Booking (Fully Covered)</span>
-                      </>
-                    ) : (
-                      <>
-                        <CreditCard className="h-4 w-4 md:h-6 md:w-6" />
-                        <span>Pay ₹{getPayableNow().toLocaleString('en-IN')}</span>
-                      </>
-                    )}
-                  </button>
-                )}
-
-                {/* Pay in Person — offline/cash */}
-                {paymentSettings.allowCashPayment !== false && (
-                  <button
-                    type="button"
-                    onClick={handleCashPayment}
-                    disabled={submitting || paymentOverlay !== 'idle'}
-                    className="w-full px-4 md:px-8 py-3 md:py-4 bg-white border-2 border-green-600 text-green-700 rounded-xl font-bold text-sm md:text-lg hover:bg-green-50 transition-all shadow-sm hover:shadow flex items-center justify-center space-x-2 disabled:opacity-60 disabled:cursor-not-allowed"
-                  >
-                    {submitting ? (
-                      <>
-                        <div className="animate-spin rounded-full h-4 w-4 md:h-6 md:w-6 border-2 border-green-600 border-t-transparent"></div>
-                        <span>Creating booking…</span>
-                      </>
-                    ) : (
-                      <>
-                        <IndianRupee className="h-4 w-4 md:h-6 md:w-6" />
-                        <span>Pay in Person</span>
-                      </>
-                    )}
-                  </button>
-                )}
-              </div>
-              {error && (
-                <div className="mt-3 md:mt-4 p-3 md:p-4 bg-red-50 border-2 border-red-200 rounded-xl">
-                  <p className="text-red-700 text-xs md:text-sm font-medium break-words">{error}</p>
-                </div>
-              )}
-              <p className="text-[11px] text-[#94a3b8] text-center leading-relaxed pt-1.5">
-                By booking, you agree to our{' '}
-                <a href="/terms" target="_blank" rel="noopener noreferrer" className="text-[#7C3AED] hover:underline">Terms &amp; Conditions</a>,{' '}
-                <a href="/privacy-policy" target="_blank" rel="noopener noreferrer" className="text-[#7C3AED] hover:underline">Privacy Policy</a>{' '}and{' '}
-                <a href="/refund-policy" target="_blank" rel="noopener noreferrer" className="text-[#7C3AED] hover:underline">Refund &amp; Cancellation Policy</a>, and confirm you have read them.
-              </p>
-            </div>
-          </div>
-        )}
-
-        {/* Payment Details: QR Code and Transaction ID (Manual Mode Only) */}
-        {stepKey === 'payment' && showPaymentDetails && (paymentMode === 'manual' || paymentMode === 'both') && (
-          <div className="max-w-[520px] mx-auto space-y-4">
-            {/* Header */}
-            <div className="flex items-center gap-3">
-              <button type="button" onClick={() => setShowPaymentDetails(false)} className="p-2 rounded-lg hover:bg-gray-100 transition-colors flex-shrink-0">
-                <ArrowLeft className="h-4 w-4 text-[#64748B]" />
-              </button>
-              <div>
-                <h2 className="text-base font-semibold text-[#0F172A]">Complete your payment</h2>
-                <p className="text-xs text-[#64748B]">Pay via UPI, then enter the transaction ID</p>
-              </div>
-            </div>
-
-            {/* Amount */}
-            <div className="rounded-[16px] px-5 py-4 flex items-center justify-between" style={{ background: 'linear-gradient(135deg,rgba(124,58,237,0.07),rgba(147,51,234,0.02))', border: '1px solid rgba(124,58,237,0.14)' }}>
-              <span className="text-sm font-medium text-[#64748B]">Amount to pay</span>
-              <span className="text-xl font-bold" style={{ background: PURPLE_GRAD, WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>₹{getPayableNow().toLocaleString('en-IN')}</span>
-            </div>
-
-            {/* Pay directly via UPI app (mobile) */}
-            <div className="rounded-[20px] bg-white p-5 border border-[#E2E8F0]" style={BOOK_CARD_SHADOW}>
-              <UpiPayButton
-                amount={getPayableNow()}
-                note={upiNote(paymentMethod === 'seat_lock' ? 'seat_lock' : 'full', trip?.title || 'Ghumakkars')}
-                upiId={selectedManualMethod?.upi_id}
-              />
-            </div>
-
-            {/* QR + UPI */}
-            <div className="rounded-[20px] bg-white p-5 border border-[#E2E8F0]" style={BOOK_CARD_SHADOW}>
-              {selectedManualMethod?.qr_image_url ? (
-                <div className="flex flex-col items-center">
-                  <p className="text-xs font-semibold text-[#64748B] mb-3">Scan QR</p>
-                  <div className="w-44 h-44 rounded-[14px] bg-white flex items-center justify-center overflow-hidden" style={{ border: '1px solid #E2E8F0' }}>
-                    <img src={selectedManualMethod.qr_image_url} alt="Payment QR" className="w-full h-full object-contain p-1.5" />
-                  </div>
-                </div>
-              ) : (
-                <div className="w-44 h-44 mx-auto rounded-[14px] bg-[#FAFAFC] flex flex-col items-center justify-center gap-2" style={{ border: '1px dashed #E2E8F0' }}>
-                  <QrCode className="h-8 w-8 text-[#cbd5e1]" />
-                  <p className="text-xs text-[#94a3b8]">QR not configured</p>
-                </div>
-              )}
-
-              {selectedManualMethod?.upi_id && (
-                <>
-                  <div className="flex items-center gap-3 my-4">
-                    <div className="flex-1 h-px bg-[#E2E8F0]" /><span className="text-xs text-[#94a3b8]">Pay on UPI ID</span><div className="flex-1 h-px bg-[#E2E8F0]" />
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <div className="flex-1 rounded-[12px] px-3.5 py-2.5 bg-[#FAFAFC] min-w-0" style={{ border: '1px solid #E2E8F0' }}>
-                      <p className="font-mono text-sm font-bold text-[#7C3AED] truncate text-center">{selectedManualMethod.upi_id}</p>
-                    </div>
-                    <button type="button" onClick={() => { navigator.clipboard.writeText(selectedManualMethod.upi_id || ''); showToast('UPI ID copied!', 'success'); }}
-                      className="flex-shrink-0 px-4 py-2.5 rounded-[12px] text-sm font-semibold text-white transition-all hover:opacity-95" style={{ background: PURPLE_GRAD }}>Copy</button>
-                  </div>
-                </>
-              )}
-            </div>
-
-            {/* Instructions */}
-            <div className="flex items-start gap-2.5 px-4 py-3 rounded-[14px]" style={{ background: '#eff6ff', border: '1px solid #bfdbfe' }}>
-              <Info className="w-4 h-4 text-blue-500 flex-shrink-0 mt-0.5" />
-              <p className="text-xs text-blue-700 leading-relaxed">Pay using the QR or UPI ID above. After paying, your UPI app shows a <strong>UTR / reference number</strong> — enter it below to confirm your booking.</p>
-            </div>
-
-            {/* UTR / Transaction reference */}
-            <div>
-              <label className="block text-sm font-semibold text-[#0F172A] mb-1.5">UTR / Transaction Reference No.</label>
-              <input
-                type="text"
-                value={transactionId}
-                onChange={(e) => { setTransactionId(e.target.value); setError(''); }}
-                placeholder="e.g. 4012 3456 7890"
-                inputMode="numeric"
-                className="w-full h-11 px-4 text-sm font-mono rounded-[14px] bg-white border-[1.5px] border-[#E2E8F0] text-[#0F172A] placeholder-[#94a3b8] outline-none transition-all focus:border-[#7C3AED] focus:ring-[3px] focus:ring-[rgba(124,58,237,0.1)]"
-              />
-              <p className="text-xs text-[#94a3b8] mt-1.5">The 12-digit UTR / UPI reference number — shown in your payment app and confirmation SMS.</p>
-            </div>
-
-            {error && (
-              <div className="p-3 rounded-[12px] text-sm" style={{ background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b' }}>{error}</div>
-            )}
-
-            {/* Submit */}
             <button
               type="button"
-              onClick={handleSubmit}
-              disabled={submitting || !transactionId.trim()}
-              className="w-full py-3.5 text-white font-bold text-sm rounded-[12px] flex items-center justify-center gap-2 transition-all hover:opacity-95 disabled:opacity-50"
-              style={{ background: PURPLE_GRAD, boxShadow: '0 8px 24px rgba(124,58,237,0.3)' }}
+              onClick={bar.onClick}
+              disabled={bar.disabled}
+              className="flex-1 min-w-0 sm:flex-none sm:min-w-[240px] h-11 sm:h-12 px-4 sm:px-6 rounded-xl sm:rounded-2xl text-white font-bold text-sm sm:text-[15px] whitespace-nowrap flex items-center justify-center gap-2 transition-all hover:opacity-95 active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100"
+              style={{ background: PURPLE_GRAD, boxShadow: '0 8px 20px rgba(124,58,237,0.3)' }}
             >
-              {submitting ? (
-                <><span className="animate-spin rounded-full h-4 w-4 border-2 border-white border-t-transparent" />Submitting…</>
-              ) : (
-                <><Save className="h-4 w-4" />Submit Booking</>
-              )}
+              {bar.label}
             </button>
           </div>
-        )}
+        </div>
+      )}
+    </div>
+  );
+}
 
-        {/* Step 3 back link (steps 1 & 2 have their own buttons) */}
-        {stepKey === 'payment' && !showPaymentDetails && (
-          <button type="button" onClick={prevStep} className="mt-5 flex items-center gap-1.5 text-sm font-medium text-[#64748B] hover:text-[#7C3AED] transition-colors">
-            <ArrowLeft className="w-4 h-4" />Back to ID Verification
-          </button>
-        )}
+// ── Small presentational pieces for the booking screens ──
+
+type PayVia = 'online' | 'upi' | 'cash';
+
+// Tiny vibration on supporting phones (Android); silently ignored elsewhere.
+function haptic(kind: 'tap' | 'error') {
+  try {
+    if (typeof navigator !== 'undefined' && 'vibrate' in navigator && window.matchMedia('(pointer: coarse)').matches) {
+      navigator.vibrate(kind === 'error' ? [30, 50, 30] : 8);
+    }
+  } catch { /* ignore */ }
+}
+
+function scrollTopNow() {
+  if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+}
+
+function CardHead({ Icon, title }: { Icon: React.ElementType; title: string }) {
+  return (
+    <div className="flex items-center gap-2.5 min-w-0">
+      <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl flex items-center justify-center shrink-0" style={{ background: 'rgba(124,58,237,0.08)' }}><Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#7C3AED]" /></div>
+      <span className="text-sm sm:text-base font-semibold text-[#0F172A] truncate">{title}</span>
+    </div>
+  );
+}
+
+function SideFact({ Icon, label, value }: { Icon: React.ElementType; label: string; value: string }) {
+  return (
+    <div className="flex items-start gap-2 min-w-0">
+      <span className="w-7 h-7 rounded-lg bg-[#F6F5FB] flex items-center justify-center shrink-0"><Icon className="w-3.5 h-3.5 text-[#7C3AED]" /></span>
+      <div className="min-w-0">
+        <dt className="text-[10px] uppercase tracking-wide font-semibold text-[#94a3b8]">{label}</dt>
+        <dd className="text-[13px] font-semibold text-[#0F172A] truncate">{value}</dd>
       </div>
     </div>
   );
 }
 
+function Radio({ on }: { on: boolean }) {
+  return (
+    <span className="w-5 h-5 rounded-full border-2 flex-shrink-0 flex items-center justify-center transition-colors"
+      style={{ borderColor: on ? '#7C3AED' : '#cbd5e1', background: on ? '#7C3AED' : '#fff' }}>
+      {on && <span className="w-2 h-2 rounded-full bg-white" />}
+    </span>
+  );
+}
+
+function OptionCard({ selected, onClick, badge, title, titleExtra, sub, note, price }: {
+  selected: boolean; onClick: () => void; badge?: string; title: string; titleExtra?: string;
+  sub: string; note?: string; price: string;
+}) {
+  return (
+    <button type="button" onClick={onClick} role="radio" aria-checked={selected}
+      className="w-full text-left p-3.5 sm:p-5 transition-all relative rounded-2xl sm:rounded-[20px] active:scale-[0.995]"
+      style={selected
+        ? { background: 'linear-gradient(135deg,rgba(124,58,237,0.06),rgba(147,51,234,0.02))', border: '2px solid #7C3AED', boxShadow: '0 0 0 4px rgba(124,58,237,0.08)' }
+        : { background: '#fff', border: '2px solid #E2E8F0', boxShadow: '0 8px 24px rgba(15,23,42,0.05)' }}>
+      {badge && <span className="absolute -top-2.5 left-4 sm:left-5 text-[11px] font-bold px-3 py-0.5 rounded-full text-white" style={{ background: PURPLE_GRAD }}>{badge}</span>}
+      <div className="flex items-start gap-3">
+        <span className="mt-0.5"><Radio on={selected} /></span>
+        <div className="flex-1 min-w-0">
+          <div className="flex items-start justify-between gap-3">
+            <p className="font-semibold text-[#0F172A]">{title}{titleExtra && <span className="text-sm font-normal text-[#64748B]"> {titleExtra}</span>}</p>
+            <p className={`text-base sm:text-xl font-bold shrink-0 whitespace-nowrap ${selected ? 'text-[#7C3AED]' : 'text-[#0F172A]'}`}>{price}</p>
+          </div>
+          <p className="text-[13px] sm:text-sm text-[#64748B] mt-0.5">{sub}</p>
+          {note && <p className="text-xs text-emerald-600 mt-1 font-medium">{note}</p>}
+        </div>
+      </div>
+    </button>
+  );
+}
+
+function SummaryRow({ label, value, tone }: { label: React.ReactNode; value: string; tone?: 'good' | 'warn' }) {
+  const color = tone === 'good' ? 'text-emerald-600' : tone === 'warn' ? 'text-amber-600' : '';
+  return (
+    <div className="flex justify-between gap-3">
+      <span className={`flex items-center gap-1 min-w-0 ${color || 'text-[#64748B]'}`}>{label}</span>
+      <span className={`font-semibold whitespace-nowrap ${color || 'text-[#0F172A]'}`}>{value}</span>
+    </div>
+  );
+}
+
+// Bottom sheet on phones, centred dialog on larger screens.
+function Sheet({ children, onClose, labelledBy, flush }: { children: React.ReactNode; onClose: () => void; labelledBy: string; flush?: boolean }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return (
+    <div className="bk-backdrop fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-[2px] sm:p-4"
+      onClick={onClose} role="presentation">
+      <div role="dialog" aria-modal="true" aria-labelledby={labelledBy} onClick={(e) => e.stopPropagation()}
+        className={`bk-sheet w-full sm:max-w-md bg-white rounded-t-[28px] sm:rounded-[28px] shadow-2xl max-h-[90dvh] overflow-y-auto overscroll-contain ${flush ? 'pt-3' : 'px-5 sm:px-6 pt-3'}`}
+        style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 20px)' }}>
+        <div className="w-10 h-1 rounded-full bg-slate-200 mx-auto mb-4 sm:hidden" aria-hidden="true" />
+        <div className={flush ? '' : 'sm:pt-3'}>{children}</div>
+      </div>
+    </div>
+  );
+}

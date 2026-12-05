@@ -75,6 +75,8 @@ export default function Navbar() {
   if (pathname?.startsWith('/auth')) return null;
   // The booking status page is a focused full-bleed confirmation with its own header.
   if (pathname?.startsWith('/booking-success')) return null;
+  // Trip checkout is a full-screen app-style flow with its own app bar.
+  if (pathname && /^\/trips\/[^/]+\/book(?:\/|$)/.test(pathname)) return null;
   // The admin panel has its own shell (AdminNavbar + AdminSidebar).
   if (pathname?.startsWith('/admin')) return null;
 

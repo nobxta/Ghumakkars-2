@@ -33,6 +33,7 @@ export default function CustomizeTripStep({
   discountAmount = 0,
   onBack,
   onContinue,
+  hideNav = false,
 }: {
   addons: TripAddon[];
   passengers: PaxRef[];
@@ -46,6 +47,8 @@ export default function CustomizeTripStep({
   discountAmount?: number;
   onBack: () => void;
   onContinue: () => void;
+  /** The page shows its own Continue/Back (app bar + bottom action bar). */
+  hideNav?: boolean;
 }) {
   const ctx = { paxCount: passengers.length, tripDurationDays };
   const selByAddon = new Map(selections.map((s) => [s.addon_id, s]));
@@ -115,9 +118,9 @@ export default function CustomizeTripStep({
   const CARD = 'rounded-2xl bg-white border border-[#E2E8F0]';
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-6 items-start">
+    <div className={`grid grid-cols-1 gap-6 items-start ${hideNav ? '' : 'lg:grid-cols-[minmax(0,1fr)_340px]'}`}>
       {/* Add-on list */}
-      <div className="space-y-3">
+      <div className="space-y-3 min-w-0">
         {addons.map((a) => {
           const sel = selByAddon.get(a.id);
           const selected = !!sel;
@@ -133,7 +136,7 @@ export default function CustomizeTripStep({
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    <p className="text-sm font-bold text-gray-900 truncate">{a.name}</p>
+                    <p className="text-sm font-bold text-gray-900 break-words">{a.name}</p>
                     {required && <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-100 text-purple-700 font-semibold">Required</span>}
                     {!a.is_refundable && <span className="text-[10px] px-1.5 py-0.5 rounded bg-gray-100 text-gray-500 font-semibold">Non-refundable</span>}
                   </div>
@@ -236,8 +239,9 @@ export default function CustomizeTripStep({
       </div>
 
       {/* Summary */}
-      <aside className="lg:sticky lg:top-36">
-        <div className={`${CARD} p-4`}>
+      <aside className={`min-w-0 ${hideNav ? '' : 'lg:sticky lg:top-24'}`}>
+        {/* With hideNav the page's own desktop sidebar shows the totals. */}
+        <div className={`${CARD} p-4 ${hideNav ? 'lg:hidden' : ''}`}>
           <p className="text-sm font-bold text-gray-900 mb-3">Price Summary</p>
 
           <div className="flex items-start justify-between text-sm mb-2">
@@ -287,6 +291,14 @@ export default function CustomizeTripStep({
         </div>
 
         {/* Nav */}
+        {hideNav ? (
+          !hasRequired && (
+            <button type="button" onClick={skipWithout}
+              className="mt-1 inline-flex items-center gap-1 h-10 text-sm font-semibold text-[#7C3AED] hover:underline">
+              Skip add-ons &amp; continue →
+            </button>
+          )
+        ) : (
         <div className="mt-4 flex flex-col gap-2">
           <button type="button" onClick={onContinue}
             className="w-full h-12 rounded-xl text-sm font-bold text-white hover:opacity-95"
@@ -304,6 +316,7 @@ export default function CustomizeTripStep({
             Back
           </button>
         </div>
+        )}
       </aside>
     </div>
   );
