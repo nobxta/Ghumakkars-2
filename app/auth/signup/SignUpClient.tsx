@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { Eye, EyeOff, RotateCw, ChevronRight, ChevronLeft, CheckCircle, XCircle, Check, Loader2 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import AuthShell from '@/components/auth/AuthShell';
+import GoogleButton, { AuthDivider } from '@/components/auth/GoogleButton';
 
 const PURPLE_GRAD = 'linear-gradient(135deg,#7C3AED,#9333EA)';
 const SU_INPUT = 'w-full h-12 px-4 text-sm rounded-[14px] bg-white border-[1.5px] border-[#E2E8F0] text-[#0F172A] placeholder-[#94a3b8] outline-none transition-all focus:border-[#7C3AED] focus:ring-[3px] focus:ring-[rgba(124,58,237,0.1)]';
@@ -510,7 +511,12 @@ export default function SignUpClient() {
         </div>
       )}
 
-      <form onSubmit={handleStep1} className="mt-6 space-y-4">
+      <div className="mt-6">
+        <GoogleButton referralCode={referralCodeInput} label="Sign up with Google" />
+      </div>
+      <AuthDivider text="or sign up with email" />
+
+      <form onSubmit={handleStep1} className="space-y-4">
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="block text-sm font-semibold text-[#0F172A] mb-1.5">First name</label>

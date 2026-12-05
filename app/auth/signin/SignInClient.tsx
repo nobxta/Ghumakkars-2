@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
 import { Lock, Smartphone, CheckCircle, XCircle, Eye, EyeOff } from 'lucide-react';
 import AuthShell from '@/components/auth/AuthShell';
+import GoogleButton, { AuthDivider } from '@/components/auth/GoogleButton';
 
 const PURPLE_GRAD = 'linear-gradient(135deg,#7C3AED,#9333EA)';
 
@@ -17,7 +18,18 @@ export default function SignInClient() {
   const [loginMethod, setLoginMethod] = useState<'password' | 'otp'>('password');
   const [otpSent, setOtpSent] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  const oauthError = searchParams.get('error');
+  const [error, setError] = useState(
+    oauthError === 'google_cancelled'
+      ? 'Google sign-in was cancelled. Please try again.'
+      : oauthError === 'google_failed'
+        ? 'Google sign-in did not complete. Please try again.'
+        : oauthError === 'google_unavailable'
+          ? 'Google sign-in is not available right now. Please use email instead.'
+          : oauthError === 'google_busy'
+            ? 'Too many attempts. Please wait a minute and try again.'
+            : '',
+  );
   const [message, setMessage] = useState('');
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
@@ -236,7 +248,12 @@ export default function SignInClient() {
         </div>
       )}
 
-      <form onSubmit={handleSignIn} className="mt-6 space-y-4">
+      <div className="mt-6">
+        <GoogleButton next={searchParams.get('redirect')} />
+      </div>
+      <AuthDivider text="or sign in with email" />
+
+      <form onSubmit={handleSignIn} className="space-y-4">
         {/* Email */}
         <div>
           <label className="block text-sm font-semibold text-[#0F172A] mb-1.5">Email address</label>
