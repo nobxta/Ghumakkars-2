@@ -4,6 +4,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { checkRateLimit, AUTH_LIMITS } from '@/lib/rate-limit';
 import { withErrorLog } from '@/lib/error-log';
 import { sendWhatsApp, welcomeMessage } from '@/lib/whatsapp';
+import { sendWelcomeEmailFor } from '@/lib/welcome-email';
 import { applyReferral, cleanReferralCode, ensureOAuthProfile, REFERRAL_WINDOW_MS } from '@/lib/oauth-profile';
 
 export const runtime = 'nodejs';
@@ -137,19 +138,21 @@ async function handlePOST(request: NextRequest) {
       { id: user.id, email: (user.email || '').toLowerCase(), name: fullName },
       referralCode,
     );
-    if (!referralApplied) {
-      // Details are saved; tell the user only the code didn't work.
-      return NextResponse.json({ success: true, referralError: "That referral code wasn't found, so it wasn't applied." });
-    }
   }
 
-  // First time we have their number: same welcome message as email sign-up.
+  // First time we have their number: the account is now complete, so send
+  // the same welcome WhatsApp + email as email sign-up (once only).
   if (!hadPhone) {
+    void sendWelcomeEmailFor(admin, user.id);
     void sendWhatsApp({ to: phone, body: welcomeMessage(firstName) }).then((r) => {
       if (!r.ok) console.warn('Welcome WhatsApp not sent:', r.error);
     });
   }
 
+  if (referralCode && !referralApplied) {
+    // Details are saved; tell the user only the code didn't work.
+    return NextResponse.json({ success: true, referralError: "That referral code wasn't found, so it wasn't applied." });
+  }
   return NextResponse.json({ success: true, referralApplied });
 }
 

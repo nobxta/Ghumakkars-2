@@ -98,6 +98,60 @@ export async function sendSignupOTPEmail(email: string, otp: string, firstName?:
   });
 }
 
+type WelcomeDetails = { firstName?: string | null; referralCode?: string | null; rewardAmount?: number; friendRewardAmount?: number };
+
+/** Subject + content of the welcome email (also used to preview it). */
+export function welcomeEmailContent(email: string, details: WelcomeDetails) {
+  const name = String(details.firstName || '').trim().split(/\s+/)[0];
+  const code = String(details.referralCode || '').trim();
+  const reward = Number(details.rewardAmount) || 0;
+  const friendReward = Number(details.friendRewardAmount) || 0;
+
+  const referralLine = code
+    ? reward > 0
+      ? `Invite friends with your code <strong>${code}</strong>. You get <strong>${fmtINR(reward)}</strong>${friendReward > 0 ? ` and they get <strong>${fmtINR(friendReward)}</strong>` : ''} in your wallets after their first booking.`
+      : `Invite friends with your referral code <strong>${code}</strong>.`
+    : 'Invite friends and travel together. Group trips are better with your people.';
+
+  const opts = {
+    theme: 'brand' as const,
+    preheader: 'Your account is ready. Your next trip is a few taps away.',
+    title: name ? `Welcome aboard, ${name}!` : 'Welcome aboard!',
+    statusPill: 'Account ready',
+    greeting: name ? `Hey ${name},` : 'Hey there,',
+    intro:
+      "Your Ghumakkars account is all set. We run budget-friendly group trips across India, so you can explore new places with a great crew without the planning stress.",
+    highlight: {
+      label: 'What you can do now',
+      lines: [
+        '🗺️ Browse upcoming trips and pick the dates that suit you',
+        '🎒 Book your seat and track every payment in My Trips',
+        `🎁 ${referralLine}`,
+      ],
+    },
+    details: [
+      { label: 'Signed in as', value: email },
+      ...(code ? [{ label: 'Your referral code', value: code, highlight: true }] : []),
+    ],
+    cta: { label: 'Explore trips', url: `${SITE_URL}/trips` },
+    outro: `Questions? Just reply to this email or message us on WhatsApp at ${BRAND.whatsapp}. Happy travels! — Team Ghumakkars`,
+  };
+  return { subject: name ? `Welcome to Ghumakkars, ${name}!` : 'Welcome to Ghumakkars!', html: renderEmail(opts), text: renderPlainText(opts) };
+}
+
+/** Sent once, when a new account is ready (email sign-up or Google sign-up). */
+export async function sendWelcomeEmail(email: string, details: WelcomeDetails) {
+  const { subject, html, text } = welcomeEmailContent(email, details);
+  return send({
+    from: `"${FROM_NAME}" <${EMAIL_ALIASES.noreply}>`,
+    replyTo: EMAIL_ALIASES.support,
+    to: email,
+    subject,
+    html,
+    text,
+  });
+}
+
 export async function sendOTPEmail(email: string, otp: string) {
   return sendLoginOTPEmail(email, otp);
 }
