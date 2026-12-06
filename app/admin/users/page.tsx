@@ -231,7 +231,8 @@ export default function AdminUsersPage() {
         filterPanelRef.current &&
         !filterPanelRef.current.contains(target) &&
         filterButtonRef.current &&
-        !filterButtonRef.current.contains(target)
+        !filterButtonRef.current.contains(target) &&
+        !(e.target as Element)?.closest?.('[data-filter-sheet]')
       ) {
         setIsFilterOpen(false);
       }
@@ -411,16 +412,60 @@ export default function AdminUsersPage() {
     return [1, '...', safePage - 1, safePage, safePage + 1, '...', total];
   }, [totalPages, safePage]);
 
+  // Phones show a growing list ("Show more") instead of page numbers.
+  const [mobileCount, setMobileCount] = useState(PAGE_SIZE);
+  useEffect(() => {
+    setMobileCount(PAGE_SIZE);
+  }, [searchTerm, chipFilter, dateFilter, bookingFilter, sortBy, sortOrder]);
+
+  // Filter sheet (phones) animates out before unmounting.
+  const [sheetClosing, setSheetClosing] = useState(false);
+  const closeFilters = useCallback(() => {
+    if (typeof window !== 'undefined' && window.matchMedia('(min-width: 768px)').matches) {
+      setIsFilterOpen(false);
+      return;
+    }
+    setSheetClosing(true);
+    window.setTimeout(() => {
+      setIsFilterOpen(false);
+      setSheetClosing(false);
+    }, 190);
+  }, []);
+
+  useEffect(() => {
+    if (!isFilterOpen || window.matchMedia('(min-width: 768px)').matches) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [isFilterOpen]);
+
+  const stats = useMemo(() => {
+    const now = Date.now();
+    const within = (days: number) =>
+      users.filter((u) => {
+        const t = u.created_at ? new Date(u.created_at).getTime() : NaN;
+        return !isNaN(t) && t >= now - days * 86400000;
+      }).length;
+    const totalSpent = users.reduce((sum, u) => sum + (userSpendings[u.id] ?? u.total_spent ?? u.spending ?? 0), 0);
+    return { new7: within(7), new30: within(30), totalSpent };
+  }, [users, userSpendings]);
+
+  const activeSort = SORT_OPTIONS.find((o) => o.field === sortBy && o.order === sortOrder);
+  const anyFilter = Boolean(searchTerm) || hasActiveAdvancedFilters || chipFilter !== 'all';
+  const advancedCount = (dateFilter !== 'all' ? 1 : 0) + (bookingFilter !== 'all' && chipFilter !== 'with_bookings' && chipFilter !== 'no_bookings' ? 1 : 0);
+
   // Loading view
   if (loading) {
-    return <div className="-m-4 sm:-m-6 min-h-[calc(100vh-3.5rem)] bg-[#F8F9FC] p-4 sm:p-6 lg:p-8"><AdminListSkeleton label="Loading users" /></div>;
+    return <div className="-m-4 sm:-m-6 min-h-[calc(100vh-3.5rem)] bg-[#F7F8FC] p-3 sm:p-6 lg:p-8"><AdminListSkeleton label="Loading users" /></div>;
   }
 
   // Error state
   if (error && users.length === 0) {
     return (
       <div
-        className={`admin-users-page ${styles.pageRoot} -m-4 sm:-m-6 min-h-[calc(100vh-3.5rem)] bg-[#F8F9FC] p-4 sm:p-6 lg:p-8 flex items-center justify-center`}
+        className={`admin-users-page ${styles.pageRoot} -m-4 sm:-m-6 min-h-[calc(100vh-3.5rem)] bg-[#F7F8FC] p-4 sm:p-6 lg:p-8 flex items-center justify-center`}
       >
         <div className="text-center p-8 bg-white rounded-2xl border border-[#FECACA] shadow-sm max-w-md w-full">
           <div className="w-12 h-12 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center mx-auto mb-4">
@@ -431,7 +476,7 @@ export default function AdminUsersPage() {
           <button
             type="button"
             onClick={() => fetchData()}
-            className="mt-5 inline-flex items-center gap-2 px-4 py-2 bg-[#7C3AED] hover:bg-[#6D28D9] text-white text-[13px] font-medium rounded-xl transition shadow-sm"
+            className="mt-5 inline-flex items-center gap-2 px-4 py-2 bg-[#7C3AED] hover:bg-[#6D28D9] text-white text-[13px] font-medium rounded-xl transition shadow-sm active:scale-[0.97]"
           >
             <RefreshCw className="w-4 h-4" />
             Try again
@@ -441,943 +486,718 @@ export default function AdminUsersPage() {
     );
   }
 
+  const chips: Array<{ key: ChipFilter; label: string; count: number; icon?: React.ReactNode }> = [
+    { key: 'all', label: 'All', count: dynamicCounts.all },
+    { key: 'with_bookings', label: 'With bookings', count: dynamicCounts.withBookings },
+    { key: 'no_bookings', label: 'No bookings', count: dynamicCounts.noBookings },
+    { key: 'google', label: 'Google', count: dynamicCounts.google, icon: <GoogleG className="h-3 w-3" /> },
+  ];
+  const chipActive = (key: ChipFilter) => (key === 'all' ? chipFilter === 'all' && !hasActiveAdvancedFilters : chipFilter === key);
+
+  const mobileUsers = sortedUsers.slice(0, mobileCount);
+
+  const renderAvatar = (user: UserProfile, size: 'sm' | 'md') => (
+    <div className="relative shrink-0">
+      <div className={`relative flex items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-[#F3E8FF] to-[#E9DDFF] text-[#7C3AED] ring-1 ring-black/[0.04] ${size === 'md' ? 'h-11 w-11' : 'h-9 w-9'}`}>
+        <span className={`font-semibold ${size === 'md' ? 'text-[15px]' : 'text-[13px]'}`}>{initials(user)}</span>
+        {user.avatar_url && (
+          <img
+            src={user.avatar_url}
+            alt=""
+            referrerPolicy="no-referrer"
+            loading="lazy"
+            className="absolute inset-0 h-full w-full object-cover"
+            onError={(e) => {
+              (e.currentTarget as HTMLImageElement).style.display = 'none';
+            }}
+          />
+        )}
+      </div>
+      {user.google_linked && <GoogleBadge signedUp={!!user.google_signup} />}
+    </div>
+  );
+
+  const sortIcon = (field: SortField) =>
+    sortBy === field ? (
+      sortOrder === 'asc' ? <ArrowUp className="h-3.5 w-3.5 text-[#7C3AED]" aria-hidden="true" /> : <ArrowDown className="h-3.5 w-3.5 text-[#7C3AED]" aria-hidden="true" />
+    ) : (
+      <ArrowUpDown className="h-3.5 w-3.5 text-[#CBD5E1] opacity-0 transition group-hover/th:opacity-100" aria-hidden="true" />
+    );
+
+  const sortHeader = (field: SortField, label: string, align: 'left' | 'right' = 'left') => (
+    <button
+      type="button"
+      onClick={() => handleSort(field)}
+      className={`group/th inline-flex items-center gap-1.5 uppercase transition hover:text-[#171923] ${align === 'right' ? 'flex-row-reverse' : ''} ${sortBy === field ? 'text-[#171923]' : ''} ${styles.focusable}`}
+      aria-label={`Sort by ${label.toLowerCase()}`}
+    >
+      <span>{label}</span>
+      {sortIcon(field)}
+    </button>
+  );
+
+  const filterFields = (
+    <div className="space-y-5">
+      <div>
+        <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#8A8D99]">Joined</p>
+        <div className="flex flex-wrap gap-1.5">
+          {DATE_OPTIONS.map((o) => (
+            <button
+              key={o.value}
+              type="button"
+              onClick={() => {
+                setDateFilter(o.value);
+                setCurrentPage(1);
+              }}
+              className={`h-9 rounded-full border px-3.5 text-[13px] font-medium transition active:scale-95 ${
+                dateFilter === o.value ? 'border-[#7C3AED] bg-[#7C3AED] text-white shadow-[0_4px_10px_rgba(124,58,237,0.25)]' : 'border-[#E5E7EE] bg-white text-[#4B5060] hover:border-[#CFC3F5]'
+              }`}
+            >
+              {o.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div>
+        <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#8A8D99]">Bookings</p>
+        <div className="flex flex-wrap gap-1.5">
+          {BOOKING_OPTIONS.map((o) => (
+            <button
+              key={o.value}
+              type="button"
+              onClick={() => {
+                setBookingFilter(o.value);
+                if (o.value === 'has') setChipFilter('with_bookings');
+                else if (o.value === 'none') setChipFilter('no_bookings');
+                else if (chipFilter !== 'google') setChipFilter('all');
+                setCurrentPage(1);
+              }}
+              className={`h-9 rounded-full border px-3.5 text-[13px] font-medium transition active:scale-95 ${
+                bookingFilter === o.value ? 'border-[#7C3AED] bg-[#7C3AED] text-white shadow-[0_4px_10px_rgba(124,58,237,0.25)]' : 'border-[#E5E7EE] bg-white text-[#4B5060] hover:border-[#CFC3F5]'
+              }`}
+            >
+              {o.label}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+
   return (
     <div
-      className={`admin-users-page ${styles.pageRoot} -m-4 sm:-m-6 min-h-[calc(100vh-3.5rem)] bg-[#F8F9FC] p-4 sm:p-6 lg:p-8 font-sans text-[#171923]`}
+      className={`admin-users-page ${styles.pageRoot} -m-4 sm:-m-6 min-h-[calc(100vh-3.5rem)] bg-[#F7F8FC] px-3 pb-24 pt-3 sm:p-6 md:pb-8 lg:p-8 font-sans text-[#171923]`}
     >
-      {/* Toast Notification */}
+      {/* Toast */}
       {toastMessage && (
         <div
+          key={toastMessage}
           role="status"
           aria-live="polite"
-          className="fixed bottom-6 right-6 z-50 flex items-center gap-2 bg-[#171923] text-white text-[13px] px-4 py-2.5 rounded-xl shadow-lg border border-slate-700 animate-in fade-in slide-in-from-bottom-2 duration-200"
+          className={`${styles.toast} fixed inset-x-3 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-50 mx-auto flex max-w-sm items-center gap-2.5 rounded-2xl bg-[#17171C] px-4 py-3 text-[13px] font-medium text-white shadow-[0_16px_48px_rgba(15,16,32,0.28)] md:inset-x-auto md:bottom-6 md:right-6`}
         >
-          <Check className="w-4 h-4 text-emerald-400" aria-hidden="true" />
+          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500/20">
+            <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+          </span>
           <span>{toastMessage}</span>
         </div>
       )}
 
-      {/* Screen reader live region for search results */}
       <div className="sr-only" aria-live="polite" aria-atomic="true">
         {`Showing ${paginatedUsers.length} of ${sortedUsers.length} filtered users.`}
       </div>
 
-      {/* Heading Section */}
-      <header className="mb-6">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <div className="flex items-center gap-3">
-              <h1 className="text-[22px] sm:text-[24px] font-bold tracking-tight text-[#171923]">
-                Registered Users
-              </h1>
-              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[12px] font-semibold bg-[#F3E8FF] text-[#7C3AED] border border-[#DDD6FE]">
-                {users.length} {users.length === 1 ? 'user' : 'users'}
-              </span>
-            </div>
-            <p className="mt-1 text-[13px] sm:text-[14px] text-[#64748B]">
-              Manage your customers and view their details.
+      <div className="mx-auto max-w-[1280px]">
+        {/* ── Heading ─────────────────────────────── */}
+        <header className={`${styles.rise} mb-4 flex items-end justify-between gap-3 sm:mb-5`}>
+          <div className="min-w-0">
+            <h1 className="text-[24px] font-bold leading-tight tracking-[-0.02em] text-[#171923] sm:text-[26px]">Users</h1>
+            <p className="mt-0.5 text-[13px] text-[#6B6F7D] sm:text-[14px]">
+              <span className="font-semibold tabular-nums text-[#171923]">{users.length.toLocaleString('en-IN')}</span> registered
+              {stats.new7 > 0 && (
+                <>
+                  {' · '}
+                  <span className="font-semibold text-emerald-600">+{stats.new7}</span> this week
+                </>
+              )}
             </p>
           </div>
+          <button
+            type="button"
+            onClick={() => fetchData(true)}
+            disabled={refreshing}
+            className={`inline-flex h-10 w-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#E5E7EE] bg-white text-[13px] font-medium text-[#4B5060] shadow-sm transition hover:border-[#CBD5E1] hover:text-[#171923] active:scale-95 sm:w-auto sm:px-3.5 ${styles.focusable}`}
+            aria-label="Refresh user list"
+            title="Refresh"
+          >
+            <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
+            <span className="hidden sm:inline">Refresh</span>
+          </button>
+        </header>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => fetchData(true)}
-              disabled={refreshing}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-[13px] font-medium text-[#64748B] hover:text-[#171923] bg-white border border-[#E8EAF0] hover:border-[#CBD5E1] rounded-xl transition ${styles.focusable}`}
-              aria-label="Refresh user list"
-              title="Refresh data"
-            >
-              <RefreshCw
-                className={`w-3.5 h-3.5 text-[#64748B] ${refreshing ? 'animate-spin' : ''}`}
-                aria-hidden="true"
-              />
-              <span className="hidden sm:inline">Refresh</span>
-            </button>
-          </div>
-        </div>
-      </header>
+        {/* ── Key numbers ─────────────────────────── */}
+        <section
+          aria-label="User numbers"
+          className={`${styles.rise} ${styles.noScrollbar} -mx-3 mb-4 flex snap-x gap-2.5 overflow-x-auto px-3 pb-1 sm:mx-0 sm:mb-5 sm:grid sm:grid-cols-2 sm:gap-3 sm:overflow-visible sm:px-0 lg:grid-cols-4`}
+          style={{ animationDelay: '50ms' }}
+        >
+          <StatCard icon={<UserIcon />} tone="violet" label="Total users" value={users.length.toLocaleString('en-IN')} sub={`${stats.new30} joined in 30 days`} />
+          <StatCard icon={<Ticket />} tone="emerald" label="Have booked" value={dynamicCounts.withBookings.toLocaleString('en-IN')} sub={`${users.length ? Math.round((dynamicCounts.withBookings / users.length) * 100) : 0}% of all users`} />
+          <StatCard icon={<IndianRupee />} tone="amber" label="Total paid" value={formatCurrency(stats.totalSpent)} sub="Across all bookings" />
+          <StatCard icon={<GoogleG className="h-4 w-4" />} tone="blue" label="Google sign-in" value={dynamicCounts.google.toLocaleString('en-IN')} sub={`${users.length ? Math.round((dynamicCounts.google / users.length) * 100) : 0}% of all users`} />
+        </section>
 
-      {/* Search & Filter Controls Section */}
-      <section aria-label="Search and filter users" className="mb-4 space-y-3">
-        <div className="flex flex-col sm:flex-row gap-2.5 sm:items-center">
-          {/* Search Input */}
-          <div className="relative flex-1 max-w-full sm:max-w-md">
-            <label htmlFor="admin-users-search" className="sr-only">
-              Search by name, email, or phone
-            </label>
-            <div className="pointer-events-none absolute inset-y-0 left-0 pl-3.5 flex items-center">
-              <Search className="h-4 w-4 text-[#94A3B8]" aria-hidden="true" />
-            </div>
-            <input
-              id="admin-users-search"
-              type="text"
-              value={searchTerm}
-              onChange={(e) => {
-                setSearchTerm(e.target.value);
-                setCurrentPage(1);
-              }}
-              placeholder="Search by name, email, or phone..."
-              className={`w-full h-10 pl-10 pr-9 text-[13px] text-[#171923] bg-white border border-[#E8EAF0] rounded-xl placeholder-[#94A3B8] transition focus:border-[#7C3AED] focus:ring-2 focus:ring-[#7C3AED]/15 outline-none ${styles.focusable}`}
-            />
-            {searchTerm.length > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchTerm('');
-                  setCurrentPage(1);
-                }}
-                className="absolute inset-y-0 right-0 pr-3 flex items-center text-[#94A3B8] hover:text-[#171923]"
-                aria-label="Clear search input"
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </button>
-            )}
-          </div>
-
-          {/* Advanced Filters Trigger */}
-          <div className="relative">
-            <button
-              ref={filterButtonRef}
-              type="button"
-              onClick={() => setIsFilterOpen((prev) => !prev)}
-              aria-expanded={isFilterOpen}
-              aria-controls="advanced-filters-panel"
-              aria-haspopup="true"
-              className={`inline-flex items-center justify-between gap-2 h-10 px-3.5 text-[13px] font-medium bg-white border rounded-xl transition ${
-                hasActiveAdvancedFilters
-                  ? 'border-[#7C3AED] text-[#7C3AED] bg-[#F3E8FF]/20'
-                  : 'border-[#E8EAF0] text-[#64748B] hover:text-[#171923] hover:border-[#CBD5E1]'
-              } ${styles.focusable}`}
-            >
-              <div className="flex items-center gap-2">
-                <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Filters</span>
-                {hasActiveAdvancedFilters && (
-                  <span className="w-2 h-2 rounded-full bg-[#7C3AED]" aria-hidden="true" />
-                )}
-              </div>
-              <ChevronDown
-                className={`w-3.5 h-3.5 text-[#94A3B8] transition-transform duration-200 ${
-                  isFilterOpen ? 'rotate-180' : ''
-                }`}
-                aria-hidden="true"
-              />
-            </button>
-
-            {/* Advanced Filters Dropdown Panel */}
-            {isFilterOpen && (
-              <div
-                ref={filterPanelRef}
-                id="advanced-filters-panel"
-                role="region"
-                aria-label="Advanced filters"
-                className={`absolute left-0 sm:right-0 sm:left-auto top-full mt-2 w-80 z-30 p-4 bg-white rounded-2xl border border-[#E8EAF0] ${styles.popoverShadow} space-y-4 animate-in fade-in zoom-in-95 duration-150`}
-              >
-                <div className="flex items-center justify-between pb-2 border-b border-[#E8EAF0]">
-                  <span className="text-[13px] font-semibold text-[#171923]">Filter Users</span>
-                  {hasActiveAdvancedFilters && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDateFilter('all');
-                        setBookingFilter('all');
-                        setChipFilter('all');
-                        setCurrentPage(1);
-                      }}
-                      className="text-[12px] font-medium text-[#7C3AED] hover:underline"
-                    >
-                      Reset all
-                    </button>
-                  )}
-                </div>
-
-                {/* Filter 1: Registration Date */}
-                <div>
-                  <label
-                    htmlFor="filter-date"
-                    className="block text-[11px] font-semibold uppercase tracking-wider text-[#64748B] mb-1.5"
-                  >
-                    Registration Date
-                  </label>
-                  <select
-                    id="filter-date"
-                    value={dateFilter}
-                    onChange={(e) => {
-                      setDateFilter(e.target.value as DateFilter);
-                      setCurrentPage(1);
-                    }}
-                    className={`w-full h-9 px-3 text-[13px] bg-[#F8F9FC] border border-[#E8EAF0] rounded-lg text-[#171923] outline-none focus:border-[#7C3AED] ${styles.focusable}`}
-                  >
-                    <option value="all">All time</option>
-                    <option value="7d">Last 7 days</option>
-                    <option value="30d">Last 30 days</option>
-                    <option value="90d">Last 90 days</option>
-                    <option value="this_year">This year</option>
-                  </select>
-                </div>
-
-                {/* Filter 2: Booking Count */}
-                <div>
-                  <label
-                    htmlFor="filter-bookings"
-                    className="block text-[11px] font-semibold uppercase tracking-wider text-[#64748B] mb-1.5"
-                  >
-                    Bookings Count
-                  </label>
-                  <select
-                    id="filter-bookings"
-                    value={bookingFilter}
-                    onChange={(e) => {
-                      const val = e.target.value as BookingFilter;
-                      setBookingFilter(val);
-                      if (val === 'has') setChipFilter('with_bookings');
-                      else if (val === 'none') setChipFilter('no_bookings');
-                      else setChipFilter('all');
-                      setCurrentPage(1);
-                    }}
-                    className={`w-full h-9 px-3 text-[13px] bg-[#F8F9FC] border border-[#E8EAF0] rounded-lg text-[#171923] outline-none focus:border-[#7C3AED] ${styles.focusable}`}
-                  >
-                    <option value="all">Any bookings count</option>
-                    <option value="none">No bookings (0)</option>
-                    <option value="has">With bookings (1+)</option>
-                    <option value="multiple">Multiple bookings (2+)</option>
-                  </select>
-                </div>
-
-                {/* Action button */}
-                <div className="pt-2">
+        {/* ── Search + filters (sticky on phones) ─── */}
+        <div className="sticky top-14 z-20 -mx-3 mb-3 bg-[#F7F8FC]/90 px-3 pb-2 pt-2 backdrop-blur-md md:relative md:top-0 md:z-30 md:mx-0 md:mb-0 md:bg-transparent md:p-0 md:backdrop-blur-none">
+          <section
+            aria-label="Registered users"
+            className={`${styles.rise} md:rounded-t-2xl md:border md:border-b-0 md:border-[#E8EAF0] md:bg-white md:px-5 md:pt-4`}
+            style={{ animationDelay: '100ms' }}
+          >
+            <div className="flex items-center gap-2">
+              <div className="relative min-w-0 flex-1 md:max-w-md">
+                <label htmlFor="admin-users-search" className="sr-only">Search by name, email, or phone</label>
+                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#94A3B8]" aria-hidden="true" />
+                <input
+                  id="admin-users-search"
+                  type="search"
+                  inputMode="search"
+                  value={searchTerm}
+                  onChange={(e) => {
+                    setSearchTerm(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                  placeholder="Search name, email or phone"
+                  className="h-11 w-full rounded-xl border border-[#E5E7EE] bg-white pl-10 pr-10 text-[14px] text-[#171923] shadow-sm outline-none transition placeholder:text-[#9AA1AF] focus:border-[#7C3AED] focus:ring-4 focus:ring-[#7C3AED]/10 md:h-10 md:bg-[#F7F8FC] md:text-[13px] md:shadow-none md:focus:bg-white [&::-webkit-search-cancel-button]:hidden"
+                />
+                {searchTerm.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => setIsFilterOpen(false)}
-                    className="w-full py-2 bg-[#7C3AED] hover:bg-[#6D28D9] text-white text-[13px] font-medium rounded-xl transition shadow-sm text-center"
+                    onClick={() => {
+                      setSearchTerm('');
+                      setCurrentPage(1);
+                    }}
+                    className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full bg-[#EEF0F4] text-[#6B6F7D] transition hover:bg-[#E3E5EB] active:scale-90"
+                    aria-label="Clear search"
                   >
-                    Apply Filters
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
-                </div>
+                )}
               </div>
-            )}
-          </div>
+
+              <div className="relative shrink-0 md:ml-auto">
+                <button
+                  ref={filterButtonRef}
+                  type="button"
+                  onClick={() => (isFilterOpen ? closeFilters() : setIsFilterOpen(true))}
+                  aria-expanded={isFilterOpen}
+                  aria-controls="advanced-filters-panel"
+                  aria-haspopup="dialog"
+                  className={`relative inline-flex h-11 items-center gap-2 rounded-xl border px-3 text-[13px] font-medium shadow-sm transition active:scale-95 md:h-10 md:px-3.5 md:shadow-none ${
+                    hasActiveAdvancedFilters || isFilterOpen
+                      ? 'border-[#C9B5FF] bg-[#F5F0FF] text-[#6D28D9]'
+                      : 'border-[#E5E7EE] bg-white text-[#4B5060] hover:border-[#CBD5E1] hover:text-[#171923]'
+                  } ${styles.focusable}`}
+                >
+                  <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+                  <span className="hidden sm:inline">Filters</span>
+                  <span className="sm:hidden">{activeSort?.short || 'Sort'}</span>
+                  {advancedCount > 0 && (
+                    <span className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#7C3AED] px-1 text-[10px] font-bold text-white">{advancedCount}</span>
+                  )}
+                </button>
+
+                {/* Desktop popover */}
+                {isFilterOpen && (
+                  <div
+                    ref={filterPanelRef}
+                    id="advanced-filters-panel"
+                    role="dialog"
+                    aria-label="Filter users"
+                    className={`${styles.pop} absolute right-0 top-full z-30 mt-2 hidden w-[340px] rounded-2xl border border-[#E8EAF0] bg-white p-4 shadow-[0_16px_48px_rgba(23,23,28,0.14)] md:block`}
+                  >
+                    <div className="mb-4 flex items-center justify-between">
+                      <span className="text-[14px] font-semibold text-[#171923]">Filter users</span>
+                      {hasActiveAdvancedFilters && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDateFilter('all');
+                            setBookingFilter('all');
+                            setChipFilter('all');
+                            setCurrentPage(1);
+                          }}
+                          className="text-[12px] font-semibold text-[#7C3AED] hover:underline"
+                        >
+                          Reset
+                        </button>
+                      )}
+                    </div>
+                    {filterFields}
+                    <button
+                      type="button"
+                      onClick={() => setIsFilterOpen(false)}
+                      className="mt-5 h-10 w-full rounded-xl bg-[#7C3AED] text-[13px] font-semibold text-white shadow-[0_6px_16px_rgba(124,58,237,0.28)] transition hover:bg-[#6D28D9] active:scale-[0.98]"
+                    >
+                      Show {sortedUsers.length.toLocaleString('en-IN')} users
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Quick filter chips */}
+            <div role="group" aria-label="Quick user filters" className={`${styles.noScrollbar} -mx-3 mt-2.5 flex items-center gap-1.5 overflow-x-auto px-3 md:mx-0 md:mt-3.5 md:gap-1 md:border-b md:border-[#EEF0F4] md:px-0`}>
+              {chips.map((chip) => {
+                const active = chipActive(chip.key);
+                return (
+                  <button
+                    key={chip.key}
+                    type="button"
+                    onClick={() => handleChipClick(chip.key)}
+                    aria-pressed={active}
+                    className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-medium transition active:scale-95 md:-mb-px md:h-10 md:rounded-none md:border-0 md:border-b-2 md:bg-transparent md:px-3 md:shadow-none md:active:scale-100 ${
+                      active
+                        ? 'border-[#7C3AED] bg-[#7C3AED] text-white shadow-[0_4px_10px_rgba(124,58,237,0.25)] md:border-[#7C3AED] md:text-[#6D28D9]'
+                        : 'border-[#E5E7EE] bg-white text-[#4B5060] hover:text-[#171923] md:border-transparent md:text-[#6B6F7D]'
+                    } ${styles.focusable}`}
+                  >
+                    {chip.icon && <span className={`flex h-4 w-4 items-center justify-center rounded-full ${active ? 'bg-white md:bg-transparent' : ''}`}>{chip.icon}</span>}
+                    {chip.label}
+                    <span className={`rounded-full px-1.5 text-[11px] font-semibold tabular-nums leading-[18px] ${active ? 'bg-white/25 text-white md:bg-[#F1EAFF] md:text-[#6D28D9]' : 'bg-[#F1F3F7] text-[#6B6F7D]'}`}>
+                      {chip.count.toLocaleString('en-IN')}
+                    </span>
+                  </button>
+                );
+              })}
+              {anyFilter && (
+                <button
+                  type="button"
+                  onClick={resetAllFilters}
+                  className={`ml-auto inline-flex h-9 shrink-0 items-center gap-1 rounded-full px-2.5 text-[12px] font-medium text-[#6B6F7D] transition hover:text-[#171923] ${styles.focusable}`}
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  Clear
+                </button>
+              )}
+            </div>
+          </section>
         </div>
 
-        {/* Compact Filter Chips Row */}
-        <div
-          role="group"
-          aria-label="Quick user filters"
-          className="flex items-center gap-2 overflow-x-auto pb-1 pt-0.5"
-        >
-          {/* Chip 1: All Users */}
-          <button
-            type="button"
-            onClick={() => handleChipClick('all')}
-            aria-pressed={chipFilter === 'all' && !hasActiveAdvancedFilters}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] rounded-lg transition shrink-0 ${
-              chipFilter === 'all' && !hasActiveAdvancedFilters
-                ? 'bg-[#7C3AED] text-white font-medium shadow-sm'
-                : 'bg-white text-[#64748B] border border-[#E8EAF0] hover:text-[#171923] hover:border-[#CBD5E1]'
-            } ${styles.focusable}`}
-          >
-            <span>All Users</span>
-            <span
-              className={`px-1.5 py-0.2 rounded-full text-[11px] ${
-                chipFilter === 'all' && !hasActiveAdvancedFilters
-                  ? 'bg-white/20 text-white'
-                  : 'bg-[#F1F5F9] text-[#64748B]'
-              }`}
-            >
-              {dynamicCounts.all}
-            </span>
-          </button>
-
-          {/* Chip 2: With Bookings */}
-          <button
-            type="button"
-            onClick={() => handleChipClick('with_bookings')}
-            aria-pressed={chipFilter === 'with_bookings'}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] rounded-lg transition shrink-0 ${
-              chipFilter === 'with_bookings'
-                ? 'bg-[#7C3AED] text-white font-medium shadow-sm'
-                : 'bg-white text-[#64748B] border border-[#E8EAF0] hover:text-[#171923] hover:border-[#CBD5E1]'
-            } ${styles.focusable}`}
-          >
-            <span>With Bookings</span>
-            <span
-              className={`px-1.5 py-0.2 rounded-full text-[11px] ${
-                chipFilter === 'with_bookings'
-                  ? 'bg-white/20 text-white'
-                  : 'bg-[#F1F5F9] text-[#64748B]'
-              }`}
-            >
-              {dynamicCounts.withBookings}
-            </span>
-          </button>
-
-          {/* Chip 3: No Bookings */}
-          <button
-            type="button"
-            onClick={() => handleChipClick('no_bookings')}
-            aria-pressed={chipFilter === 'no_bookings'}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] rounded-lg transition shrink-0 ${
-              chipFilter === 'no_bookings'
-                ? 'bg-[#7C3AED] text-white font-medium shadow-sm'
-                : 'bg-white text-[#64748B] border border-[#E8EAF0] hover:text-[#171923] hover:border-[#CBD5E1]'
-            } ${styles.focusable}`}
-          >
-            <span>No Bookings</span>
-            <span
-              className={`px-1.5 py-0.2 rounded-full text-[11px] ${
-                chipFilter === 'no_bookings'
-                  ? 'bg-white/20 text-white'
-                  : 'bg-[#F1F5F9] text-[#64748B]'
-              }`}
-            >
-              {dynamicCounts.noBookings}
-            </span>
-          </button>
-
-          {/* Chip 4: Google sign-in */}
-          <button
-            type="button"
-            onClick={() => handleChipClick('google')}
-            aria-pressed={chipFilter === 'google'}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] rounded-lg transition shrink-0 ${
-              chipFilter === 'google'
-                ? 'bg-[#7C3AED] text-white font-medium shadow-sm'
-                : 'bg-white text-[#64748B] border border-[#E8EAF0] hover:text-[#171923] hover:border-[#CBD5E1]'
-            } ${styles.focusable}`}
-          >
-            <span className={`flex h-4 w-4 items-center justify-center rounded-full ${chipFilter === 'google' ? 'bg-white' : ''}`}>
-              <GoogleG className="h-3 w-3" />
-            </span>
-            <span>Google</span>
-            <span
-              className={`px-1.5 py-0.2 rounded-full text-[11px] ${
-                chipFilter === 'google'
-                  ? 'bg-white/20 text-white'
-                  : 'bg-[#F1F5F9] text-[#64748B]'
-              }`}
-            >
-              {dynamicCounts.google}
-            </span>
-          </button>
-
-          {/* Clear Filter Chip (if filtered) */}
-          {(searchTerm || hasActiveAdvancedFilters || chipFilter !== 'all') && (
+        {/* ── Phone: app-style list ────────────────── */}
+        <div className="md:hidden">
+          {sortedUsers.length > 0 && (
+            <p className="mb-2 px-1 text-[12px] font-medium text-[#8A8D99]">
+              {sortedUsers.length.toLocaleString('en-IN')} {sortedUsers.length === 1 ? 'user' : 'users'}
+              {activeSort ? ` · ${activeSort.label}` : ''}
+            </p>
+          )}
+          <ul className={`${styles.fade} overflow-hidden rounded-2xl border border-[#E8EAF0] bg-white shadow-[0_8px_24px_rgba(23,23,28,0.04)] ${sortedUsers.length ? '' : 'hidden'}`}>
+            {mobileUsers.map((user) => {
+              const name = getUserName(user);
+              const bookingCount = bookingCounts[user.id] ?? user.booking_count ?? user.bookings_count ?? 0;
+              const spending = userSpendings[user.id] ?? user.total_spent ?? user.spending ?? 0;
+              return (
+                <li key={user.id} className="border-b border-[#F1F2F6] last:border-0">
+                  <Link href={`/admin/users/${user.id}`} className="flex min-h-[72px] items-center gap-3 px-3.5 py-3 transition active:bg-[#F6F3FF]">
+                    {renderAvatar(user, 'md')}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <p className="truncate text-[15px] font-semibold text-[#171923]">{name}</p>
+                        <span className={`shrink-0 text-[13px] tabular-nums ${spending > 0 ? 'font-semibold text-[#171923]' : 'text-[#B0B4BF]'}`}>{formatCurrency(spending)}</span>
+                      </div>
+                      <p className="mt-0.5 truncate text-[12.5px] text-[#6B6F7D]">{user.email || formatPhone(user.phone || user.phone_number)}</p>
+                      <div className="mt-1 flex items-center gap-1.5 text-[11.5px] text-[#8A8D99]">
+                        <span className={`inline-flex items-center gap-1 rounded-full px-1.5 py-px font-semibold ${bookingCount > 0 ? 'bg-[#F1EAFF] text-[#6D28D9]' : 'bg-[#F1F3F7] text-[#8A8D99]'}`}>
+                          <Ticket className="h-3 w-3" aria-hidden="true" />
+                          {bookingCount}
+                        </span>
+                        <span className="truncate">Joined {joinedAgo(user.created_at)}</span>
+                      </div>
+                    </div>
+                    <ChevronRight className="h-4 w-4 shrink-0 text-[#C4C7D0]" aria-hidden="true" />
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+          {sortedUsers.length > mobileCount && (
             <button
               type="button"
-              onClick={resetAllFilters}
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-[12px] text-[#64748B] hover:text-[#171923] hover:underline transition shrink-0 ml-auto ${styles.focusable}`}
+              onClick={() => setMobileCount((c) => c + PAGE_SIZE)}
+              className="mt-3 flex h-12 w-full items-center justify-center gap-1.5 rounded-2xl border border-[#E5E7EE] bg-white text-[14px] font-semibold text-[#6D28D9] shadow-sm transition active:scale-[0.98]"
             >
-              <X className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Clear filters</span>
+              Show more
+              <span className="font-medium text-[#8A8D99]">({(sortedUsers.length - mobileCount).toLocaleString('en-IN')} left)</span>
             </button>
           )}
         </div>
-      </section>
 
-      {/* Main Container: Desktop Table + Mobile Cards */}
-      <section
-        aria-label="Registered users table and cards"
-        className={`bg-white rounded-2xl border border-[#E8EAF0] ${styles.cardShadow} overflow-hidden`}
-      >
-        {/* Desktop Table View (Hidden on mobile < 768px) */}
-        <div className={`hidden md:block overflow-x-auto ${styles.tableScrollbar}`}>
-          <table className="w-full min-w-[840px] text-left border-collapse">
-            <thead className="bg-[#FAF8FC] border-b border-[#E8EAF0] h-[42px]">
-              <tr>
-                {/* Column 1: User */}
-                <th
-                  scope="col"
-                  className="px-5 text-[11px] font-semibold uppercase tracking-[0.05em] text-[#64748B] w-[32%]"
-                >
-                  <button
-                    type="button"
-                    onClick={() => handleSort('name')}
-                    className={`inline-flex items-center gap-1.5 uppercase hover:text-[#171923] transition ${styles.focusable}`}
-                    aria-label={`Sort by user name ${
-                      sortBy === 'name' && sortOrder === 'asc' ? 'descending' : 'ascending'
-                    }`}
-                  >
-                    <span>User</span>
-                    {sortBy === 'name' ? (
-                      sortOrder === 'asc' ? (
-                        <ArrowUp className="w-3.5 h-3.5 text-[#7C3AED]" aria-hidden="true" />
-                      ) : (
-                        <ArrowDown className="w-3.5 h-3.5 text-[#7C3AED]" aria-hidden="true" />
-                      )
-                    ) : (
-                      <ArrowUpDown className="w-3.5 h-3.5 text-[#CBD5E1]" aria-hidden="true" />
-                    )}
-                  </button>
-                </th>
+        {/* ── Desktop: table ───────────────────────── */}
+        <section
+          aria-label="Registered users table"
+          className={`${styles.rise} hidden overflow-hidden rounded-b-2xl border border-t-0 border-[#E8EAF0] bg-white shadow-[0_8px_24px_rgba(23,23,28,0.04)] md:block`}
+          style={{ animationDelay: '100ms' }}
+        >
+          {sortedUsers.length > 0 && (
+            <div className={`overflow-x-auto ${styles.tableScrollbar}`}>
+              <table className="w-full min-w-[860px] border-collapse text-left">
+                <colgroup>
+                  <col />
+                  <col className="w-[160px]" />
+                  <col className="w-[110px]" />
+                  <col className="w-[130px]" />
+                  <col className="w-[150px]" />
+                  <col className="w-[64px]" />
+                </colgroup>
+                <thead>
+                  <tr className="h-11 border-b border-[#EEF0F4] text-[11px] font-semibold uppercase tracking-[0.06em] text-[#8A8D99]">
+                    <th scope="col" className="pl-5 pr-3">{sortHeader('name', 'User')}</th>
+                    <th scope="col" className="px-3">Phone</th>
+                    <th scope="col" className="px-3 text-center">{sortHeader('bookings', 'Bookings')}</th>
+                    <th scope="col" className="px-3 text-right">{sortHeader('spending', 'Paid', 'right')}</th>
+                    <th scope="col" className="px-3">{sortHeader('registered', 'Joined')}</th>
+                    <th scope="col" className="pr-4"><span className="sr-only">Actions</span></th>
+                  </tr>
+                </thead>
+                <tbody key={`${safePage}-${chipFilter}-${sortBy}-${sortOrder}`} className={styles.fade}>
+                  {paginatedUsers.map((user) => {
+                    const name = getUserName(user);
+                    const phone = user.phone || user.phone_number;
+                    const bookingCount = bookingCounts[user.id] ?? user.booking_count ?? user.bookings_count ?? 0;
+                    const spending = userSpendings[user.id] ?? user.total_spent ?? user.spending ?? 0;
+                    const isMenuOpen = activeMenuId === user.id;
 
-                {/* Column 2: Phone */}
-                <th
-                  scope="col"
-                  className="px-5 text-[11px] font-semibold uppercase tracking-[0.05em] text-[#64748B] w-[18%]"
-                >
-                  Phone
-                </th>
-
-                {/* Column 3: Bookings */}
-                <th
-                  scope="col"
-                  className="px-5 text-[11px] font-semibold uppercase tracking-[0.05em] text-[#64748B] w-[12%]"
-                >
-                  <button
-                    type="button"
-                    onClick={() => handleSort('bookings')}
-                    className={`inline-flex items-center gap-1.5 uppercase hover:text-[#171923] transition ${styles.focusable}`}
-                    aria-label={`Sort by total bookings ${
-                      sortBy === 'bookings' && sortOrder === 'asc' ? 'descending' : 'ascending'
-                    }`}
-                  >
-                    <span>Bookings</span>
-                    {sortBy === 'bookings' ? (
-                      sortOrder === 'asc' ? (
-                        <ArrowUp className="w-3.5 h-3.5 text-[#7C3AED]" aria-hidden="true" />
-                      ) : (
-                        <ArrowDown className="w-3.5 h-3.5 text-[#7C3AED]" aria-hidden="true" />
-                      )
-                    ) : (
-                      <ArrowUpDown className="w-3.5 h-3.5 text-[#CBD5E1]" aria-hidden="true" />
-                    )}
-                  </button>
-                </th>
-
-                {/* Column 4: Spending */}
-                <th
-                  scope="col"
-                  className="px-5 text-[11px] font-semibold uppercase tracking-[0.05em] text-[#64748B] w-[14%]"
-                >
-                  <button
-                    type="button"
-                    onClick={() => handleSort('spending')}
-                    className={`inline-flex items-center gap-1.5 uppercase hover:text-[#171923] transition ${styles.focusable}`}
-                    aria-label={`Sort by total spending ${
-                      sortBy === 'spending' && sortOrder === 'asc' ? 'descending' : 'ascending'
-                    }`}
-                  >
-                    <span>Spending</span>
-                    {sortBy === 'spending' ? (
-                      sortOrder === 'asc' ? (
-                        <ArrowUp className="w-3.5 h-3.5 text-[#7C3AED]" aria-hidden="true" />
-                      ) : (
-                        <ArrowDown className="w-3.5 h-3.5 text-[#7C3AED]" aria-hidden="true" />
-                      )
-                    ) : (
-                      <ArrowUpDown className="w-3.5 h-3.5 text-[#CBD5E1]" aria-hidden="true" />
-                    )}
-                  </button>
-                </th>
-
-                {/* Column 5: Registered */}
-                <th
-                  scope="col"
-                  className="px-5 text-[11px] font-semibold uppercase tracking-[0.05em] text-[#64748B] w-[14%]"
-                >
-                  <button
-                    type="button"
-                    onClick={() => handleSort('registered')}
-                    className={`inline-flex items-center gap-1.5 uppercase hover:text-[#171923] transition ${styles.focusable}`}
-                    aria-label={`Sort by registration date ${
-                      sortBy === 'registered' && sortOrder === 'asc' ? 'descending' : 'ascending'
-                    }`}
-                  >
-                    <span>Registered</span>
-                    {sortBy === 'registered' ? (
-                      sortOrder === 'asc' ? (
-                        <ArrowUp className="w-3.5 h-3.5 text-[#7C3AED]" aria-hidden="true" />
-                      ) : (
-                        <ArrowDown className="w-3.5 h-3.5 text-[#7C3AED]" aria-hidden="true" />
-                      )
-                    ) : (
-                      <ArrowUpDown className="w-3.5 h-3.5 text-[#CBD5E1]" aria-hidden="true" />
-                    )}
-                  </button>
-                </th>
-
-                {/* Column 6: Actions */}
-                <th
-                  scope="col"
-                  className="px-5 text-right text-[11px] font-semibold uppercase tracking-[0.05em] text-[#64748B] w-[10%]"
-                >
-                  Actions
-                </th>
-              </tr>
-            </thead>
-
-            <tbody className="divide-y divide-[#E8EAF0]">
-              {paginatedUsers.map((user) => {
-                const name = getUserName(user);
-                const phone = user.phone || user.phone_number;
-                const bookingCount =
-                  bookingCounts[user.id] ?? user.booking_count ?? user.bookings_count ?? 0;
-                const spending =
-                  userSpendings[user.id] ?? user.total_spent ?? user.spending ?? 0;
-                const isMenuOpen = activeMenuId === user.id;
-
-                return (
-                  <tr
-                    key={user.id}
-                    onClick={() => router.push(`/admin/users/${user.id}`)}
-                    className="h-[56px] hover:bg-[#FAF8FF] transition-colors cursor-pointer group"
-                  >
-                    {/* User: Avatar, Name, Email */}
-                    <td className="px-5 py-2">
-                      <div className="flex items-center gap-3">
-                        <div className="relative shrink-0">
-                        <div className="relative w-9 h-9 rounded-full shrink-0 bg-[#F3E8FF] text-[#7C3AED] flex items-center justify-center font-semibold text-[13px] border border-[#E9D5FF] overflow-hidden">
-                          <UserRound className="w-[18px] h-[18px]" aria-hidden="true" />
-                          {user.avatar_url && (
-                            <img
-                              src={user.avatar_url}
-                              alt=""
-                              referrerPolicy="no-referrer"
-                              className="absolute inset-0 w-full h-full object-cover"
-                              onError={(e) => {
-                                (e.currentTarget as HTMLImageElement).style.display = 'none';
-                              }}
-                            />
-                          )}
-                        </div>
-                        {user.google_linked && <GoogleBadge signedUp={!!user.google_signup} />}
-                        </div>
-                        <div className="min-w-0">
-                          <Link
-                            href={`/admin/users/${user.id}`}
-                            onClick={(e) => e.stopPropagation()}
-                            className="block truncate text-[14px] font-semibold text-[#171923] hover:text-[#7C3AED] transition-colors"
-                          >
-                            {name}
-                          </Link>
-                          <div className="truncate text-[12px] text-[#64748B]">
-                            {user.email || '—'}
-                          </div>
-                        </div>
-                      </div>
-                    </td>
-
-                    {/* Phone */}
-                    <td className="px-5 py-2">
-                      <span className="text-[13px] text-[#171923] whitespace-nowrap">
-                        {formatPhone(phone)}
-                      </span>
-                    </td>
-
-                    {/* Bookings */}
-                    <td className="px-5 py-2">
-                      <span
-                        className={`inline-flex items-center justify-center min-w-[28px] h-6 px-2 text-[12px] font-medium rounded-full ${
-                          bookingCount > 0
-                            ? 'bg-[#F3E8FF] text-[#7C3AED] font-semibold'
-                            : 'bg-[#F1F5F9] text-[#64748B]'
-                        }`}
+                    return (
+                      <tr
+                        key={user.id}
+                        onClick={() => router.push(`/admin/users/${user.id}`)}
+                        className={`group h-[64px] cursor-pointer border-b border-[#F1F2F6] transition-colors last:border-0 hover:bg-[#FAF8FF] ${isMenuOpen ? 'bg-[#FAF8FF]' : ''}`}
                       >
-                        {bookingCount}
-                      </span>
-                    </td>
-
-                    {/* Spending */}
-                    <td className="px-5 py-2">
-                      <span
-                        className={`text-[13px] whitespace-nowrap ${
-                          spending > 0
-                            ? 'font-semibold text-[#171923]'
-                            : 'font-normal text-[#94A3B8]'
-                        }`}
-                      >
-                        {formatCurrency(spending)}
-                      </span>
-                    </td>
-
-                    {/* Registered */}
-                    <td className="px-5 py-2">
-                      <span className="text-[13px] text-[#64748B] whitespace-nowrap">
-                        {formatRegistrationDate(user.created_at)}
-                      </span>
-                    </td>
-
-                    {/* Actions */}
-                    <td className="px-5 py-2 text-right">
-                      <div
-                        className="relative inline-flex items-center justify-end gap-1.5"
-                        data-menu-container
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        {/* View Profile Link */}
-                        <Link
-                          href={`/admin/users/${user.id}`}
-                          className={`inline-flex items-center gap-1 px-2.5 py-1 text-[12px] font-semibold text-[#7C3AED] bg-[#F3E8FF]/70 hover:bg-[#F3E8FF] rounded-lg transition ${styles.focusable}`}
-                          aria-label={`View ${name}'s profile`}
-                        >
-                          <span>View</span>
-                        </Link>
-
-                        {/* Three-Dot Menu Button */}
-                        <div className="relative">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setActiveMenuId((prev) => (prev === user.id ? null : user.id))
-                            }
-                            aria-expanded={isMenuOpen}
-                            aria-haspopup="menu"
-                            aria-label={`More actions for ${name}`}
-                            className={`p-1.5 text-[#94A3B8] hover:text-[#171923] hover:bg-[#F1F5F9] rounded-lg transition ${styles.focusable}`}
-                          >
-                            <MoreVertical className="w-4 h-4" aria-hidden="true" />
-                          </button>
-
-                          {/* Action Dropdown Menu */}
-                          {isMenuOpen && (
-                            <div
-                              role="menu"
-                              aria-orientation="vertical"
-                              className={`absolute right-0 top-full mt-1 w-44 z-40 bg-white rounded-xl border border-[#E8EAF0] ${styles.popoverShadow} py-1 text-left animate-in fade-in zoom-in-95 duration-100`}
-                            >
+                        <td className="py-2.5 pl-5 pr-3">
+                          <div className="flex items-center gap-3">
+                            {renderAvatar(user, 'sm')}
+                            <div className="min-w-0">
                               <Link
                                 href={`/admin/users/${user.id}`}
-                                role="menuitem"
-                                tabIndex={0}
-                                className="flex items-center gap-2 px-3 py-2 text-[12px] font-medium text-[#171923] hover:bg-[#F8F9FC] transition"
+                                onClick={(e) => e.stopPropagation()}
+                                className="block max-w-[320px] truncate text-[14px] font-semibold text-[#171923] transition-colors hover:text-[#7C3AED]"
                               >
-                                <ExternalLink className="w-3.5 h-3.5 text-[#64748B]" />
-                                <span>View profile</span>
+                                {name}
                               </Link>
-
-                              <button
-                                type="button"
-                                role="menuitem"
-                                tabIndex={0}
-                                onClick={() => {
-                                  navigator.clipboard?.writeText(user.id);
-                                  showToast('User ID copied to clipboard');
-                                  setActiveMenuId(null);
-                                }}
-                                className="w-full flex items-center gap-2 px-3 py-2 text-[12px] font-medium text-[#171923] hover:bg-[#F8F9FC] transition text-left"
-                              >
-                                <Copy className="w-3.5 h-3.5 text-[#64748B]" />
-                                <span>Copy user ID</span>
-                              </button>
-
-                              {user.email && (
-                                <button
-                                  type="button"
-                                  role="menuitem"
-                                  tabIndex={0}
-                                  onClick={() => {
-                                    navigator.clipboard?.writeText(user.email || '');
-                                    showToast('Email address copied');
-                                    setActiveMenuId(null);
-                                  }}
-                                  className="w-full flex items-center gap-2 px-3 py-2 text-[12px] font-medium text-[#171923] hover:bg-[#F8F9FC] transition text-left"
-                                >
-                                  <Mail className="w-3.5 h-3.5 text-[#64748B]" />
-                                  <span>Copy email</span>
-                                </button>
-                              )}
-
-                              {phone && (
-                                <a
-                                  href={`https://wa.me/91${String(phone).replace(/\D/g, '').slice(-10)}`}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  role="menuitem"
-                                  tabIndex={0}
-                                  className="flex items-center gap-2 px-3 py-2 text-[12px] font-medium text-[#171923] hover:bg-[#F8F9FC] transition"
-                                >
-                                  <MessageCircle className="w-3.5 h-3.5 text-emerald-600" />
-                                  <span>WhatsApp</span>
-                                </a>
-                              )}
+                              <div className="max-w-[320px] truncate text-[12.5px] text-[#6B6F7D]">{user.email || '—'}</div>
                             </div>
+                          </div>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          {phone ? (
+                            <span className="whitespace-nowrap text-[13px] tabular-nums text-[#33363F]">{prettyPhone(phone)}</span>
+                          ) : (
+                            <span className="text-[13px] text-[#B0B4BF]">—</span>
                           )}
-                        </div>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Mobile View: Compact User Cards (< 768px) */}
-        <div className="block md:hidden divide-y divide-[#E8EAF0]">
-          {paginatedUsers.map((user) => {
-            const name = getUserName(user);
-            const phone = user.phone || user.phone_number;
-            const bookingCount =
-              bookingCounts[user.id] ?? user.booking_count ?? user.bookings_count ?? 0;
-            const spending =
-              userSpendings[user.id] ?? user.total_spent ?? user.spending ?? 0;
-            const isMenuOpen = activeMenuId === user.id;
-
-            return (
-              <div
-                key={user.id}
-                onClick={() => router.push(`/admin/users/${user.id}`)}
-                className="p-4 hover:bg-[#FAF8FF] transition-colors cursor-pointer space-y-3"
-              >
-                {/* Top Row: Avatar + Name & Email */}
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="relative shrink-0">
-                    <div className="relative w-10 h-10 rounded-full shrink-0 bg-[#F3E8FF] text-[#7C3AED] flex items-center justify-center font-semibold text-[14px] border border-[#E9D5FF] overflow-hidden">
-                      <UserRound className="w-5 h-5" aria-hidden="true" />
-                      {user.avatar_url && (
-                        <img
-                          src={user.avatar_url}
-                          alt=""
-                          referrerPolicy="no-referrer"
-                          className="absolute inset-0 w-full h-full object-cover"
-                          onError={(e) => {
-                            (e.currentTarget as HTMLImageElement).style.display = 'none';
-                          }}
-                        />
-                      )}
-                    </div>
-                    {user.google_linked && <GoogleBadge signedUp={!!user.google_signup} />}
-                    </div>
-                    <div className="min-w-0">
-                      <Link
-                        href={`/admin/users/${user.id}`}
-                        onClick={(e) => e.stopPropagation()}
-                        className="block truncate text-[14px] font-semibold text-[#171923] hover:text-[#7C3AED]"
-                      >
-                        {name}
-                      </Link>
-                      <div className="truncate text-[12px] text-[#64748B]">
-                        {user.email || '—'}
-                      </div>
-                    </div>
-                  </div>
-
-                  <span
-                    className={`inline-flex items-center justify-center min-w-[28px] h-6 px-2 text-[12px] font-medium rounded-full ${
-                      bookingCount > 0
-                        ? 'bg-[#F3E8FF] text-[#7C3AED] font-semibold'
-                        : 'bg-[#F1F5F9] text-[#64748B]'
-                    }`}
-                  >
-                    {bookingCount} {bookingCount === 1 ? 'booking' : 'bookings'}
-                  </span>
-                </div>
-
-                {/* Info Grid: Phone, Spending & Registration date */}
-                <div className="grid grid-cols-2 gap-2 text-[12px] pt-1">
-                  <div className="flex items-center gap-1.5 text-[#64748B]">
-                    <Phone className="w-3.5 h-3.5 text-[#94A3B8]" aria-hidden="true" />
-                    <span className="truncate text-[#171923]">{formatPhone(phone)}</span>
-                  </div>
-
-                  <div className="flex items-center gap-1.5 text-[#64748B]">
-                    <IndianRupee className="w-3.5 h-3.5 text-[#94A3B8]" aria-hidden="true" />
-                    <span>
-                      Spent: <strong className="text-[#171923]">{formatCurrency(spending)}</strong>
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-1.5 text-[#64748B] col-span-2">
-                    <Calendar className="w-3.5 h-3.5 text-[#94A3B8]" aria-hidden="true" />
-                    <span>Registered {formatRegistrationDate(user.created_at)}</span>
-                  </div>
-                </div>
-
-                {/* Bottom Row Actions */}
-                <div
-                  className="flex items-center justify-between pt-2 border-t border-[#F1F5F9]"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <Link
-                    href={`/admin/users/${user.id}`}
-                    className={`inline-flex items-center justify-center px-3 py-1.5 min-h-[36px] text-[12px] font-semibold text-[#7C3AED] bg-[#F3E8FF] hover:bg-[#E9D5FF] rounded-lg transition ${styles.focusable}`}
-                    aria-label={`View profile for ${name}`}
-                  >
-                    View Details
-                  </Link>
-
-                  <div className="relative" data-menu-container>
-                    <button
-                      type="button"
-                      onClick={() => setActiveMenuId((prev) => (prev === user.id ? null : user.id))}
-                      aria-expanded={isMenuOpen}
-                      aria-haspopup="menu"
-                      aria-label={`Actions for ${name}`}
-                      className={`p-2 min-h-[36px] min-w-[36px] flex items-center justify-center text-[#64748B] hover:text-[#171923] hover:bg-[#F1F5F9] rounded-lg transition ${styles.focusable}`}
-                    >
-                      <MoreVertical className="w-4 h-4" aria-hidden="true" />
-                    </button>
-
-                    {isMenuOpen && (
-                      <div
-                        role="menu"
-                        className={`absolute right-0 bottom-full mb-1 w-48 z-40 bg-white rounded-xl border border-[#E8EAF0] ${styles.popoverShadow} py-1 animate-in fade-in zoom-in-95 duration-100`}
-                      >
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            navigator.clipboard?.writeText(user.id);
-                            showToast('User ID copied');
-                            setActiveMenuId(null);
-                          }}
-                          className="w-full flex items-center gap-2 px-3 py-2 text-[12px] font-medium text-[#171923] hover:bg-[#F8F9FC]"
-                        >
-                          <Copy className="w-3.5 h-3.5 text-[#64748B]" />
-                          <span>Copy user ID</span>
-                        </button>
-
-                        {user.email && (
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              navigator.clipboard?.writeText(user.email || '');
-                              showToast('Email address copied');
-                              setActiveMenuId(null);
-                            }}
-                            className="w-full flex items-center gap-2 px-3 py-2 text-[12px] font-medium text-[#171923] hover:bg-[#F8F9FC]"
-                          >
-                            <Mail className="w-3.5 h-3.5 text-[#64748B]" />
-                            <span>Copy email</span>
-                          </button>
-                        )}
-
-                        {phone && (
-                          <a
-                            href={`https://wa.me/91${String(phone).replace(/\D/g, '').slice(-10)}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            role="menuitem"
-                            className="flex items-center gap-2 px-3 py-2 text-[12px] font-medium text-[#171923] hover:bg-[#F8F9FC]"
-                          >
-                            <MessageCircle className="w-3.5 h-3.5 text-emerald-600" />
-                            <span>WhatsApp</span>
-                          </a>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Empty State */}
-        {sortedUsers.length === 0 && (
-          <div className="text-center py-14 px-4">
-            <div className="w-12 h-12 rounded-full bg-[#F3E8FF] text-[#7C3AED] flex items-center justify-center mx-auto mb-3">
-              <UserIcon className="w-6 h-6" aria-hidden="true" />
-            </div>
-            <h3 className="text-[15px] font-semibold text-[#171923]">No registered users found</h3>
-            <p className="mt-1 text-[13px] text-[#64748B] max-w-sm mx-auto">
-              {searchTerm || hasActiveAdvancedFilters
-                ? 'No customers match the current search or filter criteria. Try adjusting or clearing your filters.'
-                : 'No users have registered on the platform yet.'}
-            </p>
-            {(searchTerm || hasActiveAdvancedFilters || chipFilter !== 'all') && (
-              <button
-                type="button"
-                onClick={resetAllFilters}
-                className={`mt-4 inline-flex items-center gap-1.5 px-3.5 py-2 bg-white text-[#7C3AED] border border-[#DDD6FE] hover:bg-[#F3E8FF]/30 rounded-xl text-[13px] font-medium transition ${styles.focusable}`}
-              >
-                <X className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Reset all filters</span>
-              </button>
-            )}
-          </div>
-        )}
-
-        {/* Pagination Section */}
-        {showPagination && sortedUsers.length > 0 && (
-          <nav
-            aria-label="Users pagination"
-            className="flex flex-col sm:flex-row gap-3 items-center justify-between px-5 py-3.5 border-t border-[#E8EAF0] bg-white"
-          >
-            {/* Info text */}
-            <p className="text-[13px] text-[#64748B]">
-              Showing{' '}
-              <span className="font-semibold text-[#171923]">{pageStartIndex + 1}</span>–
-              <span className="font-semibold text-[#171923]">
-                {Math.min(pageStartIndex + PAGE_SIZE, sortedUsers.length)}
-              </span>{' '}
-              of <span className="font-semibold text-[#171923]">{sortedUsers.length}</span> users
-            </p>
-
-            {/* Pagination Controls */}
-            <div className="flex items-center gap-1.5">
-              {/* Previous Page Button */}
-              <button
-                type="button"
-                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                disabled={safePage === 1}
-                aria-label="Go to previous page"
-                className={`inline-flex items-center justify-center h-8 px-2.5 text-[12px] font-medium rounded-lg border transition ${
-                  safePage === 1
-                    ? 'border-[#E8EAF0] text-[#CBD5E1] cursor-not-allowed bg-[#F8F9FC]'
-                    : 'border-[#E8EAF0] text-[#171923] hover:border-[#7C3AED] hover:text-[#7C3AED] bg-white'
-                } ${styles.focusable}`}
-              >
-                <ChevronLeft className="w-4 h-4 mr-1" aria-hidden="true" />
-                <span>Previous</span>
-              </button>
-
-              {/* Page Number Buttons */}
-              <div className="flex items-center gap-1">
-                {paginationRange.map((pageItem, idx) => {
-                  if (typeof pageItem === 'string') {
-                    return (
-                      <span
-                        key={`ellipsis-${idx}`}
-                        className="w-8 text-center text-[12px] text-[#94A3B8]"
-                      >
-                        …
-                      </span>
+                        </td>
+                        <td className="px-3 py-2.5 text-center">
+                          <span className={`inline-flex h-6 min-w-[28px] items-center justify-center rounded-full px-2 text-[12px] font-semibold tabular-nums ${bookingCount > 0 ? 'bg-[#F1EAFF] text-[#6D28D9]' : 'bg-[#F1F3F7] text-[#9AA1AF]'}`}>
+                            {bookingCount}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2.5 text-right">
+                          <span className={`whitespace-nowrap text-[13px] tabular-nums ${spending > 0 ? 'font-semibold text-[#171923]' : 'text-[#B0B4BF]'}`}>{formatCurrency(spending)}</span>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <div className="whitespace-nowrap text-[13px] tabular-nums text-[#33363F]">{formatRegistrationDate(user.created_at)}</div>
+                          <div className="text-[11.5px] text-[#9AA1AF]">{joinedAgo(user.created_at)}</div>
+                        </td>
+                        <td className="pr-4 text-right">
+                          <div className="relative inline-flex" data-menu-container onClick={(e) => e.stopPropagation()}>
+                            <button
+                              type="button"
+                              onClick={() => setActiveMenuId((prev) => (prev === user.id ? null : user.id))}
+                              aria-expanded={isMenuOpen}
+                              aria-haspopup="menu"
+                              aria-label={`More actions for ${name}`}
+                              className={`flex h-8 w-8 items-center justify-center rounded-lg text-[#8A8D99] transition hover:bg-[#F1EAFF] hover:text-[#6D28D9] ${isMenuOpen ? 'bg-[#F1EAFF] text-[#6D28D9] opacity-100' : 'opacity-60 group-hover:opacity-100'} ${styles.focusable}`}
+                            >
+                              <MoreVertical className="h-4 w-4" aria-hidden="true" />
+                            </button>
+                            {isMenuOpen && (
+                              <div role="menu" className={`${styles.pop} absolute right-0 top-full z-40 mt-1 w-48 rounded-xl border border-[#E8EAF0] bg-white p-1 text-left shadow-[0_16px_48px_rgba(23,23,28,0.14)]`}>
+                                <MenuLink href={`/admin/users/${user.id}`} icon={<ExternalLink className="h-3.5 w-3.5" />}>View profile</MenuLink>
+                                <MenuButton icon={<Copy className="h-3.5 w-3.5" />} onClick={() => { navigator.clipboard?.writeText(user.id); showToast('User ID copied'); setActiveMenuId(null); }}>Copy user ID</MenuButton>
+                                {user.email && (
+                                  <MenuButton icon={<Mail className="h-3.5 w-3.5" />} onClick={() => { navigator.clipboard?.writeText(user.email || ''); showToast('Email copied'); setActiveMenuId(null); }}>Copy email</MenuButton>
+                                )}
+                                {phone && (
+                                  <MenuLink href={`https://wa.me/91${String(phone).replace(/\D/g, '').slice(-10)}`} external icon={<MessageCircle className="h-3.5 w-3.5 text-emerald-600" />}>WhatsApp</MenuLink>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
                     );
-                  }
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
 
-                  const isCurrent = safePage === pageItem;
-                  return (
+          {sortedUsers.length === 0 && <EmptyUsers filtered={anyFilter} onReset={resetAllFilters} />}
+
+          {showPagination && sortedUsers.length > 0 && (
+            <nav aria-label="Users pagination" className="flex items-center justify-between gap-3 border-t border-[#EEF0F4] px-5 py-3">
+              <p className="text-[13px] text-[#6B6F7D]">
+                <span className="font-semibold tabular-nums text-[#171923]">{(pageStartIndex + 1).toLocaleString('en-IN')}–{Math.min(pageStartIndex + PAGE_SIZE, sortedUsers.length).toLocaleString('en-IN')}</span>
+                {' '}of <span className="font-semibold tabular-nums text-[#171923]">{sortedUsers.length.toLocaleString('en-IN')}</span>
+              </p>
+              <div className="flex items-center gap-1">
+                <PageButton disabled={safePage === 1} onClick={() => setCurrentPage((p) => Math.max(1, p - 1))} label="Previous page">
+                  <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                </PageButton>
+                {paginationRange.map((pageItem, idx) =>
+                  typeof pageItem === 'string' ? (
+                    <span key={`ellipsis-${idx}`} className="w-8 text-center text-[12px] text-[#9AA1AF]">…</span>
+                  ) : (
                     <button
                       key={pageItem}
                       type="button"
                       onClick={() => setCurrentPage(pageItem)}
-                      aria-current={isCurrent ? 'page' : undefined}
+                      aria-current={safePage === pageItem ? 'page' : undefined}
                       aria-label={`Page ${pageItem}`}
-                      className={`min-w-[32px] h-8 px-2 text-[12px] font-medium rounded-lg transition ${
-                        isCurrent
-                          ? 'bg-[#7C3AED] text-white font-semibold shadow-sm'
-                          : 'bg-white text-[#64748B] hover:text-[#171923] hover:bg-[#F8F9FC] border border-[#E8EAF0]'
+                      className={`h-8 min-w-[32px] rounded-lg px-2 text-[12.5px] font-semibold tabular-nums transition active:scale-95 ${
+                        safePage === pageItem ? 'bg-[#7C3AED] text-white shadow-[0_4px_10px_rgba(124,58,237,0.25)]' : 'text-[#4B5060] hover:bg-[#F3F0FB] hover:text-[#171923]'
                       } ${styles.focusable}`}
                     >
                       {pageItem}
                     </button>
-                  );
-                })}
+                  ),
+                )}
+                <PageButton disabled={safePage === totalPages} onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))} label="Next page">
+                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                </PageButton>
               </div>
+            </nav>
+          )}
+        </section>
 
-              {/* Next Page Button */}
+        {/* Phone empty state */}
+        {sortedUsers.length === 0 && (
+          <div className="overflow-hidden rounded-2xl border border-[#E8EAF0] bg-white md:hidden">
+            <EmptyUsers filtered={anyFilter} onReset={resetAllFilters} />
+          </div>
+        )}
+      </div>
+
+      {/* ── Phone: filter & sort sheet ─────────────── */}
+      {isFilterOpen && (
+        <div
+          data-filter-sheet
+          className={`${styles.backdrop} fixed inset-0 z-50 flex items-end bg-[#0F1020]/45 backdrop-blur-[3px] md:hidden`}
+          data-closing={sheetClosing ? '' : undefined}
+          onMouseDown={closeFilters}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Sort and filter users"
+        >
+          <div
+            className={`${styles.sheet} max-h-[88dvh] w-full overflow-y-auto overscroll-contain rounded-t-[28px] bg-white pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-12px_48px_rgba(15,16,32,0.18)]`}
+            data-closing={sheetClosing ? '' : undefined}
+            onMouseDown={(e) => e.stopPropagation()}
+          >
+            <div className="sticky top-0 z-10 bg-white px-5 pb-3 pt-2.5">
+              <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-[#DADCE5]" aria-hidden="true" />
+              <div className="flex items-center justify-between">
+                <h2 className="text-[17px] font-semibold text-[#171923]">Sort & filter</h2>
+                <button type="button" onClick={closeFilters} className="flex h-9 w-9 items-center justify-center rounded-full bg-[#F4F5F8] text-[#4B5060] transition active:scale-90" aria-label="Close">
+                  <X className="h-[18px] w-[18px]" />
+                </button>
+              </div>
+            </div>
+            <div className="space-y-6 px-5 pt-1">
+              <div>
+                <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#8A8D99]">Sort by</p>
+                <div className="overflow-hidden rounded-2xl border border-[#EEF0F4]">
+                  {SORT_OPTIONS.map((o) => {
+                    const active = activeSort === o;
+                    return (
+                      <button
+                        key={o.label}
+                        type="button"
+                        onClick={() => {
+                          setSortBy(o.field);
+                          setSortOrder(o.order);
+                          setCurrentPage(1);
+                        }}
+                        className="flex h-12 w-full items-center justify-between border-b border-[#F3F4F7] px-4 text-left text-[15px] text-[#171923] transition last:border-0 active:bg-[#F6F3FF]"
+                      >
+                        <span className={active ? 'font-semibold text-[#6D28D9]' : ''}>{o.label}</span>
+                        {active && <Check className="h-4 w-4 text-[#7C3AED]" aria-hidden="true" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              {filterFields}
+            </div>
+            <div className="sticky bottom-0 mt-6 flex gap-2 border-t border-[#EEF0F4] bg-white px-5 pt-3">
               <button
                 type="button"
-                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                disabled={safePage === totalPages}
-                aria-label="Go to next page"
-                className={`inline-flex items-center justify-center h-8 px-2.5 text-[12px] font-medium rounded-lg border transition ${
-                  safePage === totalPages
-                    ? 'border-[#E8EAF0] text-[#CBD5E1] cursor-not-allowed bg-[#F8F9FC]'
-                    : 'border-[#E8EAF0] text-[#171923] hover:border-[#7C3AED] hover:text-[#7C3AED] bg-white'
-                } ${styles.focusable}`}
+                onClick={() => {
+                  setDateFilter('all');
+                  setBookingFilter('all');
+                  setChipFilter('all');
+                  setSortBy('registered');
+                  setSortOrder('desc');
+                  setCurrentPage(1);
+                }}
+                className="h-12 flex-1 rounded-xl border border-[#E5E7EE] text-[15px] font-semibold text-[#171923] transition active:scale-[0.98]"
               >
-                <span>Next</span>
-                <ChevronRight className="w-4 h-4 ml-1" aria-hidden="true" />
+                Reset
+              </button>
+              <button
+                type="button"
+                onClick={closeFilters}
+                className="h-12 flex-[2] rounded-xl bg-[#7C3AED] text-[15px] font-semibold text-white shadow-[0_6px_16px_rgba(124,58,237,0.3)] transition active:scale-[0.98]"
+              >
+                Show {sortedUsers.length.toLocaleString('en-IN')} users
               </button>
             </div>
-          </nav>
-        )}
-      </section>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const SORT_OPTIONS: Array<{ field: SortField; order: SortOrder; label: string; short: string }> = [
+  { field: 'registered', order: 'desc', label: 'Newest first', short: 'Newest' },
+  { field: 'registered', order: 'asc', label: 'Oldest first', short: 'Oldest' },
+  { field: 'name', order: 'asc', label: 'Name A–Z', short: 'A–Z' },
+  { field: 'bookings', order: 'desc', label: 'Most bookings', short: 'Bookings' },
+  { field: 'spending', order: 'desc', label: 'Top spenders', short: 'Spend' },
+];
+
+const DATE_OPTIONS: Array<{ value: DateFilter; label: string }> = [
+  { value: 'all', label: 'Any time' },
+  { value: '7d', label: '7 days' },
+  { value: '30d', label: '30 days' },
+  { value: '90d', label: '90 days' },
+  { value: 'this_year', label: 'This year' },
+];
+
+const BOOKING_OPTIONS: Array<{ value: BookingFilter; label: string }> = [
+  { value: 'all', label: 'Any' },
+  { value: 'none', label: 'None' },
+  { value: 'has', label: '1 or more' },
+  { value: 'multiple', label: '2 or more' },
+];
+
+function initials(user: UserProfile): string {
+  const name = getUserName(user);
+  if (name === 'Unnamed User') return (user.email || '?').charAt(0).toUpperCase();
+  return name.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p.charAt(0).toUpperCase()).join('');
+}
+
+function prettyPhone(phone: string): string {
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length >= 10) {
+    const last = digits.slice(-10);
+    return `+91 ${last.slice(0, 5)} ${last.slice(5)}`;
+  }
+  return phone.trim();
+}
+
+function joinedAgo(date: string | null | undefined): string {
+  if (!date) return '—';
+  const t = new Date(date).getTime();
+  if (isNaN(t)) return '—';
+  const days = Math.floor((Date.now() - t) / 86400000);
+  if (days <= 0) return 'today';
+  if (days === 1) return 'yesterday';
+  if (days < 30) return `${days} days ago`;
+  const months = Math.floor(days / 30.44);
+  if (months < 12) return months === 1 ? '1 month ago' : `${months} months ago`;
+  const years = Math.floor(days / 365.25);
+  return years === 1 ? '1 year ago' : `${years} years ago`;
+}
+
+const STAT_TONES = {
+  violet: 'bg-[#F1EAFF] text-[#7C3AED]',
+  emerald: 'bg-emerald-50 text-emerald-600',
+  amber: 'bg-amber-50 text-amber-600',
+  blue: 'bg-sky-50 text-sky-600',
+} as const;
+
+function StatCard({ icon, tone, label, value, sub }: { icon: React.ReactNode; tone: keyof typeof STAT_TONES; label: string; value: string; sub: string }) {
+  return (
+    <div className="min-w-[156px] shrink-0 snap-start rounded-2xl border border-[#E8EAF0] bg-white p-3.5 shadow-[0_8px_24px_rgba(23,23,28,0.04)] sm:min-w-0 sm:p-4">
+      <div className="flex items-center gap-2">
+        <span className={`flex h-8 w-8 items-center justify-center rounded-[10px] [&>svg]:h-4 [&>svg]:w-4 ${STAT_TONES[tone]}`}>{icon}</span>
+        <span className="truncate text-[12px] font-medium text-[#6B6F7D]">{label}</span>
+      </div>
+      <p className="mt-2.5 truncate text-[22px] font-bold leading-none tracking-[-0.02em] tabular-nums text-[#171923]">{value}</p>
+      <p className="mt-1.5 truncate text-[11.5px] text-[#8A8D99]">{sub}</p>
+    </div>
+  );
+}
+
+function MenuButton({ icon, children, onClick }: { icon: React.ReactNode; children: React.ReactNode; onClick: () => void }) {
+  return (
+    <button type="button" role="menuitem" onClick={onClick} className="flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] font-medium text-[#171923] transition hover:bg-[#F5F1FF] hover:text-[#6D28D9]">
+      <span className="text-[#8A8D99]">{icon}</span>
+      {children}
+    </button>
+  );
+}
+
+function MenuLink({ href, icon, children, external = false }: { href: string; icon: React.ReactNode; children: React.ReactNode; external?: boolean }) {
+  return (
+    <a
+      href={href}
+      role="menuitem"
+      {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
+      className="flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-[13px] font-medium text-[#171923] transition hover:bg-[#F5F1FF] hover:text-[#6D28D9]"
+    >
+      <span className="text-[#8A8D99]">{icon}</span>
+      {children}
+    </a>
+  );
+}
+
+function PageButton({ disabled, onClick, label, children }: { disabled: boolean; onClick: () => void; label: string; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={label}
+      className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E5E7EE] text-[#4B5060] transition hover:border-[#C9B5FF] hover:text-[#6D28D9] active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-[#E5E7EE] disabled:hover:text-[#4B5060]"
+    >
+      {children}
+    </button>
+  );
+}
+
+function EmptyUsers({ filtered, onReset }: { filtered: boolean; onReset: () => void }) {
+  return (
+    <div className="px-4 py-14 text-center">
+      <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#F1EAFF] text-[#7C3AED]">
+        <UserIcon className="h-6 w-6" aria-hidden="true" />
+      </div>
+      <h3 className="text-[15px] font-semibold text-[#171923]">{filtered ? 'No matching users' : 'No users yet'}</h3>
+      <p className="mx-auto mt-1 max-w-sm text-[13px] text-[#6B6F7D]">
+        {filtered ? 'Try a different search or clear the filters.' : 'People who sign up will show up here.'}
+      </p>
+      {filtered && (
+        <button
+          type="button"
+          onClick={onReset}
+          className="mt-4 inline-flex h-10 items-center gap-1.5 rounded-xl border border-[#DDD6FE] bg-white px-4 text-[13px] font-semibold text-[#6D28D9] transition hover:bg-[#F5F1FF] active:scale-95"
+        >
+          <X className="h-3.5 w-3.5" aria-hidden="true" />
+          Clear filters
+        </button>
+      )}
     </div>
   );
 }

@@ -47,3 +47,24 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ── Motion & app-style helpers ─────────────────────────── */
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fadeOut { from { opacity: 1; } to { opacity: 0; } }
+@keyframes sheetIn { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes sheetOut { from { transform: none; } to { transform: translateY(100%); } }
+@keyframes popIn { from { opacity: 0; transform: translateY(-4px) scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes toastIn { from { opacity: 0; transform: translateY(10px) scale(.97); } to { opacity: 1; transform: none; } }
+
+.rise { animation: rise .42s cubic-bezier(.2,.8,.2,1) both; }
+.fade { animation: fadeIn .25s ease both; }
+.backdrop { animation: fadeIn .2s ease both; }
+.backdrop[data-closing] { animation: fadeOut .18s ease both; }
+.sheet { animation: sheetIn .32s cubic-bezier(.2,.8,.2,1) both; }
+.sheet[data-closing] { animation: sheetOut .2s ease-in both; }
+.pop { transform-origin: top right; animation: popIn .16s cubic-bezier(.2,.8,.2,1) both; }
+.toast { animation: toastIn .28s cubic-bezier(.2,.8,.2,1) both; }
+
+.noScrollbar { scrollbar-width: none; }
+.noScrollbar::-webkit-scrollbar { display: none; }

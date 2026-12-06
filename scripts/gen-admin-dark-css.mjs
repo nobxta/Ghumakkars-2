@@ -81,6 +81,9 @@ function darken(kind, color, shade) {
     if (kind === 'text') {
       if (l < 0.3) return ['#eef2f7', 1];
       if (l < 0.7 && s > 0.3) return [hslHex(h, Math.min(s, 0.85), 0.76), 1];
+      // Mid greys (secondary text) would vanish on a dark surface: lift them.
+      if (l < 0.42) return [N_TEXT[600], 1];
+      if (l < 0.6) return [N_TEXT[500], 1];
       return null;
     }
     if (l < 0.8) return null;

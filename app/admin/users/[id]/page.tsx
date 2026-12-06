@@ -79,6 +79,8 @@ const PAGE_STYLES = `
 .ud-menu { transform-origin: top right; animation: ud-menu .16s ${EASE} both; }
 .ud-toast { animation: ud-pop-in .3s ${EASE} both; }
 .ud-skel { background: linear-gradient(90deg,#ECEDF2 0%,#F6F7FA 40%,#ECEDF2 80%); background-size: 200% 100%; animation: ud-shimmer 1.4s linear infinite; }
+html[data-admin-theme="dark"] .ud-skel { background-image: linear-gradient(90deg,rgb(255 255 255/.05) 0%,rgb(255 255 255/.1) 40%,rgb(255 255 255/.05) 80%); }
+html[data-admin-theme="dark"] .ud-toast-surface { box-shadow: 0 0 0 1px rgb(255 255 255/.08), 0 16px 48px rgb(0 0 0/.5); background-color: #1f2734; }
 @media (prefers-reduced-motion: reduce) {
   .ud-rise, .ud-fade, .ud-backdrop, .ud-sheet, .ud-menu, .ud-toast, .ud-skel { animation: none !important; }
 }
@@ -1748,7 +1750,7 @@ export default function AdminUserDetailsPage() {
         <div
           key={actionMessage.text}
           role={actionMessage.type === 'error' ? 'alert' : 'status'}
-          className="ud-toast fixed inset-x-3 bottom-[max(1rem,env(safe-area-inset-bottom))] z-[70] mx-auto flex max-w-sm items-center gap-3 rounded-2xl bg-[#17171C] py-3 pl-3.5 pr-2 text-sm font-medium text-white shadow-[0_16px_48px_rgba(15,16,32,0.28)] sm:inset-x-auto sm:bottom-6 sm:right-6"
+          className="ud-toast ud-toast-surface fixed inset-x-3 bottom-[max(1rem,env(safe-area-inset-bottom))] z-[70] mx-auto flex max-w-sm items-center gap-3 rounded-2xl bg-[#17171C] py-3 pl-3.5 pr-2 text-sm font-medium text-white shadow-[0_16px_48px_rgba(15,16,32,0.28)] sm:inset-x-auto sm:bottom-6 sm:right-6"
         >
           <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${actionMessage.type === 'success' ? 'bg-green-500/20 text-green-400' : 'bg-red-500/20 text-red-400'}`}>
             {actionMessage.type === 'success' ? <CheckCircle className="h-4 w-4" /> : <XCircle className="h-4 w-4" />}
