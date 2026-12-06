@@ -45,6 +45,8 @@ function shouldHideBottomNav(p: string): boolean {
   // Hide on trip detail too — the sticky Book Now bar already lives there
   if (/^\/trips\/[^/]+\/?$/.test(p)) return true;
   if (p.startsWith('/booking-success')) return true;
+  // Edit profile has its own fixed Save bar; delete account is a focused flow.
+  if (p.startsWith('/profile/edit') || p.startsWith('/profile/delete')) return true;
   return false;
 }
 

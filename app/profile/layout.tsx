@@ -1,0 +1,15 @@
+import type { Viewport } from 'next';
+
+// App-style screen: viewport-fit=cover lets the app bar and the bottom tab bar
+// use the safe-area insets (notch / home indicator) on phones and installed PWAs.
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  maximumScale: 5,
+  viewportFit: 'cover',
+  themeColor: '#F6F5FB',
+};
+
+export default function ProfileLayout({ children }: { children: React.ReactNode }) {
+  return children;
+}

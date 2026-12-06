@@ -462,3 +462,14 @@ html {
   .bk-content { --bk-top: 104px; --bk-bottom: 64px; }
   .bk-toast-wrap { top: auto; bottom: 24px; justify-content: flex-end; padding-right: 24px; }
 }
+
+/* ───────── App screens (bookings, profile, wallet, referral) ───────── */
+/* Bottom padding that clears the mobile tab bar / a fixed action bar. */
+.app-pb-tab { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 88px); }
+.app-pb-bar { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 104px); }
+@media (min-width: 768px) {
+  .app-pb-tab, .app-pb-bar { padding-bottom: 64px; }
+}
+/* Opacity only: a transform here would trap fixed bars/toasts inside the screen. */
+.app-in { animation: bk-fade 0.24s ease-out both; }
+@media (prefers-reduced-motion: reduce) { .app-in { animation: none; } }

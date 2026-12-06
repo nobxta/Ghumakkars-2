@@ -35,49 +35,65 @@ const repeat = (n: number) => Array.from({ length: n }, (_, i) => i);
 
 /* ═══════════════════════════ Customer pages ═══════════════════════════ */
 
-/** /bookings — header, filter chips, booking cards. */
-export function BookingsListSkeleton() {
+/** Shared frame for the app screens: phone app bar + desktop header space. */
+function AppShellSkeleton({ label, back, children }: { label: string; back?: boolean; children: React.ReactNode }) {
   return (
-    <Busy
-      label="Loading your bookings"
-      className="min-h-screen pt-14 sm:pt-16 pb-20 sm:pb-8 bg-gradient-to-b from-purple-50/50 via-white to-purple-50/30"
-    >
-      <div className="max-w-3xl mx-auto px-3 sm:px-6 py-4 sm:py-8">
-        <div className="flex items-center justify-between mb-4 sm:mb-6">
-          <div>
-            <Bone className="h-3 w-16 mb-2" tone="purple" />
-            <Bone className="h-7 w-40" />
-          </div>
-          <Bone className="h-8 sm:h-9 w-28 rounded-lg" tone="purple" />
+    <Busy label={label} className="min-h-[100dvh] bg-[#F6F5FB] -mb-16 md:mb-0">
+      <div className="pt-[env(safe-area-inset-top,0px)] md:hidden">
+        <div className="flex h-14 items-center gap-3 px-4">
+          {back ? <Bone className="h-6 w-6 rounded-full" tone="soft" /> : null}
+          <Bone className={back ? 'mx-auto h-5 w-32' : 'h-7 w-40'} />
+          {back ? <span className="w-6" /> : <Bone className="ml-auto h-10 w-10 rounded-full" tone="soft" />}
         </div>
-        <div className="flex gap-2 mb-4 sm:mb-6 overflow-hidden">
-          {[14, 20, 22, 18, 20].map((w, i) => (
-            <Bone key={i} className="h-8 rounded-full flex-shrink-0" style={{ width: `${w * 4}px` }} tone="soft" />
-          ))}
-        </div>
-        <div className="space-y-3 sm:space-y-4">
-          {repeat(4).map((i) => (
-            <div key={i} className="bg-white rounded-xl border border-gray-100 shadow-sm overflow-hidden flex">
-              <Bone className="w-24 sm:w-32 h-28 sm:h-32 rounded-none flex-shrink-0" />
-              <div className="flex-1 p-3 sm:p-4 space-y-2">
-                <div className="flex justify-between gap-2">
-                  <Bone className="h-4 w-2/3" />
-                  <Bone className="h-5 w-20 rounded-full" tone="soft" />
-                </div>
-                <Bone className="h-3 w-1/3" tone="soft" />
-                <Bone className="h-3 w-1/2" tone="soft" />
-                <div className="flex justify-between pt-2">
-                  <Bone className="h-4 w-20" />
-                  <Bone className="h-4 w-16" tone="purple" />
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
+      </div>
+      <div className="mx-auto w-full max-w-6xl px-4 pb-28 pt-1 sm:px-6 md:pb-16 md:pt-28">
+        <Bone className="mb-6 hidden h-9 w-56 md:block" />
+        {children}
       </div>
     </Busy>
   );
 }
+
+function RowsSkeleton({ n }: { n: number }) {
+  return (
+    <div className="overflow-hidden rounded-[20px] border border-[#ECE9F6] bg-white">
+      {repeat(n).map((i) => (
+        <div key={i} className="flex items-center gap-3 border-b border-[#F1EFF7] px-4 py-3.5 last:border-0">
+          <Bone className="h-9 w-9 rounded-xl" tone="soft" />
+          <div className="flex-1 space-y-2"><Bone className="h-4 w-1/2" /><Bone className="h-3 w-1/3" tone="soft" /></div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** /bookings — tabs + booking cards. */
+export function BookingsListSkeleton() {
+  return (
+    <AppShellSkeleton label="Loading your bookings">
+      <Bone className="mb-4 h-12 w-full rounded-2xl md:w-80" tone="soft" />
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 lg:gap-4">
+        {repeat(4).map((i) => (
+          <div key={i} className="overflow-hidden rounded-[22px] border border-[#ECE9F6] bg-white">
+            <div className="flex gap-3 p-3">
+              <Bone className="h-[92px] w-[92px] rounded-2xl sm:h-[104px] sm:w-[120px]" />
+              <div className="flex-1 space-y-2 py-1">
+                <Bone className="h-4 w-20 rounded-full" tone="soft" />
+                <Bone className="h-4 w-4/5" />
+                <Bone className="h-3 w-1/2" tone="soft" />
+              </div>
+            </div>
+            <div className="flex justify-between border-t border-[#F1EFF7] px-4 py-3">
+              <Bone className="h-3.5 w-28" tone="soft" />
+              <Bone className="h-3.5 w-16" />
+            </div>
+          </div>
+        ))}
+      </div>
+    </AppShellSkeleton>
+  );
+}
+
 
 /** /bookings/[id] — hero image, status card, two-column details + summary. */
 export function BookingDetailSkeleton() {
@@ -126,158 +142,87 @@ export function BookingDetailSkeleton() {
   );
 }
 
-/** /profile — profile card + menu grid. */
+/** /profile — identity card, stats, menu groups. */
 export function ProfileSkeleton() {
   return (
-    <Busy
-      label="Loading your profile"
-      className="min-h-screen pt-16 md:pt-20 pb-16 md:pb-0 bg-gradient-to-b from-purple-50/50 via-white to-purple-50/30"
-    >
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 md:py-12">
-        <div className="bg-white rounded-2xl shadow-lg border-2 border-purple-100 p-6 md:p-8 mb-6 md:mb-8">
-          <div className="flex flex-col md:flex-row items-center md:items-start gap-4 md:gap-6">
-            <Bone className="w-24 h-24 md:w-32 md:h-32 rounded-full flex-shrink-0" tone="purple" />
-            <div className="flex-1 w-full flex flex-col items-center md:items-start space-y-3">
-              <Bone className="h-8 w-48" />
-              <Bone className="h-4 w-56" tone="soft" />
-              <Bone className="h-4 w-40" tone="soft" />
-              <Bone className="h-9 w-32 rounded-lg mt-2" tone="purple" />
+    <AppShellSkeleton label="Loading your profile">
+      <div className="lg:grid lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)] lg:gap-8">
+        <div>
+          <div className="rounded-[20px] border border-[#ECE9F6] bg-white p-5">
+            <div className="flex items-center gap-4">
+              <Bone className="h-16 w-16 rounded-full" tone="purple" />
+              <div className="flex-1 space-y-2"><Bone className="h-5 w-2/3" /><Bone className="h-3.5 w-1/2" tone="soft" /></div>
             </div>
+            <Bone className="mt-4 h-11 w-full rounded-2xl" tone="soft" />
+          </div>
+          <div className="mt-3 grid grid-cols-2 gap-3">
+            <Bone className="h-[118px] rounded-[20px]" tone="soft" />
+            <Bone className="h-[118px] rounded-[20px]" tone="soft" />
           </div>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 md:gap-6">
-          {repeat(4).map((i) => (
-            <div key={i} className="bg-white rounded-xl border-2 border-purple-100 p-5 flex items-center gap-4">
-              <Bone className="h-12 w-12 rounded-xl flex-shrink-0" tone="purple" />
-              <div className="flex-1 space-y-2">
-                <Bone className="h-4 w-1/2" />
-                <Bone className="h-3 w-3/4" tone="soft" />
-              </div>
-            </div>
-          ))}
+        <div className="mt-6 space-y-6 lg:mt-0">
+          <RowsSkeleton n={4} />
+          <RowsSkeleton n={2} />
         </div>
       </div>
-    </Busy>
+    </AppShellSkeleton>
   );
 }
 
-/** /profile/edit — gradient header card + form fields. */
+/** /profile/edit — photo card + grouped form sections. */
 export function ProfileEditSkeleton() {
   return (
-    <Busy
-      label="Loading your profile"
-      className="min-h-screen pt-16 md:pt-20 pb-16 md:pb-0 bg-gradient-to-b from-purple-50/50 via-white to-purple-50/30"
-    >
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 md:py-12">
-        <Bone className="h-4 w-28 mb-6" tone="purple" />
-        <div className="bg-white rounded-2xl shadow-lg border-2 border-purple-100 overflow-hidden">
-          <div className="bg-gradient-to-r from-purple-600 to-purple-700 px-6 md:px-8 py-6 space-y-2">
-            <Bone className="h-8 w-48" tone="dark" />
-            <Bone className="h-4 w-64 max-w-full" tone="dark" />
-          </div>
-          <div className="p-6 md:p-8 space-y-6">
-            <div className="flex items-center gap-4">
-              <Bone className="h-20 w-20 rounded-full" tone="purple" />
-              <Bone className="h-9 w-32 rounded-lg" tone="soft" />
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {repeat(8).map((i) => (
-                <div key={i} className="space-y-2">
-                  <Bone className="h-3.5 w-24" />
-                  <Bone className="h-11 w-full rounded-lg" tone="soft" />
-                </div>
-              ))}
-            </div>
-            <Bone className="h-11 w-40 rounded-lg" tone="purple" />
-          </div>
+    <AppShellSkeleton label="Loading your details" back>
+      <div className="mx-auto max-w-2xl space-y-6">
+        <div className="flex items-center gap-4 rounded-[20px] border border-[#ECE9F6] bg-white p-4">
+          <Bone className="h-[72px] w-[72px] rounded-full" tone="purple" />
+          <Bone className="h-10 w-32 rounded-full" tone="soft" />
         </div>
-      </div>
-    </Busy>
-  );
-}
-
-/** /wallet — balance card + transaction list. */
-export function WalletSkeleton() {
-  return (
-    <Busy
-      label="Loading your wallet"
-      className="min-h-screen pt-16 md:pt-20 pb-16 md:pb-0 bg-gradient-to-b from-purple-50/50 via-white to-purple-50/30"
-    >
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 md:py-12">
-        <Bone className="h-4 w-28 mb-6 md:mb-8" tone="purple" />
-        <div className="bg-gradient-to-br from-purple-600 via-purple-700 to-purple-800 rounded-2xl shadow-xl p-6 md:p-8 mb-6">
-          <div className="flex items-center justify-between mb-6">
-            <Bone className="h-7 w-32" tone="dark" />
-            <Bone className="h-9 w-9 rounded-full" tone="dark" />
-          </div>
-          <Bone className="h-4 w-28 mb-3" tone="dark" />
-          <Bone className="h-12 w-44" tone="dark" />
-        </div>
-        <div className="bg-white rounded-2xl shadow-lg border-2 border-purple-100 p-6 md:p-8">
-          <Bone className="h-6 w-48 mb-5" />
-          <div className="space-y-4">
-            {repeat(5).map((i) => (
-              <div key={i} className="flex items-center gap-4">
-                <Bone className="h-10 w-10 rounded-full flex-shrink-0" tone="purple" />
-                <div className="flex-1 space-y-2">
-                  <Bone className="h-4 w-1/2" />
-                  <Bone className="h-3 w-1/4" tone="soft" />
-                </div>
-                <Bone className="h-5 w-16" />
-              </div>
+        {repeat(2).map((i) => (
+          <div key={i} className="space-y-4 rounded-[20px] border border-[#ECE9F6] bg-white p-4">
+            {repeat(3).map((j) => (
+              <div key={j} className="space-y-2"><Bone className="h-3.5 w-24" tone="soft" /><Bone className="h-12 w-full rounded-xl" /></div>
             ))}
           </div>
-        </div>
+        ))}
       </div>
-    </Busy>
+    </AppShellSkeleton>
   );
 }
 
-/** /referral — hero card, stats, list. */
-export function ReferralSkeleton() {
+/** /wallet — balance card + history. */
+export function WalletSkeleton() {
   return (
-    <Busy
-      label="Loading referrals"
-      className="min-h-screen pt-16 pb-16 bg-gradient-to-br from-purple-50 via-indigo-50/30 to-purple-50"
-    >
-      <div className="max-w-6xl mx-auto px-3 sm:px-4 lg:px-8 py-4 sm:py-6 md:py-8">
-        <Bone className="h-4 w-28 mb-4 sm:mb-6" tone="purple" />
-        <div className="bg-gradient-to-br from-purple-600 via-purple-700 to-indigo-700 rounded-2xl sm:rounded-3xl shadow-2xl p-4 sm:p-6 md:p-8 lg:p-12 mb-4 sm:mb-6 md:mb-8">
-          <div className="flex items-center gap-3 sm:gap-4 mb-6">
-            <Bone className="w-12 h-12 sm:w-16 sm:h-16 rounded-xl sm:rounded-2xl flex-shrink-0" tone="dark" />
-            <div className="flex-1 space-y-2">
-              <Bone className="h-7 w-56 max-w-full" tone="dark" />
-              <Bone className="h-4 w-72 max-w-full" tone="dark" />
-            </div>
-          </div>
-          <Bone className="h-14 w-full rounded-xl" tone="dark" />
+    <AppShellSkeleton label="Loading your wallet">
+      <div className="lg:grid lg:grid-cols-[minmax(0,400px)_minmax(0,1fr)] lg:gap-8">
+        <div>
+          <Bone className="h-[190px] w-full rounded-[24px]" tone="purple" />
+          <Bone className="mt-3 h-[84px] w-full rounded-[20px]" tone="soft" />
+          <div className="mt-3 grid grid-cols-2 gap-3"><Bone className="h-12 rounded-2xl" tone="purple" /><Bone className="h-12 rounded-2xl" tone="soft" /></div>
         </div>
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6">
-          {repeat(4).map((i) => (
-            <div key={i} className="bg-white rounded-xl sm:rounded-2xl border-2 border-purple-100 p-4 space-y-2">
-              <Bone className="h-9 w-9 rounded-lg" tone="purple" />
-              <Bone className="h-6 w-16" />
-              <Bone className="h-3 w-24" tone="soft" />
-            </div>
-          ))}
-        </div>
-        <div className="bg-white rounded-2xl border-2 border-purple-100 p-4 sm:p-6 space-y-4">
-          <Bone className="h-6 w-40" />
-          {repeat(3).map((i) => (
-            <div key={i} className="flex items-center gap-3">
-              <Bone className="h-10 w-10 rounded-full" tone="purple" />
-              <div className="flex-1 space-y-2">
-                <Bone className="h-4 w-1/3" />
-                <Bone className="h-3 w-1/4" tone="soft" />
-              </div>
-              <Bone className="h-6 w-16 rounded-full" tone="soft" />
-            </div>
-          ))}
-        </div>
+        <div className="mt-6 lg:mt-0"><RowsSkeleton n={5} /></div>
       </div>
-    </Busy>
+    </AppShellSkeleton>
   );
 }
+
+/** /referral — invite card, stats, friends list. */
+export function ReferralSkeleton() {
+  return (
+    <AppShellSkeleton label="Loading referrals" back>
+      <div className="lg:grid lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)] lg:gap-8">
+        <div>
+          <Bone className="h-[330px] w-full rounded-[24px]" tone="purple" />
+          <div className="mt-3 grid grid-cols-3 gap-2.5">
+            {repeat(3).map((i) => <Bone key={i} className="h-[68px] rounded-[18px]" tone="soft" />)}
+          </div>
+        </div>
+        <div className="mt-6 space-y-6 lg:mt-0"><RowsSkeleton n={3} /><RowsSkeleton n={4} /></div>
+      </div>
+    </AppShellSkeleton>
+  );
+}
+
 
 /** /trips/[id]/book — stepper + form + price summary. */
 export function BookTripSkeleton() {

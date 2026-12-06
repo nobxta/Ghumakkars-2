@@ -30,7 +30,9 @@ export default function BottomNav() {
   if (!user) return null;
   if (pathname?.startsWith('/admin')) return null;
 
-  const isActive = (path: string) => pathname === path;
+  // A tab stays lit on its child screens too (e.g. a booking's detail page).
+  const isActive = (path: string) =>
+    path === '/' ? pathname === '/' : pathname === path || !!pathname?.startsWith(path + '/') || (path === '/profile' && pathname === '/referral');
 
   const navItems = [
     { href: '/', icon: Home, label: 'Home' },
@@ -40,8 +42,12 @@ export default function BottomNav() {
   ];
 
   return (
-    <nav className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-white border-t-2 border-purple-100 shadow-lg">
-      <div className="flex justify-around items-center h-16">
+    <nav
+      aria-label="Main"
+      className="bk-safe-bottom fixed inset-x-0 bottom-0 z-50 border-t border-black/[0.06] bg-white/95 backdrop-blur-xl md:hidden"
+      style={{ boxShadow: '0 -6px 20px rgba(15,23,42,0.05)' }}
+    >
+      <div className="bk-safe-x mx-auto flex h-16 max-w-md items-stretch justify-around">
         {navItems.map((item) => {
           const Icon = item.icon;
           const active = isActive(item.href);
@@ -49,16 +55,15 @@ export default function BottomNav() {
             <Link
               key={item.href}
               href={item.href}
-              className={`flex flex-col items-center justify-center flex-1 h-full transition-colors ${
-                active
-                  ? 'text-purple-600'
-                  : 'text-gray-500 hover:text-purple-600'
+              aria-current={active ? 'page' : undefined}
+              className={`no-min-touch flex flex-1 flex-col items-center justify-center gap-1 transition-colors ${
+                active ? 'text-[#6D28D9]' : 'text-[#7A7F8F] active:text-[#6D28D9]'
               }`}
             >
-              <Icon className={`h-5 w-5 mb-1 ${active ? 'scale-110' : ''} transition-transform`} />
-              <span className={`text-xs font-medium ${active ? 'font-semibold' : ''}`}>
-                {item.label}
+              <span className={`flex h-7 w-12 items-center justify-center rounded-full transition-colors ${active ? 'bg-[#EFE9FD]' : ''}`}>
+                <Icon className="h-[20px] w-[20px]" strokeWidth={active ? 2.4 : 2} />
               </span>
+              <span className={`text-[11px] leading-none ${active ? 'font-bold' : 'font-medium'}`}>{item.label}</span>
             </Link>
           );
         })}
@@ -66,4 +71,3 @@ export default function BottomNav() {
     </nav>
   );
 }
-

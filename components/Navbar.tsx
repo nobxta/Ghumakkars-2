@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
+import { APP_SCREEN_RE } from '@/components/app/AppScreen';
 import BrandWordmark from '@/components/BrandWordmark';
 import { useRouter, usePathname } from 'next/navigation';
 import { Menu, X, LogOut, User, Calendar, Settings, Gift, Wallet, ChevronDown, Sparkles } from 'lucide-react';
@@ -80,8 +81,11 @@ export default function Navbar() {
   // The admin panel has its own shell (AdminNavbar + AdminSidebar).
   if (pathname?.startsWith('/admin')) return null;
 
+  // Signed-in app screens draw their own app bar on phones; keep the navbar from md up.
+  const appScreen = !!pathname && APP_SCREEN_RE.test(pathname);
+
   return (
-    <nav className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
+    <nav className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${appScreen ? 'hidden md:block' : ''} ${
       scrolled 
         ? 'bg-white/80 backdrop-blur-xl shadow-lg border-b border-purple-100/50' 
         : 'bg-white/95 backdrop-blur-xl border-b border-purple-100/30'

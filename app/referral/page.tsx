@@ -2,517 +2,281 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import Link from 'next/link';
 import { createClient, getSessionUser } from '@/lib/supabase/client';
-import { ArrowLeft, Gift, Copy, Check, Users, Award, Share2, CheckCircle, Mail, X, User, IndianRupee, TrendingUp, Clock, Sparkles, ArrowRight, ExternalLink, Calendar } from 'lucide-react';
+import { Gift, Copy, Check, Share2, UserPlus, Ticket, Wallet, Clock, CheckCircle2, Link2 } from 'lucide-react';
 import { ReferralSkeleton } from '@/components/ui/Skeleton';
+import AppScreen, { AppCard, AppSectionLabel } from '@/components/app/AppScreen';
+
+interface Referral {
+  id: string;
+  reward_status: string;
+  reward_amount: number | string | null;
+  created_at: string;
+  credited_at: string | null;
+  referred_user_name: string | null;
+  referred_user_email: string | null;
+}
+
+const num = (v: unknown) => parseFloat(String(v ?? 0)) || 0;
+const inr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
+
+/** a****@gmail.com — enough to recognise a friend without printing their full address. */
+function maskEmail(email: string) {
+  const [user, domain] = email.split('@');
+  if (!domain) return email;
+  return `${user.slice(0, 1)}${'•'.repeat(Math.max(2, Math.min(user.length - 1, 5)))}@${domain}`;
+}
 
 export default function ReferralPage() {
-  const [user, setUser] = useState<any>(null);
-  const [profile, setProfile] = useState<any>(null);
-  const [referrals, setReferrals] = useState<any[]>([]);
+  const [code, setCode] = useState<string | null>(null);
+  const [referrals, setReferrals] = useState<Referral[]>([]);
   const [loading, setLoading] = useState(true);
-  const [copied, setCopied] = useState(false);
-  const [selectedUser, setSelectedUser] = useState<any>(null);
-  const [showUserModal, setShowUserModal] = useState(false);
-  const [rewardAmount, setRewardAmount] = useState(100);
-  const [friendRewardAmount, setFriendRewardAmount] = useState(50);
+  const [copied, setCopied] = useState<'code' | 'link' | null>(null);
+  const [rewardAmount, setRewardAmount] = useState<number | null>(null);
+  const [friendRewardAmount, setFriendRewardAmount] = useState<number | null>(null);
   const router = useRouter();
-  const supabase = createClient();
+  const [supabase] = useState(() => createClient());
 
   useEffect(() => {
     const fetchData = async () => {
-      // Reward amounts don't depend on the user — start that request now and
-      // run it alongside the profile + referrals queries instead of before them.
       const rewardPromise = fetch('/api/referral/reward-amount')
-        .then(async (rewardResponse) => {
-          if (!rewardResponse.ok) return;
-          const rewardData = await rewardResponse.json();
-          setRewardAmount(rewardData.rewardAmount || 100);
-          setFriendRewardAmount(rewardData.friendRewardAmount || 50);
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (!d) return;
+          setRewardAmount(num(d.rewardAmount) || null);
+          setFriendRewardAmount(num(d.friendRewardAmount) || null);
         })
-        .catch((error) => console.error('Error fetching reward amount:', error));
+        .catch(() => {});
 
       const { data: { user: currentUser } } = await getSessionUser(supabase);
       if (!currentUser) {
-        router.push('/auth/signin');
+        router.push('/auth/signin?redirect=/referral');
         return;
       }
-      setUser(currentUser);
 
-      const [{ data: profileData }, { data: referralsData, error: referralsError }] = await Promise.all([
-        supabase
-          .from('profiles')
-          .select('referral_code, wallet_balance')
-          .eq('id', currentUser.id)
-          .single(),
-        // Referrals carry stored name/email data
+      const [{ data: profileData }, { data: referralsData }] = await Promise.all([
+        supabase.from('profiles').select('referral_code').eq('id', currentUser.id).single(),
         supabase
           .from('referrals')
-          .select('*')
+          .select('id, reward_status, reward_amount, created_at, credited_at, referred_user_name, referred_user_email')
           .eq('referrer_id', currentUser.id)
           .order('created_at', { ascending: false }),
         rewardPromise,
       ]);
 
-      setProfile(profileData);
-
-      if (referralsError) {
-        console.error('Error fetching referrals:', referralsError);
-        setReferrals([]);
-      } else if (referralsData && referralsData.length > 0) {
-        // Use stored name/email data directly
-        const referralsWithUsers = referralsData.map(r => ({
-          ...r,
-          referred_user: r.referred_user_name || r.referred_user_email ? {
-            id: r.referred_user_id,
-            full_name: r.referred_user_name,
-            email: r.referred_user_email,
-            first_name: r.referred_user_name?.split(' ')[0] || '',
-            last_name: r.referred_user_name?.split(' ').slice(1).join(' ') || '',
-            created_at: r.created_at,
-          } : null
-        }));
-        
-        setReferrals(referralsWithUsers);
-      } else {
-        setReferrals([]);
-      }
+      setCode(profileData?.referral_code || null);
+      setReferrals((referralsData || []) as Referral[]);
       setLoading(false);
     };
 
     fetchData();
   }, [router, supabase]);
 
-  const referralCode = profile?.referral_code || user?.id?.substring(0, 8).toUpperCase() || 'GHUMAKKAR';
-  const referralLink = `${typeof window !== 'undefined' ? window.location.origin : ''}/auth/signup?ref=${referralCode}`;
-
-  const handleCopy = () => {
-    navigator.clipboard.writeText(referralLink);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
-  const totalReferrals = referrals.length;
-  const creditedRewards = referrals.filter(r => r.reward_status === 'credited').length * rewardAmount;
-  const pendingRewards = referrals.filter(r => r.reward_status === 'pending').length * rewardAmount;
-
   if (loading) {
     return <ReferralSkeleton />;
   }
 
+  const link = code ? `${window.location.origin}/auth/signup?ref=${encodeURIComponent(code)}` : '';
+  const shareText = code
+    ? `Join me on Ghumakkars for budget group trips across India! Sign up with my code ${code}${friendRewardAmount ? ` and get ${inr(friendRewardAmount)} in your wallet` : ''}: ${link}`
+    : '';
+
+  const copy = async (what: 'code' | 'link') => {
+    try {
+      await navigator.clipboard.writeText(what === 'code' ? code! : link);
+      setCopied(what);
+      setTimeout(() => setCopied(null), 2000);
+    } catch { /* clipboard blocked */ }
+  };
+
+  const share = async () => {
+    if (navigator.share) {
+      try { await navigator.share({ title: 'Ghumakkars', text: shareText }); } catch { /* dismissed */ }
+    } else {
+      copy('link');
+    }
+  };
+
+  const credited = referrals.filter((r) => r.reward_status === 'credited');
+  const pending = referrals.filter((r) => r.reward_status === 'pending');
+  const earned = credited.reduce((s, r) => s + num(r.reward_amount), 0);
+  const waiting = pending.reduce((s, r) => s + (num(r.reward_amount) || rewardAmount || 0), 0);
+
   return (
-    <div className="min-h-screen pt-16 pb-16 bg-gradient-to-br from-purple-50 via-indigo-50/30 to-purple-50">
-      <div className="max-w-6xl mx-auto px-3 sm:px-4 lg:px-8 py-4 sm:py-6 md:py-8">
-        <Link href="/profile" className="inline-flex items-center text-purple-600 hover:text-purple-700 mb-4 sm:mb-6 text-sm font-semibold transition-colors group">
-          <ArrowLeft className="h-4 w-4 mr-2 group-hover:-translate-x-1 transition-transform" />
-          <span>Back to Profile</span>
-        </Link>
-
-        {/* Hero Section */}
-        <div className="bg-gradient-to-br from-purple-600 via-purple-700 to-indigo-700 rounded-2xl sm:rounded-3xl shadow-2xl border-2 border-purple-300 p-4 sm:p-6 md:p-8 lg:p-12 mb-4 sm:mb-6 md:mb-8 relative overflow-hidden">
-          <div className="absolute top-0 right-0 w-32 h-32 sm:w-64 sm:h-64 bg-white/10 rounded-full blur-3xl -translate-y-1/2 translate-x-1/2"></div>
-          <div className="absolute bottom-0 left-0 w-24 h-24 sm:w-48 sm:h-48 bg-white/10 rounded-full blur-3xl translate-y-1/2 -translate-x-1/2"></div>
-          <div className="relative z-10">
-            <div className="flex items-center space-x-3 sm:space-x-4 mb-4 sm:mb-6">
-              <div className="w-12 h-12 sm:w-14 sm:h-14 md:w-16 md:h-16 bg-white/20 backdrop-blur-sm rounded-xl sm:rounded-2xl flex items-center justify-center border-2 border-white/30 flex-shrink-0">
-                <Gift className="h-6 w-6 sm:h-7 sm:w-7 md:h-8 md:w-8 text-white" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <h1 className="text-xl sm:text-2xl md:text-3xl lg:text-4xl font-bold text-white mb-1 sm:mb-2">Referral Program</h1>
-                <p className="text-purple-100 text-sm sm:text-base md:text-lg">Earn rewards by sharing!</p>
-              </div>
-            </div>
-            <p className="text-white/90 text-sm sm:text-base md:text-lg max-w-2xl leading-relaxed">
-              Invite your friends to join Ghumakkars and earn <span className="font-bold text-yellow-300">₹{rewardAmount}</span> for every successful referral when they make their first booking!
-            </p>
-          </div>
-        </div>
-
-        {/* Referral Code & Link Cards */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6 mb-4 sm:mb-6 md:mb-8">
-          {/* Referral Code Card */}
-          <div className="bg-gradient-to-br from-white to-purple-50 rounded-xl sm:rounded-2xl shadow-xl border-2 border-purple-200 p-4 sm:p-6 md:p-8 hover:shadow-2xl transition-all">
-            <div className="flex items-center space-x-2 mb-3 sm:mb-4">
-              <div className="w-8 h-8 sm:w-10 sm:h-10 bg-gradient-to-br from-purple-500 to-purple-600 rounded-lg sm:rounded-xl flex items-center justify-center flex-shrink-0">
-                <Sparkles className="h-4 w-4 sm:h-5 sm:w-5 text-white" />
-              </div>
-              <label className="text-xs sm:text-sm font-bold text-gray-700 uppercase tracking-wider">
-                Your Referral Code
-              </label>
-            </div>
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center space-y-2 sm:space-y-0 sm:space-x-3 mb-3 sm:mb-4">
-              <div className="flex-1 bg-gradient-to-r from-purple-100 to-purple-50 rounded-lg sm:rounded-xl px-3 sm:px-4 md:px-6 py-3 sm:py-4 border-2 border-purple-200 min-w-0">
-                <span className="text-xl sm:text-2xl md:text-3xl font-bold text-purple-700 tracking-wider font-mono break-all">{referralCode}</span>
-              </div>
-              <button
-                onClick={handleCopy}
-                className={`px-4 sm:px-6 py-3 sm:py-4 rounded-lg sm:rounded-xl font-semibold text-sm sm:text-base transition-all flex items-center justify-center space-x-2 shadow-lg hover:shadow-xl transform hover:scale-105 flex-shrink-0 ${
-                  copied 
-                    ? 'bg-green-600 text-white' 
-                    : 'bg-gradient-to-r from-purple-600 to-purple-700 text-white hover:from-purple-700 hover:to-purple-800'
-                }`}
-              >
-                {copied ? <Check className="h-4 w-4 sm:h-5 sm:w-5" /> : <Copy className="h-4 w-4 sm:h-5 sm:w-5" />}
-                <span>{copied ? 'Copied!' : 'Copy'}</span>
-              </button>
-            </div>
-            <p className="text-xs text-gray-600 flex items-center space-x-1">
-              <Gift className="h-3 w-3 flex-shrink-0" />
-              <span className="break-words">Share this code with your friends</span>
-            </p>
-          </div>
-
-          {/* Referral Link Card */}
-          <div className="bg-gradient-to-br from-white to-blue-50 rounded-xl sm:rounded-2xl shadow-xl border-2 border-blue-200 p-4 sm:p-6 md:p-8 hover:shadow-2xl transition-all">
-            <div className="flex items-center space-x-2 mb-3 sm:mb-4">
-              <div className="w-8 h-8 sm:w-10 sm:h-10 bg-gradient-to-br from-blue-500 to-blue-600 rounded-lg sm:rounded-xl flex items-center justify-center flex-shrink-0">
-                <Share2 className="h-4 w-4 sm:h-5 sm:w-5 text-white" />
-              </div>
-              <label className="text-xs sm:text-sm font-bold text-gray-700 uppercase tracking-wider">
-                Your Referral Link
-              </label>
-            </div>
-            <div className="flex flex-col space-y-2 sm:space-y-3 mb-3 sm:mb-4">
-              <div className="flex-1 bg-gradient-to-r from-blue-100 to-blue-50 rounded-lg sm:rounded-xl px-3 sm:px-4 py-2 sm:py-3 border-2 border-blue-200 overflow-hidden min-w-0">
-                <span className="text-xs sm:text-sm text-gray-900 break-all font-mono">{referralLink}</span>
-              </div>
-              <button
-                onClick={handleCopy}
-                className={`w-full px-4 sm:px-6 py-3 sm:py-4 rounded-lg sm:rounded-xl font-semibold text-sm sm:text-base transition-all flex items-center justify-center space-x-2 shadow-lg hover:shadow-xl transform hover:scale-105 ${
-                  copied 
-                    ? 'bg-green-600 text-white' 
-                    : 'bg-gradient-to-r from-blue-600 to-blue-700 text-white hover:from-blue-700 hover:to-blue-800'
-                }`}
-              >
-                {copied ? (
-                  <>
-                    <Check className="h-4 w-4 sm:h-5 sm:w-5" />
-                    <span>Link Copied!</span>
-                  </>
-                ) : (
-                  <>
-                    <Share2 className="h-4 w-4 sm:h-5 sm:w-5" />
-                    <span>Copy & Share Link</span>
-                  </>
-                )}
-              </button>
-            </div>
-            <p className="text-xs text-gray-600 flex items-center space-x-1">
-              <ExternalLink className="h-3 w-3 flex-shrink-0" />
-              <span className="break-words">Send this link via WhatsApp, Email, or SMS</span>
-            </p>
-          </div>
-        </div>
-
-        {/* Enhanced Stats Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 md:gap-6 mb-4 sm:mb-6 md:mb-8">
-          <div className="bg-gradient-to-br from-purple-50 to-purple-100 rounded-xl sm:rounded-2xl border-2 border-purple-200 p-4 sm:p-6 md:p-8 shadow-lg hover:shadow-xl transition-all">
-            <div className="flex items-center justify-between mb-3 sm:mb-4">
-              <div className="w-10 h-10 sm:w-12 sm:h-12 md:w-14 md:h-14 bg-gradient-to-br from-purple-500 to-purple-600 rounded-lg sm:rounded-xl flex items-center justify-center shadow-md">
-                <Users className="h-5 w-5 sm:h-6 sm:w-6 md:h-7 md:w-7 text-white" />
-              </div>
-              <TrendingUp className="h-4 w-4 sm:h-5 sm:w-5 text-purple-400" />
-            </div>
-            <div className="text-2xl sm:text-3xl md:text-4xl font-bold text-gray-900 mb-1 sm:mb-2">{totalReferrals}</div>
-            <div className="text-xs sm:text-sm font-semibold text-gray-600 uppercase tracking-wider">Total Referrals</div>
-            <div className="mt-3 sm:mt-4 pt-3 sm:pt-4 border-t border-purple-200">
-              <p className="text-xs text-gray-600">People you&apos;ve invited</p>
-            </div>
-          </div>
-          
-          <div className="bg-gradient-to-br from-green-50 to-emerald-50 rounded-xl sm:rounded-2xl border-2 border-green-200 p-4 sm:p-6 md:p-8 shadow-lg hover:shadow-xl transition-all">
-            <div className="flex items-center justify-between mb-3 sm:mb-4">
-              <div className="w-10 h-10 sm:w-12 sm:h-12 md:w-14 md:h-14 bg-gradient-to-br from-green-500 to-emerald-600 rounded-lg sm:rounded-xl flex items-center justify-center shadow-md">
-                <Award className="h-5 w-5 sm:h-6 sm:w-6 md:h-7 md:w-7 text-white" />
-              </div>
-              <IndianRupee className="h-4 w-4 sm:h-5 sm:w-5 text-green-400" />
-            </div>
-            <div className="text-2xl sm:text-3xl md:text-4xl font-bold text-gray-900 mb-1 sm:mb-2 flex items-center">
-              <IndianRupee className="h-5 w-5 sm:h-6 sm:w-6 md:h-8 md:w-8 mr-1" />
-              {creditedRewards.toLocaleString()}
-            </div>
-            <div className="text-xs sm:text-sm font-semibold text-gray-600 uppercase tracking-wider">Rewards Earned</div>
-            <div className="mt-3 sm:mt-4 pt-3 sm:pt-4 border-t border-green-200">
-              <p className="text-xs text-gray-600 flex items-center space-x-1">
-                <CheckCircle className="h-3 w-3 text-green-600 flex-shrink-0" />
-                <span>Credited to your wallet</span>
+    <AppScreen title="Refer & earn" back="/profile" width="wide">
+      <div className="lg:grid lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)] lg:items-start lg:gap-8">
+        <div className="lg:sticky lg:top-28">
+          {/* Offer + code */}
+          <div className="relative overflow-hidden rounded-[24px] bg-gradient-to-br from-[#7C3AED] via-[#6D28D9] to-[#4C1D95] p-5 text-white shadow-[0_18px_40px_-16px_rgba(91,33,182,0.6)] sm:p-6">
+            <div className="pointer-events-none absolute -right-12 -top-12 h-44 w-44 rounded-full bg-white/10 blur-2xl" />
+            <div className="relative">
+              <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-white/15 ring-1 ring-white/25">
+                <Gift className="h-5 w-5" />
+              </span>
+              <h2 className="mt-3 text-[22px] font-extrabold leading-tight">
+                {rewardAmount ? <>Get {inr(rewardAmount)} for every friend who books</> : <>Invite friends, earn wallet credit</>}
+              </h2>
+              <p className="mt-1.5 text-sm leading-relaxed text-white/85">
+                {friendRewardAmount
+                  ? <>Your friend gets {inr(friendRewardAmount)} too. Rewards land in your wallet after their first booking.</>
+                  : <>Rewards land in your wallet after your friend&apos;s first booking.</>}
               </p>
+
+              {code ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => copy('code')}
+                    className="no-min-touch mt-5 flex w-full items-center justify-between gap-3 rounded-2xl border border-dashed border-white/40 bg-white/10 px-4 py-3 text-left transition-colors hover:bg-white/15"
+                    aria-label={`Copy referral code ${code}`}
+                  >
+                    <span>
+                      <span className="block text-[11px] font-semibold uppercase tracking-wider text-white/70">Your code</span>
+                      <span className="block font-mono text-2xl font-bold tracking-[0.12em]">{code}</span>
+                    </span>
+                    <span className="flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-xs font-bold text-[#6D28D9]">
+                      {copied === 'code' ? <><Check className="h-3.5 w-3.5" /> Copied</> : <><Copy className="h-3.5 w-3.5" /> Copy</>}
+                    </span>
+                  </button>
+                  <div className="mt-3 grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={share}
+                      className="no-min-touch flex h-12 items-center justify-center gap-2 rounded-2xl bg-white text-sm font-bold text-[#6D28D9] transition-transform active:scale-[0.97]"
+                    >
+                      <Share2 className="h-4 w-4" /> Share
+                    </button>
+                    <a
+                      href={`https://wa.me/?text=${encodeURIComponent(shareText)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex h-12 items-center justify-center gap-2 rounded-2xl bg-[#25D366] text-sm font-bold text-white transition-transform active:scale-[0.97]"
+                    >
+                      <WhatsAppIcon /> WhatsApp
+                    </a>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => copy('link')}
+                    className="no-min-touch mt-3 flex w-full items-center justify-center gap-1.5 text-xs font-semibold text-white/80 hover:text-white"
+                  >
+                    {copied === 'link' ? <><Check className="h-3.5 w-3.5" /> Link copied</> : <><Link2 className="h-3.5 w-3.5" /> Copy invite link</>}
+                  </button>
+                </>
+              ) : (
+                <p className="mt-5 rounded-2xl bg-white/10 px-4 py-3 text-sm">
+                  Your referral code isn&apos;t ready yet. Please contact support and we&apos;ll set it up.
+                </p>
+              )}
             </div>
           </div>
-          
-          <div className="bg-gradient-to-br from-orange-50 to-amber-50 rounded-xl sm:rounded-2xl border-2 border-orange-200 p-4 sm:p-6 md:p-8 shadow-lg hover:shadow-xl transition-all">
-            <div className="flex items-center justify-between mb-3 sm:mb-4">
-              <div className="w-10 h-10 sm:w-12 sm:h-12 md:w-14 md:h-14 bg-gradient-to-br from-orange-500 to-amber-600 rounded-lg sm:rounded-xl flex items-center justify-center shadow-md">
-                <Clock className="h-5 w-5 sm:h-6 sm:w-6 md:h-7 md:w-7 text-white" />
-              </div>
-              <Gift className="h-4 w-4 sm:h-5 sm:w-5 text-orange-400" />
-            </div>
-            <div className="text-2xl sm:text-3xl md:text-4xl font-bold text-gray-900 mb-1 sm:mb-2 flex items-center">
-              <IndianRupee className="h-5 w-5 sm:h-6 sm:w-6 md:h-8 md:w-8 mr-1" />
-              {pendingRewards.toLocaleString()}
-            </div>
-            <div className="text-xs sm:text-sm font-semibold text-gray-600 uppercase tracking-wider">Pending Rewards</div>
-            <div className="mt-3 sm:mt-4 pt-3 sm:pt-4 border-t border-orange-200">
-              <p className="text-xs text-gray-600 flex items-center space-x-1">
-                <Clock className="h-3 w-3 text-orange-600 flex-shrink-0" />
-                <span>Waiting for first booking</span>
-              </p>
-            </div>
+
+          {/* Real totals */}
+          <div className="mt-3 grid grid-cols-3 gap-2.5">
+            <Stat label="Invited" value={String(referrals.length)} />
+            <Stat label="Earned" value={inr(earned)} tone="text-green-600" />
+            <Stat label="Pending" value={inr(waiting)} tone="text-amber-600" />
           </div>
         </div>
 
-        {/* Enhanced Referrals List */}
-        {referrals.length > 0 ? (
-          <div className="bg-white rounded-xl sm:rounded-2xl shadow-xl border-2 border-purple-100 p-4 sm:p-6 md:p-8 mb-4 sm:mb-6 md:mb-8">
-            <div className="flex items-center justify-between mb-4 sm:mb-6">
-              <div className="flex items-center space-x-2 sm:space-x-3">
-                <div className="w-10 h-10 sm:w-12 sm:h-12 bg-gradient-to-br from-purple-500 to-purple-600 rounded-lg sm:rounded-xl flex items-center justify-center flex-shrink-0">
-                  <Users className="h-5 w-5 sm:h-6 sm:w-6 text-white" />
-                </div>
-                <div className="min-w-0">
-                  <h2 className="text-lg sm:text-xl md:text-2xl font-bold text-gray-900">Your Referrals</h2>
-                  <p className="text-xs sm:text-sm text-gray-600">{totalReferrals} {totalReferrals === 1 ? 'person' : 'people'} referred</p>
-                </div>
-              </div>
-            </div>
-            <div className="space-y-3 sm:space-y-4">
-              {referrals.map((referral, index) => {
-                const referredUser = referral.referred_user;
-                
-                // Get user name - prioritize full_name, then first+last, then first only, then email username
-                const userName = referredUser?.full_name || 
-                  (referredUser?.first_name && referredUser?.last_name 
-                    ? `${referredUser.first_name} ${referredUser.last_name}`
-                    : referredUser?.first_name || 
-                      referredUser?.last_name || 
-                      (referredUser?.email ? referredUser.email.split('@')[0] : ''));
-                
-                // Get user email
-                const userEmail = referredUser?.email || '';
-                const isCredited = referral.reward_status === 'credited';
-                const isPending = referral.reward_status === 'pending';
-                
+        <div className="mt-2 lg:mt-0">
+          {/* Friends */}
+          <AppSectionLabel>Your friends</AppSectionLabel>
+          {referrals.length === 0 ? (
+            <AppCard className="px-6 py-10 text-center">
+              <span className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-[#EFE9FD] text-[#6D28D9]">
+                <UserPlus className="h-7 w-7" />
+              </span>
+              <h2 className="font-bold">No one has joined yet</h2>
+              <p className="mx-auto mt-1 max-w-xs text-sm text-[#5B6070]">Friends who sign up with your code will show up here.</p>
+            </AppCard>
+          ) : (
+            <AppCard>
+              {referrals.map((r, i) => {
+                const name = r.referred_user_name?.trim() || (r.referred_user_email ? maskEmail(r.referred_user_email) : 'A friend');
+                const done = r.reward_status === 'credited';
+                const isPending = r.reward_status === 'pending';
+                const joined = new Date(r.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
                 return (
                   <div
-                    key={referral.id}
-                    className={`p-3 sm:p-4 md:p-5 rounded-lg sm:rounded-xl border-2 transition-all hover:shadow-lg ${
-                      isCredited
-                        ? 'bg-gradient-to-r from-green-50 to-emerald-50 border-green-200'
-                        : isPending
-                        ? 'bg-gradient-to-r from-yellow-50 to-amber-50 border-yellow-200'
-                        : 'bg-gray-50 border-gray-200'
+                    key={r.id}
+                    className={`relative flex items-center gap-3 px-4 py-3.5 ${
+                      i === referrals.length - 1 ? '' : "after:absolute after:bottom-0 after:left-[68px] after:right-0 after:h-px after:bg-[#F1EFF7] after:content-['']"
                     }`}
                   >
-                    <div className="flex items-start sm:items-center justify-between gap-3">
-                      <div className="flex items-center space-x-3 sm:space-x-4 flex-1 min-w-0">
-                        <div className={`w-10 h-10 sm:w-12 sm:h-12 rounded-lg sm:rounded-xl flex items-center justify-center shadow-md flex-shrink-0 ${
-                          isCredited
-                            ? 'bg-gradient-to-br from-green-500 to-emerald-600'
-                            : isPending
-                            ? 'bg-gradient-to-br from-yellow-500 to-amber-600'
-                            : 'bg-gradient-to-br from-gray-400 to-gray-500'
-                        }`}>
-                          <User className="h-5 w-5 sm:h-6 sm:w-6 text-white" />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          {userName && (
-                            <button
-                              onClick={() => {
-                                setSelectedUser({ ...referredUser, userId: referral.referred_user_id });
-                                setShowUserModal(true);
-                              }}
-                              className="text-left hover:text-purple-600 transition-colors cursor-pointer group w-full"
-                            >
-                              <div className="font-bold text-gray-900 group-hover:underline text-sm sm:text-base md:text-lg truncate">
-                                {userName}
-                              </div>
-                            </button>
-                          )}
-                          {userEmail && (
-                            <div className="text-xs sm:text-sm text-gray-600 mt-1 flex items-center space-x-1 min-w-0">
-                              <Mail className="h-3 w-3 sm:h-3.5 sm:w-3.5 flex-shrink-0" />
-                              <span className="truncate">{userEmail}</span>
-                            </div>
-                          )}
-                          <div className="text-xs text-gray-500 mt-1 sm:mt-2 flex items-center space-x-1">
-                            <Calendar className="h-3 w-3 flex-shrink-0" />
-                            <span>Joined: {new Date(referral.created_at).toLocaleDateString('en-IN', {
-                              day: 'numeric',
-                              month: 'short',
-                              year: 'numeric'
-                            })}</span>
-                          </div>
-                        </div>
-                      </div>
-                      <div className="ml-2 sm:ml-4 flex-shrink-0">
-                        <div className={`inline-flex items-center px-2 sm:px-3 md:px-4 py-1.5 sm:py-2 rounded-lg sm:rounded-xl text-xs sm:text-sm font-bold border-2 shadow-md ${
-                          isCredited
-                            ? 'bg-green-100 text-green-700 border-green-300'
-                            : isPending
-                            ? 'bg-yellow-100 text-yellow-700 border-yellow-300'
-                            : 'bg-gray-100 text-gray-700 border-gray-300'
-                        }`}>
-                          {isCredited ? (
-                            <>
-                              <CheckCircle className="h-3 w-3 sm:h-4 sm:w-4 mr-1 sm:mr-2 flex-shrink-0" />
-                              <span className="flex items-center whitespace-nowrap">
-                                <IndianRupee className="h-2.5 w-2.5 sm:h-3 sm:w-3 mr-0.5" />
-                                {rewardAmount}
-                              </span>
-                            </>
-                          ) : isPending ? (
-                            <>
-                              <Clock className="h-3 w-3 sm:h-4 sm:w-4 mr-1 sm:mr-2 flex-shrink-0" />
-                              <span>Pending</span>
-                            </>
-                          ) : (
-                            <span>No Reward</span>
-                          )}
-                        </div>
-                        {isPending && (
-                          <p className="text-xs text-gray-600 mt-1 sm:mt-2 text-center whitespace-nowrap">
-                            Waiting
-                          </p>
-                        )}
-                      </div>
-                    </div>
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#EFE9FD] text-sm font-bold text-[#6D28D9]">
+                      {name.charAt(0).toUpperCase()}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[15px] font-semibold">{name}</span>
+                      <span className="block text-xs text-[#5B6070]">Joined {joined}</span>
+                    </span>
+                    {done ? (
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-green-50 px-2.5 py-1 text-xs font-bold text-green-700">
+                        <CheckCircle2 className="h-3.5 w-3.5" /> +{inr(num(r.reward_amount))}
+                      </span>
+                    ) : isPending ? (
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-700">
+                        <Clock className="h-3.5 w-3.5" /> Awaiting booking
+                      </span>
+                    ) : (
+                      <span className="shrink-0 rounded-full bg-gray-100 px-2.5 py-1 text-xs font-bold text-gray-600">No reward</span>
+                    )}
                   </div>
                 );
               })}
-            </div>
-          </div>
-        ) : (
-          <div className="bg-white rounded-xl sm:rounded-2xl shadow-xl border-2 border-purple-100 p-6 sm:p-8 md:p-12 text-center mb-4 sm:mb-6 md:mb-8">
-            <div className="w-16 h-16 sm:w-20 sm:h-20 bg-gradient-to-br from-purple-100 to-purple-200 rounded-full flex items-center justify-center mx-auto mb-3 sm:mb-4">
-              <Users className="h-8 w-8 sm:h-10 sm:w-10 text-purple-600" />
-            </div>
-            <h3 className="text-lg sm:text-xl font-bold text-gray-900 mb-2">No Referrals Yet</h3>
-            <p className="text-sm sm:text-base text-gray-600 mb-3 sm:mb-4">Start sharing your referral code to earn rewards!</p>
-            <p className="text-xs sm:text-sm text-gray-500">You&apos;ll earn ₹{rewardAmount} for each friend who makes their first booking. Your friend gets ₹{friendRewardAmount} too!</p>
-          </div>
-        )}
+            </AppCard>
+          )}
 
-        {/* Enhanced How It Works */}
-        <div className="bg-gradient-to-br from-white to-purple-50 rounded-xl sm:rounded-2xl shadow-xl border-2 border-purple-100 p-4 sm:p-6 md:p-8">
-          <div className="flex items-center space-x-2 sm:space-x-3 mb-4 sm:mb-6">
-            <div className="w-10 h-10 sm:w-12 sm:h-12 bg-gradient-to-br from-purple-500 to-purple-600 rounded-lg sm:rounded-xl flex items-center justify-center flex-shrink-0">
-              <Sparkles className="h-5 w-5 sm:h-6 sm:w-6 text-white" />
-            </div>
-            <h2 className="text-lg sm:text-xl md:text-2xl font-bold text-gray-900">How It Works</h2>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6">
-            <div className="bg-white rounded-lg sm:rounded-xl p-4 sm:p-6 border-2 border-purple-100 hover:border-purple-300 transition-all hover:shadow-lg">
-              <div className="flex items-center space-x-3 sm:space-x-4 mb-3 sm:mb-4">
-                <div className="w-10 h-10 sm:w-12 sm:h-12 bg-gradient-to-br from-purple-500 to-purple-600 rounded-lg sm:rounded-xl flex items-center justify-center text-white font-bold text-base sm:text-lg shadow-md flex-shrink-0">
-                  1
-                </div>
-                <Share2 className="h-5 w-5 sm:h-6 sm:w-6 text-purple-600" />
-              </div>
-              <h3 className="font-bold text-gray-900 mb-2 text-base sm:text-lg">Share Your Code</h3>
-              <p className="text-gray-600 text-xs sm:text-sm leading-relaxed">Copy your unique referral code or link and share it with friends via WhatsApp, Email, or social media</p>
-            </div>
-            <div className="bg-white rounded-lg sm:rounded-xl p-4 sm:p-6 border-2 border-purple-100 hover:border-purple-300 transition-all hover:shadow-lg">
-              <div className="flex items-center space-x-3 sm:space-x-4 mb-3 sm:mb-4">
-                <div className="w-10 h-10 sm:w-12 sm:h-12 bg-gradient-to-br from-blue-500 to-blue-600 rounded-lg sm:rounded-xl flex items-center justify-center text-white font-bold text-base sm:text-lg shadow-md flex-shrink-0">
-                  2
-                </div>
-                <User className="h-5 w-5 sm:h-6 sm:w-6 text-blue-600" />
-              </div>
-              <h3 className="font-bold text-gray-900 mb-2 text-base sm:text-lg">They Sign Up</h3>
-              <p className="text-gray-600 text-xs sm:text-sm leading-relaxed">Your friends sign up using your referral code and create their account on Ghumakkars</p>
-            </div>
-            <div className="bg-white rounded-lg sm:rounded-xl p-4 sm:p-6 border-2 border-purple-100 hover:border-purple-300 transition-all hover:shadow-lg">
-              <div className="flex items-center space-x-3 sm:space-x-4 mb-3 sm:mb-4">
-                <div className="w-10 h-10 sm:w-12 sm:h-12 bg-gradient-to-br from-green-500 to-emerald-600 rounded-lg sm:rounded-xl flex items-center justify-center text-white font-bold text-base sm:text-lg shadow-md flex-shrink-0">
-                  3
-                </div>
-                <Award className="h-5 w-5 sm:h-6 sm:w-6 text-green-600" />
-              </div>
-              <h3 className="font-bold text-gray-900 mb-2 text-base sm:text-lg">Both Earn Rewards</h3>
-              <p className="text-gray-600 text-xs sm:text-sm leading-relaxed">When they make their first booking, you get <span className="font-bold text-green-600">₹{rewardAmount}</span> and your friend gets <span className="font-bold text-blue-600">₹{friendRewardAmount}</span> — both credited to wallets!</p>
-            </div>
-          </div>
-          <div className="mt-4 sm:mt-6 p-3 sm:p-4 bg-gradient-to-r from-purple-100 to-indigo-100 rounded-lg sm:rounded-xl border-2 border-purple-200">
-            <p className="text-xs sm:text-sm text-gray-700 flex items-start sm:items-center space-x-2">
-              <Gift className="h-4 w-4 text-purple-600 flex-shrink-0 mt-0.5 sm:mt-0" />
-              <span><span className="font-bold">Rewards:</span> You get ₹{rewardAmount} + your friend gets ₹{friendRewardAmount} per referral (credited after first booking)</span>
-            </p>
-          </div>
+          {/* How it works */}
+          <AppSectionLabel>How it works</AppSectionLabel>
+          <AppCard>
+            <Step n={1} icon={Share2} title="Share your code" text="Send your code or invite link to friends." />
+            <Step n={2} icon={UserPlus} title="They sign up" text="Your friend creates an account using your code." />
+            <Step n={3} icon={Ticket} title="They book a trip" text="The reward unlocks on their first booking." />
+            <Step
+              n={4}
+              icon={Wallet}
+              title="You both get credit"
+              text={rewardAmount && friendRewardAmount ? `${inr(rewardAmount)} to you, ${inr(friendRewardAmount)} to your friend — use it on any trip.` : 'Credit goes to both wallets — use it on any trip.'}
+              last
+            />
+          </AppCard>
         </div>
-
-        {/* Enhanced User Profile Modal */}
-        {showUserModal && selectedUser && (
-          <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-4 animate-fade-in overflow-y-auto" onClick={() => setShowUserModal(false)}>
-            <div className="bg-white rounded-2xl sm:rounded-3xl shadow-2xl max-w-md w-full p-4 sm:p-6 md:p-8 relative animate-slide-up my-4 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-              <button
-                onClick={() => setShowUserModal(false)}
-                className="absolute top-3 right-3 sm:top-4 sm:right-4 text-gray-400 hover:text-gray-600 transition-colors p-2 hover:bg-gray-100 rounded-lg"
-              >
-                <X className="h-5 w-5 sm:h-6 sm:w-6" />
-              </button>
-
-              <div className="mb-4 sm:mb-6">
-                <div className="flex items-center space-x-3 sm:space-x-4 mb-4 sm:mb-6">
-                  <div className="w-16 h-16 sm:w-20 sm:h-20 bg-gradient-to-br from-purple-500 to-purple-600 rounded-xl sm:rounded-2xl flex items-center justify-center shadow-lg flex-shrink-0">
-                    <User className="h-8 w-8 sm:h-10 sm:w-10 text-white" />
-                  </div>
-                  <div className="min-w-0">
-                    <h2 className="text-xl sm:text-2xl font-bold text-gray-900">Referred User</h2>
-                    <p className="text-xs sm:text-sm text-gray-500">Profile Details</p>
-                  </div>
-                </div>
-              </div>
-
-              <div className="space-y-3 sm:space-y-4">
-                <div className="bg-gradient-to-br from-purple-50 to-purple-100 rounded-lg sm:rounded-xl p-3 sm:p-4 border-2 border-purple-200">
-                  <label className="block text-xs font-bold text-gray-700 mb-2 uppercase tracking-wider">Full Name</label>
-                  <div className="p-2 sm:p-3 bg-white rounded-lg border-2 border-purple-200 font-semibold text-sm sm:text-base text-gray-900 break-words">
-                    {selectedUser.full_name || 
-                     (selectedUser.first_name && selectedUser.last_name
-                       ? `${selectedUser.first_name} ${selectedUser.last_name}`
-                       : selectedUser.first_name || selectedUser.last_name || 'N/A')}
-                  </div>
-                </div>
-
-                <div className="bg-gradient-to-br from-blue-50 to-blue-100 rounded-lg sm:rounded-xl p-3 sm:p-4 border-2 border-blue-200">
-                  <label className="block text-xs font-bold text-gray-700 mb-2 uppercase tracking-wider">Email Address</label>
-                  <div className="p-2 sm:p-3 bg-white rounded-lg border-2 border-blue-200 flex items-center space-x-2 min-w-0">
-                    <Mail className="h-4 w-4 text-blue-600 flex-shrink-0" />
-                    <span className="text-gray-900 font-medium text-sm sm:text-base break-all">{selectedUser.email || 'N/A'}</span>
-                  </div>
-                </div>
-
-                {selectedUser.userId && (
-                  <div className="bg-gradient-to-br from-gray-50 to-gray-100 rounded-lg sm:rounded-xl p-3 sm:p-4 border-2 border-gray-200">
-                    <label className="block text-xs font-bold text-gray-700 mb-2 uppercase tracking-wider">User ID</label>
-                    <div className="p-2 sm:p-3 bg-white rounded-lg border-2 border-gray-200 font-mono text-xs break-all text-gray-900">
-                      {selectedUser.userId}
-                    </div>
-                  </div>
-                )}
-
-                {selectedUser.created_at && (
-                  <div className="bg-gradient-to-br from-green-50 to-emerald-50 rounded-lg sm:rounded-xl p-3 sm:p-4 border-2 border-green-200">
-                    <label className="block text-xs font-bold text-gray-700 mb-2 uppercase tracking-wider">Joined Date</label>
-                    <div className="p-2 sm:p-3 bg-white rounded-lg border-2 border-green-200 flex items-center space-x-2">
-                      <Calendar className="h-4 w-4 text-green-600 flex-shrink-0" />
-                      <span className="text-gray-900 font-medium text-sm sm:text-base">
-                        {new Date(selectedUser.created_at).toLocaleDateString('en-IN', {
-                          day: 'numeric',
-                          month: 'long',
-                          year: 'numeric'
-                        })}
-                      </span>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        )}
       </div>
+    </AppScreen>
+  );
+}
+
+function Stat({ label, value, tone = 'text-[#191b23]' }: { label: string; value: string; tone?: string }) {
+  return (
+    <div className="min-w-0 rounded-[18px] border border-[#ECE9F6] bg-white px-3 py-3 text-center">
+      <p className={`truncate text-lg font-extrabold tabular-nums ${tone}`}>{value}</p>
+      <p className="text-[11px] font-semibold text-[#5B6070]">{label}</p>
     </div>
   );
 }
 
+function Step({ n, icon: Icon, title, text, last }: { n: number; icon: React.ElementType; title: string; text: string; last?: boolean }) {
+  return (
+    <div className="relative flex gap-3 px-4 py-3.5">
+      {!last && <span className="absolute bottom-0 left-[35px] top-[52px] w-px bg-[#ECE9F6]" aria-hidden />}
+      <span className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#EFE9FD] text-[#6D28D9]">
+        <Icon className="h-4 w-4" />
+        <span className="absolute -right-1.5 -top-1.5 flex h-[18px] w-[18px] items-center justify-center rounded-full bg-[#6D28D9] text-[10px] font-bold leading-none text-white ring-2 ring-white">{n}</span>
+      </span>
+      <span className="min-w-0">
+        <span className="block text-[15px] font-semibold">{title}</span>
+        <span className="block text-[13px] leading-snug text-[#5B6070]">{text}</span>
+      </span>
+    </div>
+  );
+}
+
+function WhatsAppIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor" aria-hidden>
+      <path d="M17.47 14.38c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.17-.17.2-.35.22-.64.07-.3-.15-1.26-.46-2.4-1.48-.89-.79-1.49-1.77-1.66-2.07-.17-.3-.02-.46.13-.6.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.08-.15-.67-1.61-.92-2.2-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.79.37-.27.3-1.04 1.02-1.04 2.48s1.07 2.88 1.21 3.07c.15.2 2.1 3.2 5.08 4.49.71.31 1.26.49 1.69.63.71.23 1.36.2 1.87.12.57-.08 1.76-.72 2.01-1.42.25-.7.25-1.29.17-1.42-.07-.12-.27-.2-.57-.34M12.05 21.5h-.01a9.4 9.4 0 0 1-4.8-1.31l-.34-.2-3.57.94.95-3.48-.22-.36a9.43 9.43 0 0 1-1.45-5.03c0-5.2 4.24-9.44 9.45-9.44a9.4 9.4 0 0 1 6.68 2.77 9.38 9.38 0 0 1 2.76 6.68c0 5.21-4.24 9.44-9.45 9.44M20.08 3.9A11.3 11.3 0 0 0 12.05.56C5.8.56.71 5.65.7 11.9c0 2 .52 3.95 1.51 5.67L.6 23.44l6-1.57a11.3 11.3 0 0 0 5.43 1.38h.01c6.25 0 11.34-5.09 11.35-11.34a11.28 11.28 0 0 0-3.31-8.02" />
+    </svg>
+  );
+}
