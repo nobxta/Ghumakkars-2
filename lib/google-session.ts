@@ -20,40 +20,49 @@ export function siteBaseUrl(request: NextRequest): string {
  * new one with no password.
  */
 export async function findOrCreateGoogleUser(admin: SupabaseClient, google: GoogleProfile): Promise<User> {
-  const googleMeta = {
+  const now = new Date().toISOString();
+  // What Google told us, kept under google_* so admins can see it without
+  // touching the user's own name/photo fields.
+  const googleFields = (meta: Record<string, unknown>) => ({
     google_sub: google.sub,
-    avatar_url: google.picture,
-    picture: google.picture,
-    full_name: google.name,
-    name: google.name,
-    given_name: google.givenName,
-    family_name: google.familyName,
-  };
+    google_email: google.email,
+    google_name: google.name || null,
+    google_given_name: google.givenName || null,
+    google_family_name: google.familyName || null,
+    google_picture: google.picture,
+    google_linked_at: typeof meta.google_linked_at === 'string' ? meta.google_linked_at : now,
+    google_last_login_at: now,
+  });
 
   const existing = await findAuthUserByEmail(admin, google.email);
   if (existing) {
     const meta = (existing.user_metadata || {}) as Record<string, unknown>;
-    const needsConfirm = !existing.email_confirmed_at;
-    const needsSub = meta.google_sub !== google.sub;
-    if (needsConfirm || needsSub) {
-      const { data, error } = await admin.auth.admin.updateUserById(existing.id, {
-        ...(needsConfirm ? { email_confirm: true } : {}),
-        // Keep their own name/phone; only add what Google knows and they lack.
-        user_metadata: {
-          ...meta,
-          google_sub: google.sub,
-          ...(meta.avatar_url ? {} : { avatar_url: google.picture }),
-        },
-      });
-      if (!error && data.user) return data.user;
-    }
+    const { data, error } = await admin.auth.admin.updateUserById(existing.id, {
+      ...(!existing.email_confirmed_at ? { email_confirm: true } : {}),
+      // Keep their own name/phone; only fill a missing photo from Google.
+      user_metadata: {
+        ...meta,
+        ...googleFields(meta),
+        ...(meta.avatar_url ? {} : { avatar_url: google.picture }),
+      },
+    });
+    if (!error && data.user) return data.user;
     return existing as User;
   }
 
   const { data, error } = await admin.auth.admin.createUser({
     email: google.email,
     email_confirm: true,
-    user_metadata: { ...googleMeta, signup_method: 'google' },
+    user_metadata: {
+      ...googleFields({}),
+      avatar_url: google.picture,
+      picture: google.picture,
+      full_name: google.name,
+      name: google.name,
+      given_name: google.givenName,
+      family_name: google.familyName,
+      signup_method: 'google',
+    },
   });
   if (error || !data.user) {
     // Created by a parallel request a moment ago?

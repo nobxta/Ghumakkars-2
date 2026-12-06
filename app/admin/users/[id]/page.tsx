@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { createClient, getSessionUser } from '@/lib/supabase/client';
+import type { GoogleIdentity } from '@/lib/google-identity';
 import {
   Activity,
   AlertCircle,
@@ -28,6 +29,7 @@ import {
   LogIn,
   Mail,
   MessageCircle,
+  MoreHorizontal,
   Package,
   Paperclip,
   Phone,
@@ -52,6 +54,73 @@ const cardCls = 'rounded-2xl border border-[#E7E8EE] bg-white shadow-[0_8px_24px
 const inputCls = 'h-11 w-full rounded-xl border border-[#DADCE5] bg-white px-3 text-sm text-[#17171C] outline-none transition placeholder:text-[#9A9DA8] focus:border-[#8758F6] focus:ring-4 focus:ring-[#8758F6]/10 disabled:bg-[#F7F8FC]';
 const textareaCls = 'min-h-[96px] w-full rounded-xl border border-[#DADCE5] bg-white px-3 py-2.5 text-sm text-[#17171C] outline-none transition placeholder:text-[#9A9DA8] focus:border-[#8758F6] focus:ring-4 focus:ring-[#8758F6]/10';
 
+/* Motion for this page only (kept here so shared CSS stays untouched). */
+const EASE = 'cubic-bezier(.2,.8,.2,1)';
+const PAGE_STYLES = `
+@keyframes ud-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes ud-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ud-fade-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes ud-sheet-in { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes ud-sheet-out { from { transform: none; } to { transform: translateY(100%); } }
+@keyframes ud-pop-in { from { opacity: 0; transform: translateY(8px) scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes ud-pop-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(8px) scale(.97); } }
+@keyframes ud-menu { from { opacity: 0; transform: translateY(-4px) scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes ud-shimmer { from { background-position: -200% 0; } to { background-position: 200% 0; } }
+.ud-rise { animation: ud-rise .45s ${EASE} both; }
+.ud-fade { animation: ud-fade .3s ease both; }
+.ud-backdrop { animation: ud-fade .22s ease both; }
+.ud-backdrop[data-closing] { animation: ud-fade-out .2s ease both; }
+.ud-sheet { animation: ud-sheet-in .34s ${EASE} both; }
+.ud-sheet[data-closing] { animation: ud-sheet-out .22s ease-in both; }
+@media (min-width: 640px) {
+  .ud-sheet { animation-name: ud-pop-in; animation-duration: .26s; }
+  .ud-sheet[data-closing] { animation-name: ud-pop-out; animation-duration: .18s; }
+}
+.ud-menu { transform-origin: top right; animation: ud-menu .16s ${EASE} both; }
+.ud-toast { animation: ud-pop-in .3s ${EASE} both; }
+.ud-skel { background: linear-gradient(90deg,#ECEDF2 0%,#F6F7FA 40%,#ECEDF2 80%); background-size: 200% 100%; animation: ud-shimmer 1.4s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .ud-rise, .ud-fade, .ud-backdrop, .ud-sheet, .ud-menu, .ud-toast, .ud-skel { animation: none !important; }
+}
+`;
+
+function PageStyles() {
+  return <style dangerouslySetInnerHTML={{ __html: PAGE_STYLES }} />;
+}
+
+// Counted, so a sheet opening another sheet doesn't unlock the page early.
+let scrollLocks = 0;
+let scrollPrev = '';
+function lockScroll() {
+  if (scrollLocks++ === 0) {
+    scrollPrev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+  }
+  return () => {
+    if (--scrollLocks === 0) document.body.style.overflow = scrollPrev;
+  };
+}
+
+/** Locks page scroll while a sheet is open and returns a close() that animates out first. */
+function useAnimatedClose(onClose: () => void, duration = 200) {
+  const [closing, setClosing] = useState(false);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => lockScroll(), []);
+  const close = useCallback(() => {
+    setClosing((was) => {
+      if (!was) window.setTimeout(() => closeRef.current(), duration);
+      return true;
+    });
+  }, [duration]);
+  return { closing, close };
+}
+
+const EMPTY_VALUES = new Set(['Not provided', '—', '']);
+function isEmptyValue(value: React.ReactNode) {
+  return typeof value === 'string' && EMPTY_VALUES.has(value);
+}
+
 function formatCurrency(value: unknown) {
   return `₹${Number(value || 0).toLocaleString('en-IN')}`;
 }
@@ -74,6 +143,35 @@ function formatDateTime(value: string | null | undefined) {
     hour: '2-digit',
     minute: '2-digit',
   });
+}
+
+/** "3 days ago" style, or '' when unknown. */
+function timeAgo(value: string | null | undefined) {
+  if (!value) return '';
+  const then = new Date(value).getTime();
+  if (Number.isNaN(then)) return '';
+  const diff = Math.max(0, Date.now() - then);
+  const min = Math.floor(diff / 60000);
+  if (min < 1) return 'Just now';
+  if (min < 60) return `${min} min ago`;
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return `${hr} hr ago`;
+  const day = Math.floor(hr / 24);
+  if (day < 30) return day === 1 ? 'Yesterday' : `${day} days ago`;
+  const month = Math.floor(day / 30.44);
+  if (month < 12) return month === 1 ? '1 month ago' : `${month} months ago`;
+  const year = Math.floor(day / 365.25);
+  return year === 1 ? '1 year ago' : `${year} years ago`;
+}
+
+function ageFrom(value: string | null | undefined) {
+  if (!value) return null;
+  const dob = new Date(value);
+  if (Number.isNaN(dob.getTime())) return null;
+  const now = new Date();
+  let age = now.getFullYear() - dob.getFullYear();
+  if (now.getMonth() < dob.getMonth() || (now.getMonth() === dob.getMonth() && now.getDate() < dob.getDate())) age -= 1;
+  return age >= 0 && age < 130 ? age : null;
 }
 
 function displayValue(value: unknown) {
@@ -132,7 +230,7 @@ function Button({
   return (
     <button
       {...props}
-      className={`inline-flex h-10 items-center justify-center gap-2 rounded-xl border px-3.5 text-sm font-semibold outline-none transition focus:ring-4 focus:ring-[#8758F6]/15 disabled:cursor-not-allowed disabled:opacity-55 ${variants[variant]} ${className}`}
+      className={`inline-flex h-10 select-none items-center justify-center gap-2 whitespace-nowrap rounded-xl border px-3.5 text-sm font-semibold outline-none transition duration-150 focus-visible:ring-4 focus-visible:ring-[#8758F6]/15 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-55 disabled:active:scale-100 ${variants[variant]} ${className}`}
     >
       {children}
     </button>
@@ -141,34 +239,79 @@ function Button({
 
 function Badge({ children, className = '' }: { children: React.ReactNode; className?: string }) {
   return (
-    <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${className}`}>
+    <span className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-semibold ${className}`}>
       {children}
     </span>
   );
 }
 
-function SectionCard({ title, icon, badge, children }: { title: string; icon?: React.ReactNode; badge?: React.ReactNode; children: React.ReactNode }) {
+function SectionCard({ title, icon, badge, children, className = '', bodyClassName = 'p-5' }: { title: string; icon?: React.ReactNode; badge?: React.ReactNode; children: React.ReactNode; className?: string; bodyClassName?: string }) {
   return (
-    <section className={`${cardCls} overflow-hidden`}>
-      <div className="flex min-h-[56px] items-center justify-between gap-3 border-b border-[#E7E8EE] px-5">
-        <div className="flex items-center gap-2">
-          {icon}
-          <h2 className="text-base font-semibold text-[#17171C]">{title}</h2>
+    <section className={`${cardCls} overflow-hidden ${className}`}>
+      <div className="flex min-h-[60px] items-center justify-between gap-3 border-b border-[#EEF0F4] px-5">
+        <div className="flex min-w-0 items-center gap-2.5">
+          {icon && <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-[#F5F1FF] [&>svg]:h-[18px] [&>svg]:w-[18px]">{icon}</span>}
+          <h2 className="truncate whitespace-nowrap text-[15px] font-semibold tracking-[-0.01em] text-[#17171C]">{title}</h2>
         </div>
         {badge}
       </div>
-      <div className="p-5">{children}</div>
+      <div className={bodyClassName}>{children}</div>
     </section>
   );
 }
 
-function DetailItem({ label, value }: { label: string; value: React.ReactNode }) {
+/** Muted text for missing data, so real values stand out. */
+function Value({ value, capitalize = false, mono = false }: { value: React.ReactNode; capitalize?: boolean; mono?: boolean }) {
+  if (isEmptyValue(value)) return <span className="font-normal text-[#B0B3BD]">Not added</span>;
+  return <span className={`${capitalize ? 'capitalize' : ''} ${mono ? 'font-mono text-[13px]' : ''}`}>{value}</span>;
+}
+
+function DetailItem({ label, value, capitalize, mono, onCopy, wide = false }: { label: string; value: React.ReactNode; capitalize?: boolean; mono?: boolean; onCopy?: () => void; wide?: boolean }) {
+  const canCopy = Boolean(onCopy) && !isEmptyValue(value);
   return (
-    <div className="min-w-0">
-      <dt className="text-xs font-medium text-[#666873]">{label}</dt>
-      <dd className="mt-1 truncate text-sm font-medium text-[#17171C]">{value}</dd>
+    <div className={`group/item flex min-h-[48px] min-w-0 items-center justify-between gap-4 py-2.5 sm:block sm:min-h-0 sm:py-0 ${wide ? 'sm:col-span-full' : ''}`}>
+      <dt className="shrink-0 text-[13px] text-[#6B6E7A] sm:text-[12px] sm:font-medium sm:text-[#8A8D99]">{label}</dt>
+      <dd className="flex min-w-0 items-center justify-end gap-1.5 text-sm font-medium text-[#17171C] sm:mt-1 sm:justify-start">
+        <span className={`min-w-0 text-right sm:text-left ${wide ? 'sm:whitespace-normal sm:break-words' : 'truncate'}`}><Value value={value} capitalize={capitalize} mono={mono} /></span>
+        {canCopy && (
+          <button
+            type="button"
+            onClick={onCopy}
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#9A9DA8] transition hover:bg-[#F5F1FF] hover:text-[#8758F6] active:scale-90 sm:h-6 sm:w-6 sm:opacity-0 sm:group-hover/item:opacity-100 sm:focus-visible:opacity-100"
+            aria-label={`Copy ${label.toLowerCase()}`}
+          >
+            <Copy className="h-3.5 w-3.5" />
+          </button>
+        )}
+      </dd>
     </div>
   );
+}
+
+/** A titled block of details: list rows on phones, a grid on larger screens, title beside the grid on wide screens. */
+function DetailGroup({ title, children, last = false, cols = 2 }: { title: string; children: React.ReactNode; last?: boolean; cols?: 2 | 3 }) {
+  return (
+    <div className={`xl:grid xl:grid-cols-[132px_minmax(0,1fr)] xl:gap-6 ${last ? '' : 'mb-5 border-b border-[#F0F1F5] pb-5 sm:mb-6 sm:pb-6'}`}>
+      <p className="mb-0.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#8A8D99] sm:mb-3.5 xl:mb-0 xl:pt-0.5">{title}</p>
+      <dl className={`divide-y divide-[#F3F4F7] sm:grid sm:gap-x-8 sm:gap-y-5 sm:divide-y-0 ${cols === 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>{children}</dl>
+    </div>
+  );
+}
+
+/** Round icon tile used for quick actions on phones. */
+function QuickAction({ label, icon, href, onClick, external = false }: { label: string; icon: React.ReactNode; href?: string; onClick?: () => void; external?: boolean }) {
+  const disabled = !href && !onClick;
+  const inner = (
+    <>
+      <span className={`flex h-[52px] w-[52px] items-center justify-center rounded-[18px] transition duration-150 ${disabled ? 'bg-[#F4F4F7] text-[#B0B3BD]' : 'bg-gradient-to-b from-[#F5F0FF] to-[#EDE5FF] text-[#7A48F0] shadow-[inset_0_0_0_1px_rgba(135,88,246,0.10)] group-hover:to-[#E6DBFF] group-active:scale-90'}`}>{icon}</span>
+      <span className={`text-[11.5px] font-semibold ${disabled ? 'text-[#B0B3BD]' : 'text-[#3F4250]'}`}>{label}</span>
+    </>
+  );
+  const cls = 'group flex flex-col items-center gap-1.5 rounded-2xl py-1 outline-none focus-visible:ring-4 focus-visible:ring-[#8758F6]/15';
+  if (href) {
+    return <a href={href} className={cls} {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>{inner}</a>;
+  }
+  return <button type="button" onClick={onClick} disabled={disabled} className={`${cls} disabled:cursor-not-allowed`}>{inner}</button>;
 }
 
 function Field({ label, children, className = '' }: { label: string; children: React.ReactNode; className?: string }) {
@@ -249,34 +392,68 @@ function ModalShell({
   onClose: () => void;
   width?: string;
 }) {
+  const { closing, close } = useAnimatedClose(onClose);
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+      if (event.key === 'Escape') close();
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  }, [close]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-0 sm:items-center sm:p-4" role="dialog" aria-modal="true" onMouseDown={onClose}>
+    <div
+      className="ud-backdrop fixed inset-0 z-50 flex items-end justify-center bg-[#0F1020]/45 p-0 backdrop-blur-[3px] sm:items-center sm:p-4"
+      data-closing={closing ? '' : undefined}
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      onMouseDown={close}
+    >
       <div
-        className={`flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-2xl border border-[#E7E8EE] bg-white shadow-2xl sm:max-h-[85vh] sm:rounded-2xl ${width}`}
+        className={`ud-sheet flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[28px] bg-white shadow-[0_-12px_48px_rgba(15,16,32,0.18)] sm:max-h-[86vh] sm:rounded-[22px] sm:shadow-[0_24px_80px_rgba(15,16,32,0.22)] ${width}`}
+        data-closing={closing ? '' : undefined}
         onMouseDown={(event) => event.stopPropagation()}
       >
-        <div className="sticky top-0 z-10 flex min-h-[68px] items-center justify-between gap-4 border-b border-[#E7E8EE] bg-white px-5 sm:px-6">
+        <div className="flex justify-center pt-2.5 sm:hidden" aria-hidden="true">
+          <span className="h-1.5 w-10 rounded-full bg-[#DADCE5]" />
+        </div>
+        <div className="flex min-h-[64px] items-center justify-between gap-4 border-b border-[#EEF0F4] px-5 py-3 sm:min-h-[72px] sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
             {icon && <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#F1EBFF] text-[#8758F6]">{icon}</div>}
             <div className="min-w-0">
-              <h2 className="truncate text-lg font-semibold text-[#17171C]">{title}</h2>
-              {subtitle && <p className="mt-0.5 text-sm text-[#666873]">{subtitle}</p>}
+              <h2 className="truncate text-[17px] font-semibold tracking-[-0.01em] text-[#17171C]">{title}</h2>
+              {subtitle && <p className="mt-0.5 text-[13px] leading-5 text-[#666873]">{subtitle}</p>}
             </div>
           </div>
-          <button type="button" onClick={onClose} className="rounded-lg p-2 text-[#666873] outline-none hover:bg-[#F7F8FC] focus:ring-4 focus:ring-[#8758F6]/15" aria-label="Close modal">
-            <X className="h-5 w-5" />
+          <button type="button" onClick={close} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F4F5F8] text-[#4F5260] outline-none transition hover:bg-[#ECEDF2] focus-visible:ring-4 focus-visible:ring-[#8758F6]/15 active:scale-90" aria-label="Close">
+            <X className="h-[18px] w-[18px]" />
           </button>
         </div>
-        <div className="flex-1 overflow-y-auto px-5 py-5 sm:px-6">{children}</div>
-        <div className="sticky bottom-0 flex flex-col-reverse gap-2 border-t border-[#E7E8EE] bg-white px-5 py-4 sm:flex-row sm:justify-end sm:px-6">{footer}</div>
+        <div className="flex-1 overscroll-contain overflow-y-auto px-5 py-5 sm:px-6">{children}</div>
+        <div className="flex gap-2 border-t border-[#EEF0F4] bg-white px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3.5 sm:justify-end sm:px-6 sm:pb-4 [&>*]:h-11 [&>*]:flex-1 sm:[&>*]:h-10 sm:[&>*]:flex-none">{footer}</div>
+      </div>
+    </div>
+  );
+}
+
+/** Phone action sheet (bottom) for the "more" actions. */
+function ActionSheet({ title, onClose, children }: { title: string; onClose: () => void; children: (close: () => void) => React.ReactNode }) {
+  const { closing, close } = useAnimatedClose(onClose);
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') close(); };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [close]);
+  return (
+    <div className="ud-backdrop fixed inset-0 z-50 flex items-end bg-[#0F1020]/45 backdrop-blur-[3px]" data-closing={closing ? '' : undefined} onMouseDown={close} role="dialog" aria-modal="true" aria-label={title}>
+      <div className="ud-sheet w-full px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]" data-closing={closing ? '' : undefined} onMouseDown={(event) => event.stopPropagation()}>
+        <div className="overflow-hidden rounded-[22px] bg-white shadow-xl">
+          <p className="border-b border-[#F0F1F5] px-4 py-3 text-center text-xs font-semibold text-[#8A8D99]">{title}</p>
+          <div role="menu">{children(close)}</div>
+        </div>
+        <button type="button" onClick={close} className="mt-2 h-12 w-full rounded-[18px] bg-white text-[15px] font-semibold text-[#17171C] shadow-xl transition active:scale-[0.98]">Cancel</button>
       </div>
     </div>
   );
@@ -286,10 +463,10 @@ export default function AdminUserDetailsPage() {
   const params = useParams();
   const router = useRouter();
   const supabase = createClient();
-  const moreMenuRef = useRef<HTMLDivElement | null>(null);
 
   const [user, setUser] = useState<any>(null);
   const [authUser, setAuthUser] = useState<any>(null);
+  const [google, setGoogle] = useState<GoogleIdentity | null>(null);
   const [bookings, setBookings] = useState<any[]>([]);
   const [activities, setActivities] = useState<any[]>([]);
   const [referrer, setReferrer] = useState<any>(null);
@@ -303,6 +480,7 @@ export default function AdminUserDetailsPage() {
   const [showEmailModal, setShowEmailModal] = useState(false);
   const [showReminderModal, setShowReminderModal] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
+  const [showMoreSheet, setShowMoreSheet] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState('');
   const [deleting, setDeleting] = useState(false);
@@ -343,13 +521,25 @@ export default function AdminUserDetailsPage() {
   useEffect(() => {
     if (!showMoreMenu) return;
     const handleClick = (event: MouseEvent) => {
-      if (moreMenuRef.current && !moreMenuRef.current.contains(event.target as Node)) {
-        setShowMoreMenu(false);
-      }
+      // The menu is rendered in two places (desktop header, phone tiles).
+      const target = event.target as HTMLElement | null;
+      if (!target?.closest?.('[data-more-menu]')) setShowMoreMenu(false);
     };
+    const handleKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setShowMoreMenu(false); };
     document.addEventListener('mousedown', handleClick);
-    return () => document.removeEventListener('mousedown', handleClick);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleClick);
+      document.removeEventListener('keydown', handleKey);
+    };
   }, [showMoreMenu]);
+
+  // Toasts dismiss themselves; errors stay a little longer.
+  useEffect(() => {
+    if (!actionMessage) return;
+    const timer = window.setTimeout(() => setActionMessage(null), actionMessage.type === 'error' ? 6000 : 3500);
+    return () => window.clearTimeout(timer);
+  }, [actionMessage]);
 
   const checkUser = async () => {
     const { data: { user: currentUser } } = await getSessionUser(supabase);
@@ -380,6 +570,7 @@ export default function AdminUserDetailsPage() {
       const data = await response.json();
       setUser(data.user);
       setAuthUser(data.authUser);
+      setGoogle(data.google || null);
       setBookings(data.bookings || []);
       setActivities(data.activities || []);
       setReferrer(data.referrer || null);
@@ -723,22 +914,35 @@ export default function AdminUserDetailsPage() {
   }, [bookings]);
 
   if (loading) {
+    // Same shape as the real page, so nothing jumps when data arrives.
     return (
-      <div className={`${pageShell} p-4 sm:p-8`}>
-        <div className="mx-auto max-w-[1320px] space-y-5">
-          <div className="h-5 w-28 animate-pulse rounded bg-[#E7E8EE]" />
-          <div className="flex items-center justify-between gap-4">
-            <div className="flex items-center gap-4">
-              <div className="h-14 w-14 animate-pulse rounded-2xl bg-[#E7E8EE]" />
-              <div className="space-y-2">
-                <div className="h-6 w-48 animate-pulse rounded bg-[#E7E8EE]" />
-                <div className="h-4 w-72 animate-pulse rounded bg-[#E7E8EE]" />
+      <div className={pageShell}>
+        <PageStyles />
+        <div className="mx-auto max-w-[1280px] px-3 pb-8 pt-3 sm:px-6 sm:pt-5 lg:px-8" aria-busy="true" aria-label="Loading user">
+          <div className="ud-skel mb-3 h-9 w-24 rounded-xl sm:mb-4" />
+          <div className={`${cardCls} mb-4 overflow-hidden`}>
+            <div className="ud-skel h-24 sm:h-28" />
+            <div className="flex flex-col items-center gap-3 px-5 pb-6 sm:flex-row sm:items-start sm:gap-5 sm:px-6">
+              <div className="-mt-12 h-24 w-24 shrink-0 rounded-full border-4 border-white bg-[#ECEDF2] sm:rounded-[28px]" />
+              <div className="w-full space-y-2.5 sm:pt-4">
+                <div className="ud-skel mx-auto h-6 w-44 rounded-lg sm:mx-0" />
+                <div className="ud-skel mx-auto h-4 w-64 max-w-full rounded-lg sm:mx-0" />
               </div>
             </div>
-            <div className="hidden h-10 w-64 animate-pulse rounded-xl bg-[#E7E8EE] sm:block" />
           </div>
-          <div className="grid grid-cols-2 gap-0 overflow-hidden rounded-2xl border border-[#E7E8EE] bg-white sm:grid-cols-4">
-            {[0, 1, 2, 3].map((item) => <div key={item} className="h-24 animate-pulse border-r border-[#E7E8EE] bg-white" />)}
+          <div className={`${cardCls} mb-4 grid grid-cols-2 gap-px overflow-hidden bg-[#EEF0F4] lg:grid-cols-4`}>
+            {[0, 1, 2, 3].map((item) => (
+              <div key={item} className="space-y-2.5 bg-white p-4 sm:p-5">
+                <div className="ud-skel h-8 w-8 rounded-[10px]" />
+                <div className="ud-skel h-5 w-20 rounded-md" />
+                <div className="ud-skel h-3 w-16 rounded-md" />
+              </div>
+            ))}
+          </div>
+          <div className="ud-skel mb-4 h-12 rounded-2xl" />
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-5">
+            <div className={`${cardCls} h-80`} />
+            <div className={`${cardCls} hidden h-80 lg:block`} />
           </div>
         </div>
       </div>
@@ -766,269 +970,434 @@ export default function AdminUserDetailsPage() {
   const fullName = getFullName(user);
   const userIdShort = user.id ? String(user.id).slice(0, 8).toUpperCase() : 'UNKNOWN';
   const remainingPaymentBookings = getBookingsWithRemainingPayment();
+  const userPhone = String(user.phone || user.phone_number || '').replace(/\D/g, '').slice(-10);
+  const age = ageFrom(user.date_of_birth);
+  const profileFields = [
+    user.first_name || user.full_name, user.email, user.phone || user.phone_number, user.alternative_number,
+    user.gender, user.date_of_birth, user.aadhaar_id, user.bio,
+    user.emergency_contact_name, user.emergency_contact, user.emergency_contact_relation,
+  ];
+  const profileCompleteness = Math.round((profileFields.filter((v) => v !== null && v !== undefined && String(v).trim() !== '').length / profileFields.length) * 100);
+
+  const openEdit = () => {
+    setEditForm({ ...user });
+    setShowEditModal(true);
+  };
+
+  const copyText = (text: string, label: string) => {
+    if (!text) return;
+    navigator.clipboard?.writeText(text);
+    setActionMessage({ type: 'success', text: `${label} copied.` });
+  };
+  const copyUserId = () => copyText(user.id, 'User ID');
+
+  const moreItems: Array<{ key: string; label: string; icon: React.ReactNode; onSelect?: () => void; href?: string; danger?: boolean; busy?: boolean }> = [
+    ...(user.email ? [{ key: 'email', label: 'Email user', icon: <Mail className="h-[18px] w-[18px]" />, onSelect: openEmailComposer }] : []),
+    ...(userPhone ? [{ key: 'wa', label: 'WhatsApp', icon: <MessageCircle className="h-[18px] w-[18px]" />, href: `https://wa.me/91${userPhone}` }] : []),
+    { key: 'view', label: 'View as user', icon: <LogIn className="h-[18px] w-[18px]" />, onSelect: handleImpersonate, busy: impersonating },
+    { key: 'copy', label: 'Copy user ID', icon: <Copy className="h-[18px] w-[18px]" />, onSelect: copyUserId },
+    { key: 'delete', label: 'Delete user', icon: <Trash2 className="h-[18px] w-[18px]" />, danger: true, onSelect: () => { setDeleteConfirm(''); setShowDeleteModal(true); } },
+  ];
+
+  const renderMoreItem = (item: (typeof moreItems)[number], after: () => void, size: 'menu' | 'sheet') => {
+    const cls = size === 'sheet'
+      ? `flex h-14 w-full items-center gap-3 px-5 text-left text-[15px] font-medium transition active:bg-[#F4F5F8] ${item.danger ? 'text-red-600' : 'text-[#17171C]'}`
+      : `flex h-10 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm font-medium transition ${item.danger ? 'text-red-600 hover:bg-red-50' : 'text-[#17171C] hover:bg-[#F5F1FF] hover:text-[#6F3FE6]'}`;
+    const iconCls = item.danger ? 'text-red-500' : size === 'sheet' ? 'text-[#8758F6]' : 'text-[#8A8D99]';
+    const content = (
+      <>
+        <span className={`shrink-0 ${iconCls}`}>
+          {item.busy ? <span className="block h-[18px] w-[18px] animate-spin rounded-full border-2 border-[#8758F6] border-t-transparent" /> : item.icon}
+        </span>
+        {item.label}
+      </>
+    );
+    const divider = item.danger ? (size === 'sheet' ? 'border-t border-[#F0F1F5]' : 'mt-1 border-t border-[#F0F1F5] pt-1') : size === 'sheet' ? 'border-t border-[#F7F8FA] first:border-0' : '';
+    return (
+      <div key={item.key} className={divider}>
+        {item.href ? (
+          <a href={item.href} target="_blank" rel="noopener noreferrer" onClick={after} className={cls} role="menuitem">{content}</a>
+        ) : (
+          <button type="button" onClick={() => { after(); item.onSelect?.(); }} disabled={item.busy} className={`${cls} disabled:opacity-60`} role="menuitem">{content}</button>
+        )}
+      </div>
+    );
+  };
+
+  const tabIndex = activeTab === 'overview' ? 0 : activeTab === 'bookings' ? 1 : 2;
+  const contactLine = [user.email, user.phone || user.phone_number ? `+91 ${String(user.phone || user.phone_number).replace(/\D/g, '').slice(-10).replace(/(\d{5})(\d{5})/, '$1 $2')}` : null].filter(Boolean) as string[];
 
   return (
     <div className={pageShell}>
-      <div className="mx-auto max-w-[1320px] px-4 py-5 sm:px-6 lg:px-8">
-        <Link href="/admin/users" className="mb-5 inline-flex items-center gap-1.5 text-sm font-medium text-[#4F5260] hover:text-[#8758F6]">
-          <ArrowLeft className="h-4 w-4" />
+      <PageStyles />
+      <div className="mx-auto max-w-[1280px] px-3 pb-10 pt-3 sm:px-6 sm:pt-5 lg:px-8">
+        <Link href="/admin/users" className="group mb-3 inline-flex h-9 items-center gap-1.5 rounded-xl pl-1.5 pr-3 text-sm font-medium text-[#4F5260] transition hover:bg-white hover:text-[#8758F6] hover:shadow-sm sm:mb-4">
+          <ArrowLeft className="h-4 w-4 transition-transform group-hover:-translate-x-0.5" />
           All users
         </Link>
 
-        <header className="mb-5 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex min-w-0 items-start gap-4">
-            <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-[#E8EAF0] text-base font-bold text-[#273144]">
-              {user.avatar_url ? <img src={user.avatar_url} alt={fullName} referrerPolicy="no-referrer" className="h-full w-full object-cover" /> : <UserRound className="h-7 w-7 text-[#8A90A2]" aria-hidden="true" />}
-            </div>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="truncate text-2xl font-semibold tracking-tight text-[#17171C] sm:text-[28px]">{fullName}</h1>
-                <Badge className={user.email_verified ? 'border-green-200 bg-green-50 text-green-700' : 'border-[#E7E8EE] bg-[#FAFAFD] text-[#666873]'}>
-                  {user.email_verified ? 'Verified' : 'Unverified'}
-                </Badge>
-              </div>
-              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[#4F5260]">
-                <span className="max-w-[280px] truncate">{displayValue(user.email)}</span>
-                <span className="text-[#B0B3BD]">·</span>
-                <span>{displayValue(user.phone || user.phone_number)}</span>
-                <span className="text-[#B0B3BD]">·</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigator.clipboard?.writeText(user.id);
-                    setActionMessage({ type: 'success', text: 'User ID copied.' });
-                    setTimeout(() => setActionMessage(null), 2500);
-                  }}
-                  className="inline-flex items-center gap-1 rounded-md font-mono text-xs text-[#666873] hover:text-[#8758F6] focus:outline-none focus:ring-4 focus:ring-[#8758F6]/15"
-                >
-                  #{userIdShort}
-                  <Copy className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </div>
+        {/* ── Profile hero ───────────────────────────────── */}
+        <header className={`${cardCls} ud-rise relative z-10 mb-4`}>
+          <div className="relative h-24 overflow-hidden rounded-t-2xl bg-[linear-gradient(120deg,#6E3FF3_0%,#8F63FA_45%,#C59BFF_100%)] sm:h-28" aria-hidden="true">
+            <div className="absolute -right-10 -top-16 h-52 w-52 rounded-full bg-white/10" />
+            <div className="absolute -left-8 top-10 h-40 w-40 rounded-full bg-white/[0.07]" />
+            <div className="absolute right-1/3 top-6 h-20 w-20 rounded-full bg-white/[0.06]" />
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <Button variant="primary" onClick={() => { setEditForm({ ...user }); setShowEditModal(true); }}>
-              <Edit className="h-4 w-4" />
-              Edit user
-            </Button>
-            <Button onClick={() => setShowWalletModal(true)}>Wallet</Button>
-            <Button onClick={() => setShowCouponModal(true)}>Create coupon</Button>
-            <div className="relative" ref={moreMenuRef}>
-              <Button onClick={() => setShowMoreMenu((value) => !value)} aria-expanded={showMoreMenu} aria-haspopup="menu">
-                More
-                <ChevronDown className="h-4 w-4" />
-              </Button>
-              {showMoreMenu && (
-                <div className="absolute right-0 z-30 mt-2 w-56 overflow-hidden rounded-xl border border-[#E7E8EE] bg-white py-1 shadow-xl" role="menu">
-                  {user.email && <button type="button" onClick={openEmailComposer} className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm font-medium text-[#17171C] hover:bg-[#F7F8FC]" role="menuitem"><Mail className="h-4 w-4 text-[#8A8D99]" />Email user</button>}
-                  {user.phone && <a href={`https://wa.me/91${String(user.phone).replace(/\D/g, '').slice(-10)}`} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 px-3 py-2.5 text-sm font-medium text-[#17171C] hover:bg-[#F7F8FC]" role="menuitem"><MessageCircle className="h-4 w-4 text-[#8A8D99]" />WhatsApp</a>}
-                  <button type="button" onClick={handleImpersonate} disabled={impersonating} className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm font-medium text-[#17171C] hover:bg-[#F7F8FC] disabled:opacity-60" role="menuitem">
-                    {impersonating ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#8758F6] border-t-transparent" /> : <LogIn className="h-4 w-4 text-[#8758F6]" />}
-                    View as user
-                  </button>
-                  <div className="my-1 border-t border-[#E7E8EE]" />
-                  <button type="button" onClick={() => { setDeleteConfirm(''); setShowDeleteModal(true); setShowMoreMenu(false); }} className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm font-semibold text-red-600 hover:bg-red-50" role="menuitem">
-                    <Trash2 className="h-4 w-4" />
-                    Delete user
+          <div className="px-5 pb-5 sm:px-6 sm:pb-6">
+            <div className="flex flex-col items-center text-center sm:flex-row sm:items-start sm:gap-5 sm:text-left">
+              <div className="relative -mt-12 shrink-0">
+                <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border-4 border-white bg-[#EEF0F5] shadow-[0_8px_24px_rgba(23,23,28,0.12)] sm:rounded-[28px]">
+                  {user.avatar_url ? <img src={user.avatar_url} alt={fullName} referrerPolicy="no-referrer" className="h-full w-full object-cover" /> : <UserRound className="h-10 w-10 text-[#8A90A2]" aria-hidden="true" />}
+                </div>
+                {google && (
+                  <span title="Uses Google sign-in" className="absolute bottom-1 right-1 flex h-7 w-7 items-center justify-center rounded-full bg-white shadow-md ring-1 ring-[#E7E8EE] sm:-bottom-1 sm:-right-1">
+                    <GoogleG className="h-4 w-4" />
+                  </span>
+                )}
+              </div>
+
+              <div className="mt-3 min-w-0 flex-1 sm:mt-0 sm:pt-3.5">
+                <h1 className="truncate text-[22px] font-bold tracking-[-0.02em] text-[#17171C] sm:text-[26px]">{fullName}</h1>
+                <div className="mt-1 flex min-w-0 flex-col items-center gap-0.5 text-[13.5px] text-[#5A5D6A] sm:flex-row sm:flex-wrap sm:gap-x-2">
+                  {contactLine.length ? contactLine.map((part, i) => (
+                    <span key={part} className="flex min-w-0 max-w-full items-center gap-2">
+                      {i > 0 && <span className="hidden h-1 w-1 rounded-full bg-[#C4C6CF] sm:block" />}
+                      <span className="truncate tabular-nums">{part}</span>
+                    </span>
+                  )) : <span className="text-[#9A9DA8]">No contact details</span>}
+                </div>
+                <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5 sm:justify-start">
+                  <Badge className={`gap-1 ${user.email_verified ? 'border-green-200 bg-green-50 text-green-700' : 'border-amber-200 bg-amber-50 text-amber-700'}`}>
+                    {user.email_verified ? <CheckCircle className="h-3 w-3" /> : <AlertCircle className="h-3 w-3" />}
+                    {user.email_verified ? 'Verified' : 'Unverified'}
+                  </Badge>
+                  {google && (
+                    <Badge className="gap-1 border-[#DADCE0] bg-white text-[#3C4043]">
+                      <GoogleG className="h-3 w-3" />
+                      {google.signedUpWithGoogle ? 'Google sign-up' : 'Google linked'}
+                    </Badge>
+                  )}
+                  {user.role === 'admin' && <Badge className="border-[#D8CCFF] bg-[#F1EBFF] text-[#8758F6]">Admin</Badge>}
+                  <button
+                    type="button"
+                    onClick={copyUserId}
+                    className="inline-flex items-center gap-1 rounded-full border border-[#E7E8EE] bg-[#FAFAFD] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#666873] transition hover:border-[#D8CCFF] hover:text-[#8758F6] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#8758F6]/15 active:scale-95"
+                    title="Copy user ID"
+                  >
+                    #{userIdShort}
+                    <Copy className="h-3 w-3" />
                   </button>
                 </div>
-              )}
+              </div>
+
+              {/* Desktop actions */}
+              <div className="hidden shrink-0 items-center gap-2 pt-4 lg:flex">
+                <Button onClick={() => setShowWalletModal(true)}>
+                  <Wallet className="h-4 w-4" />
+                  Wallet
+                </Button>
+                <Button onClick={() => setShowCouponModal(true)}>
+                  <Gift className="h-4 w-4" />
+                  Coupon
+                </Button>
+                <Button variant="primary" onClick={openEdit} className="shadow-[0_6px_16px_rgba(135,88,246,0.28)]">
+                  <Edit className="h-4 w-4" />
+                  Edit user
+                </Button>
+                <div className="relative" data-more-menu>
+                  <Button
+                    onClick={() => setShowMoreMenu((value) => !value)}
+                    aria-expanded={showMoreMenu}
+                    aria-haspopup="menu"
+                    aria-label="More actions"
+                    className={`w-10 px-0 ${showMoreMenu ? 'border-[#C9B5FF] bg-[#F5F1FF] text-[#8758F6]' : ''}`}
+                  >
+                    <MoreHorizontal className="h-5 w-5" />
+                  </Button>
+                  {showMoreMenu && (
+                    <div className="ud-menu absolute right-0 z-30 mt-2 w-56 rounded-2xl border border-[#E7E8EE] bg-white p-1.5 shadow-[0_16px_48px_rgba(23,23,28,0.14)]" role="menu">
+                      {moreItems.map((item) => renderMoreItem(item, () => setShowMoreMenu(false), 'menu'))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Phone / tablet: quick contact + action tiles */}
+            <div className="lg:hidden">
+              <div className="mt-5 grid grid-cols-4 gap-1 border-t border-[#F0F1F5] pt-5">
+                <QuickAction label="Call" href={userPhone ? `tel:+91${userPhone}` : undefined} icon={<Phone className="h-5 w-5" />} />
+                <QuickAction label="WhatsApp" href={userPhone ? `https://wa.me/91${userPhone}` : undefined} external icon={<MessageCircle className="h-5 w-5" />} />
+                <QuickAction label="Email" onClick={user.email ? openEmailComposer : undefined} icon={<Mail className="h-5 w-5" />} />
+                <QuickAction label="Wallet" onClick={() => setShowWalletModal(true)} icon={<Wallet className="h-5 w-5" />} />
+              </div>
+              <div className="mt-4 grid grid-cols-[1fr_1fr_auto] gap-2">
+                <Button variant="primary" onClick={openEdit} className="h-11 shadow-[0_6px_16px_rgba(135,88,246,0.28)]">
+                  <Edit className="h-4 w-4" />
+                  Edit
+                </Button>
+                <Button onClick={() => setShowCouponModal(true)} className="h-11">
+                  <Gift className="h-4 w-4" />
+                  Coupon
+                </Button>
+                <Button onClick={() => setShowMoreSheet(true)} aria-label="More actions" aria-haspopup="menu" className="h-11 w-11 px-0">
+                  <MoreHorizontal className="h-5 w-5" />
+                </Button>
+              </div>
             </div>
           </div>
         </header>
 
-        <section className={`${cardCls} mb-5 grid overflow-hidden sm:grid-cols-2 lg:grid-cols-4`}>
-          <MetricBlock label="Bookings" value={bookings.length} sub={`${metrics.confirmed} confirmed`} />
-          <MetricBlock label="Total spent" value={formatCurrency(metrics.paid)} sub={`${metrics.cancelled} cancelled`} />
-          <MetricBlock label="Wallet balance" value={formatCurrency(user.wallet_balance)} sub="balance" />
-          <MetricBlock label="Member since" value={formatDate(user.created_at, { month: 'short', year: 'numeric' }, 'Not provided')} sub={user.email_verified ? 'verified' : 'unverified'} />
+        {/* ── Key numbers ────────────────────────────────── */}
+        <section className={`${cardCls} ud-rise mb-4 grid grid-cols-2 gap-px overflow-hidden bg-[#EEF0F4] lg:grid-cols-4`} style={{ animationDelay: '60ms' }} aria-label="Key numbers">
+          <MetricBlock icon={<Package />} tone="violet" label="Bookings" value={bookings.length} sub={`${metrics.confirmed} confirmed${metrics.cancelled ? ` · ${metrics.cancelled} cancelled` : ''}`} />
+          <MetricBlock icon={<IndianRupee />} tone="green" label="Total paid" value={formatCurrency(metrics.paid)} sub={metrics.pendingDue > 0 ? `${formatCurrency(metrics.pendingDue)} due` : 'Nothing due'} subTone={metrics.pendingDue > 0 ? 'warn' : 'muted'} />
+          <MetricBlock icon={<Wallet />} tone="amber" label="Wallet" value={formatCurrency(user.wallet_balance)} sub="Available balance" />
+          <MetricBlock icon={<Calendar />} tone="blue" label="Member since" value={formatDate(user.created_at, { month: 'short', year: 'numeric' }, '—')} sub={formatDate(user.created_at, { day: 'numeric', month: 'long', year: 'numeric' }, '—')} />
         </section>
 
-        <nav className={`${cardCls} mb-5 flex overflow-x-auto p-1`} aria-label="User detail tabs">
-          <TabButton active={activeTab === 'overview'} onClick={() => setActiveTab('overview')} icon={<Hash className="h-4 w-4" />}>Overview</TabButton>
-          <TabButton active={activeTab === 'bookings'} onClick={() => setActiveTab('bookings')} icon={<Package className="h-4 w-4" />}>Bookings <span className="rounded-full bg-white/60 px-1.5 text-xs">{bookings.length}</span></TabButton>
-          <TabButton active={activeTab === 'activity'} onClick={() => setActiveTab('activity')} icon={<Activity className="h-4 w-4" />}>Activity</TabButton>
-        </nav>
+        {/* ── Tabs (stay under the top bar while scrolling) ── */}
+        <div className="ud-rise sticky top-14 z-20 -mx-3 mb-4 bg-[#F7F8FC]/85 px-3 py-2 backdrop-blur-md sm:mx-0 sm:px-0 md:top-16" style={{ animationDelay: '120ms' }}>
+          <nav className="relative grid grid-cols-3 rounded-2xl border border-[#E7E8EE] bg-white p-1 shadow-[0_4px_16px_rgba(23,23,28,0.05)]" aria-label="User detail tabs">
+            <span
+              aria-hidden="true"
+              className="absolute bottom-1 left-1 top-1 w-[calc((100%-0.5rem)/3)] rounded-xl bg-[#8758F6] shadow-[0_6px_14px_rgba(135,88,246,0.30)] transition-transform duration-300"
+              style={{ transform: `translateX(${tabIndex * 100}%)`, transitionTimingFunction: EASE }}
+            />
+            <TabButton active={activeTab === 'overview'} onClick={() => setActiveTab('overview')} icon={<Hash className="h-4 w-4" />}>Overview</TabButton>
+            <TabButton active={activeTab === 'bookings'} onClick={() => setActiveTab('bookings')} icon={<Package className="h-4 w-4" />}>
+              Bookings
+              <span className={`min-w-[20px] rounded-full px-1.5 text-[11px] leading-[18px] transition-colors ${activeTab === 'bookings' ? 'bg-white/25 text-white' : 'bg-[#F1F2F6] text-[#4F5260]'}`}>{bookings.length}</span>
+            </TabButton>
+            <TabButton active={activeTab === 'activity'} onClick={() => setActiveTab('activity')} icon={<Activity className="h-4 w-4" />}>Activity</TabButton>
+          </nav>
+        </div>
 
         {activeTab === 'overview' && (
-          <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
-            <div className="space-y-5">
-              <SectionCard title="Profile Details" icon={<User className="h-5 w-5 text-[#8758F6]" />}>
-                <dl className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2">
+          <div key="overview" className="ud-fade grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
+            <div className="min-w-0 space-y-4 lg:space-y-5">
+              <SectionCard title="Profile details" icon={<User className="text-[#8758F6]" />} badge={<span className="text-xs font-medium text-[#8A8D99]">{profileCompleteness}% complete</span>}>
+                <DetailGroup title="Contact">
                   <DetailItem label="Full name" value={fullName} />
-                  <DetailItem label="Email" value={displayValue(user.email)} />
-                  <DetailItem label="Primary phone" value={displayValue(user.phone || user.phone_number)} />
-                  <DetailItem label="Alternative phone" value={displayValue(user.alternative_number)} />
-                  <DetailItem label="Gender" value={<span className="capitalize">{displayValue(user.gender)}</span>} />
-                  <DetailItem label="Date of birth" value={formatDate(user.date_of_birth)} />
-                  <DetailItem label="Aadhaar ID" value={maskAadhaar(user.aadhaar_id)} />
-                  <DetailItem label="Last login" value={formatDateTime(authUser?.last_sign_in_at)} />
-                  <DetailItem label="Account created" value={formatDateTime(authUser?.created_at || user.created_at)} />
-                  <div className="sm:col-span-2">
-                    <dt className="text-xs font-medium text-[#666873]">Bio</dt>
-                    <dd className="mt-1 text-sm font-medium text-[#17171C]">{displayValue(user.bio)}</dd>
-                  </div>
-                  {(user.emergency_contact || user.emergency_contact_name || user.emergency_contact_relation) && (
-                    <div className="grid gap-4 rounded-xl border border-[#E7E8EE] bg-[#FAFAFD] p-4 sm:col-span-2 sm:grid-cols-3">
-                      <DetailItem label="Emergency name" value={displayValue(user.emergency_contact_name)} />
-                      <DetailItem label="Emergency phone" value={displayValue(user.emergency_contact)} />
-                      <DetailItem label="Relation" value={displayValue(user.emergency_contact_relation)} />
-                    </div>
-                  )}
-                </dl>
+                  <DetailItem label="Email" value={displayValue(user.email)} onCopy={() => copyText(user.email, 'Email')} />
+                  <DetailItem label="Primary phone" value={displayValue(user.phone || user.phone_number)} onCopy={() => copyText(String(user.phone || user.phone_number), 'Phone number')} />
+                  <DetailItem label="Alternative phone" value={displayValue(user.alternative_number)} onCopy={() => copyText(String(user.alternative_number), 'Phone number')} />
+                </DetailGroup>
+                <DetailGroup title="Personal">
+                  <DetailItem label="Gender" value={displayValue(user.gender)} capitalize />
+                  <DetailItem label="Date of birth" value={user.date_of_birth ? `${formatDate(user.date_of_birth)}${age !== null ? ` · ${age} yrs` : ''}` : 'Not provided'} />
+                  <DetailItem label="Aadhaar ID" value={maskAadhaar(user.aadhaar_id)} mono={Boolean(user.aadhaar_id)} />
+                  <DetailItem label="Bio" value={displayValue(user.bio)} wide />
+                </DetailGroup>
+                <DetailGroup title="Emergency" last cols={3}>
+                  <DetailItem label="Name" value={displayValue(user.emergency_contact_name)} />
+                  <DetailItem label="Phone" value={displayValue(user.emergency_contact)} onCopy={() => copyText(String(user.emergency_contact), 'Emergency phone')} />
+                  <DetailItem label="Relation" value={displayValue(user.emergency_contact_relation)} capitalize />
+                </DetailGroup>
               </SectionCard>
 
-              <SectionCard title="Login Activity" icon={<Activity className="h-5 w-5 text-[#8758F6]" />}>
-                <div className="space-y-4">
-                  <TimelineItem title="Account created" date={formatDateTime(authUser?.created_at || user.created_at)} icon={<User className="h-4 w-4" />} />
-                  <TimelineItem title="Last login" date={formatDateTime(authUser?.last_sign_in_at)} icon={<LogIn className="h-4 w-4" />} />
-                </div>
-                <div className="mt-5 rounded-xl border border-[#E7E8EE] bg-[#FAFAFD] p-3 text-xs text-[#666873]">
-                  Sign-in method: <span className="capitalize">{authUser?.app_metadata?.provider || authUser?.app_metadata?.providers?.[0] || 'email'}</span>. IP/location data is not stored by Supabase Auth by default.
-                </div>
+              <SectionCard
+                title="Sign-in activity"
+                icon={<Activity className="text-[#8758F6]" />}
+                badge={
+                  <Badge className="gap-1 border-[#E7E8EE] bg-[#FAFAFD] text-[#4F5260]">
+                    {google ? <GoogleG className="h-3 w-3" /> : <Mail className="h-3 w-3" />}
+                    {google ? (google.signedUpWithGoogle ? 'Google' : 'Email + Google') : <span className="capitalize">{authUser?.app_metadata?.provider || 'Email'}</span>}
+                  </Badge>
+                }
+              >
+                <ol className="relative">
+                  <TimelineItem title="Last sign-in" date={formatDateTime(authUser?.last_sign_in_at)} relative={timeAgo(authUser?.last_sign_in_at)} icon={<LogIn className="h-4 w-4" />} highlight />
+                  {google?.lastLoginAt && (
+                    <TimelineItem title="Last Google sign-in" date={formatDateTime(google.lastLoginAt)} relative={timeAgo(google.lastLoginAt)} icon={<GoogleG className="h-4 w-4" />} />
+                  )}
+                  <TimelineItem title="Account created" date={formatDateTime(authUser?.created_at || user.created_at)} relative={timeAgo(authUser?.created_at || user.created_at)} icon={<User className="h-4 w-4" />} last />
+                </ol>
               </SectionCard>
             </div>
 
-            <aside className="space-y-5">
-              <SectionCard title="Referral" icon={<Gift className="h-5 w-5 text-green-600" />}>
+            <aside className="min-w-0 space-y-4 lg:space-y-5">
+              {google && <GoogleAccountCard google={google} profileName={fullName} profilePhoto={user.avatar_url} />}
+
+              <SectionCard title="Referral & wallet" icon={<Gift className="text-green-600" />} bodyClassName="p-5 pt-4">
                 {user.referral_code ? (
-                  <div className="flex items-center justify-between gap-3">
-                    <code className="truncate font-mono text-sm font-bold text-green-700">{user.referral_code}</code>
-                    <button type="button" onClick={() => { navigator.clipboard?.writeText(user.referral_code); setActionMessage({ type: 'success', text: 'Referral code copied.' }); setTimeout(() => setActionMessage(null), 2500); }} className="rounded-lg p-2 text-[#666873] hover:bg-[#F7F8FC]" aria-label="Copy referral code">
-                      <Copy className="h-4 w-4" />
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => copyText(user.referral_code, 'Referral code')}
+                    className="group flex w-full items-center justify-between gap-3 rounded-xl border border-dashed border-green-300 bg-green-50/70 px-3.5 py-3 text-left transition hover:border-green-400 hover:bg-green-50 active:scale-[0.99]"
+                  >
+                    <span className="min-w-0">
+                      <span className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-green-700/70">Their code</span>
+                      <code className="mt-0.5 block truncate font-mono text-[15px] font-bold tracking-wider text-green-800">{user.referral_code}</code>
+                    </span>
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-green-700 shadow-sm transition group-hover:scale-105"><Copy className="h-4 w-4" /></span>
+                  </button>
                 ) : (
-                  <p className="text-sm text-[#666873]">No referral code</p>
+                  <p className="rounded-xl border border-dashed border-[#DADCE5] px-3.5 py-3 text-sm text-[#8A8D99]">No referral code yet</p>
                 )}
-                {user.referred_by && (
-                  <div className="mt-4 border-t border-[#E7E8EE] pt-4">
-                    <p className="text-xs font-medium text-[#666873]">Referred by</p>
-                    {referrer ? (
-                      <Link href={`/admin/users/${referrer.id}`} className="mt-1 block truncate text-sm font-semibold text-[#17171C] hover:text-[#8758F6]">
-                        {getFullName(referrer)}
-                      </Link>
-                    ) : (
-                      <p className="mt-1 font-mono text-sm text-[#666873]">{String(user.referred_by).slice(0, 8)}...</p>
-                    )}
-                  </div>
-                )}
-                <div className="mt-4 flex justify-between border-t border-[#E7E8EE] pt-4 text-sm">
-                  <span className="text-[#666873]">Wallet balance</span>
-                  <span className="font-semibold">{formatCurrency(user.wallet_balance)}</span>
-                </div>
+                <dl className="mt-3 text-sm">
+                  <InfoRow
+                    label="Referred by"
+                    value={user.referred_by ? (
+                      referrer ? (
+                        <Link href={`/admin/users/${referrer.id}`} className="font-semibold text-[#8758F6] hover:underline">{getFullName(referrer)}</Link>
+                      ) : <span className="font-mono text-xs text-[#666873]">{String(user.referred_by).slice(0, 8)}…</span>
+                    ) : 'No one'}
+                  />
+                  <InfoRow label="Wallet balance" value={<span className="tabular-nums">{formatCurrency(user.wallet_balance)}</span>} />
+                </dl>
               </SectionCard>
 
-              <SectionCard title="Account Information" icon={<ShieldCheck className="h-5 w-5 text-[#8758F6]" />}>
-                <div className="space-y-3 text-sm">
-                  <InfoRow label="Verification" value={user.email_verified ? 'Verified' : 'Unverified'} />
+              <SectionCard title="Account" icon={<ShieldCheck className="text-[#8758F6]" />} bodyClassName="px-5 py-2">
+                <dl className="text-sm">
+                  <InfoRow label="Status" value={<span className={`inline-flex items-center gap-1.5 ${user.email_verified ? 'text-green-700' : 'text-amber-700'}`}><span className={`h-1.5 w-1.5 rounded-full ${user.email_verified ? 'bg-green-500' : 'bg-amber-500'}`} />{user.email_verified ? 'Verified' : 'Unverified'}</span>} />
                   <InfoRow label="Member since" value={formatDate(user.created_at, { day: 'numeric', month: 'short', year: 'numeric' })} />
-                  <InfoRow label="User ID" value={`#${userIdShort}`} />
-                </div>
+                  <InfoRow label="Role" value={<span className="capitalize">{user.role || 'user'}</span>} />
+                  <InfoRow
+                    label="User ID"
+                    value={
+                      <button type="button" onClick={copyUserId} className="inline-flex items-center gap-1 font-mono text-xs font-semibold text-[#4F5260] transition hover:text-[#8758F6]">
+                        #{userIdShort}<Copy className="h-3 w-3" />
+                      </button>
+                    }
+                  />
+                </dl>
               </SectionCard>
             </aside>
           </div>
         )}
 
         {activeTab === 'bookings' && (
-          <SectionCard title="Booking History" icon={<Package className="h-5 w-5 text-[#8758F6]" />} badge={<Badge className="border-[#D8CCFF] bg-[#F1EBFF] text-[#8758F6]">{bookings.length} total</Badge>}>
-            {bookings.length ? (
-              <div className="space-y-3">
-                {bookings.map((booking) => {
-                  const verifiedPaid = booking.payment_transactions
-                    ?.filter((pt: any) => pt.payment_status === 'verified')
-                    .reduce((sum: number, pt: any) => sum + parseFloat(String(pt.amount || 0)), 0) || 0;
-                  const remaining = Math.max(0, parseFloat(String(booking.final_amount || booking.total_price || 0)) - verifiedPaid);
-                  const hasPendingPayment = remaining > 0 && !['confirmed', 'cancelled', 'rejected'].includes(booking.booking_status);
+          <div key="bookings" className="ud-fade">
+            <SectionCard title="Booking history" icon={<Package className="text-[#8758F6]" />} badge={<Badge className="border-[#D8CCFF] bg-[#F1EBFF] text-[#8758F6]">{bookings.length} total</Badge>} bodyClassName="p-3 sm:p-5">
+              {bookings.length ? (
+                <div className="space-y-3">
+                  {bookings.map((booking) => {
+                    const total = parseFloat(String(booking.final_amount || booking.total_price || 0)) || 0;
+                    const verifiedPaid = booking.payment_transactions
+                      ?.filter((pt: any) => pt.payment_status === 'verified')
+                      .reduce((sum: number, pt: any) => sum + parseFloat(String(pt.amount || 0)), 0) || 0;
+                    const remaining = Math.max(0, total - verifiedPaid);
+                    const hasPendingPayment = remaining > 0 && !['confirmed', 'cancelled', 'rejected'].includes(booking.booking_status);
+                    const paidPct = total > 0 ? Math.min(100, Math.round((verifiedPaid / total) * 100)) : 0;
+                    const cancelled = ['cancelled', 'rejected'].includes(booking.booking_status);
 
-                  return (
-                    <article key={booking.id} className="rounded-xl border border-[#E7E8EE] bg-white p-4 transition hover:border-[#D8CCFF] hover:bg-[#FAF7FF]">
-                      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                        <div className="min-w-0">
-                          <h3 className="truncate text-base font-semibold text-[#17171C]">{booking.trips?.title || 'Trip'}</h3>
-                          <p className="mt-1 text-sm text-[#666873]">{booking.trips?.destination || 'Not provided'}</p>
+                    return (
+                      <article key={booking.id} className="rounded-2xl border border-[#E7E8EE] bg-white p-4 transition duration-200 hover:border-[#D8CCFF] hover:shadow-[0_8px_24px_rgba(135,88,246,0.08)] sm:p-5">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex min-w-0 items-start gap-3">
+                            <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-[#F5F1FF] text-[#8758F6]">
+                              {booking.trips?.image_url ? <img src={booking.trips.image_url} alt="" className="h-full w-full object-cover" /> : <Package className="h-5 w-5" />}
+                            </div>
+                            <div className="min-w-0">
+                              <h3 className="truncate text-[15px] font-semibold text-[#17171C]">{booking.trips?.title || 'Trip'}</h3>
+                              <p className="mt-0.5 truncate text-[13px] text-[#666873]">{booking.trips?.destination || 'Destination not set'}</p>
+                            </div>
+                          </div>
+                          <Badge className={statusClasses(booking.booking_status)}>{statusLabel(booking.booking_status)}</Badge>
                         </div>
-                        <Badge className={statusClasses(booking.booking_status)}>{statusLabel(booking.booking_status)}</Badge>
-                      </div>
-                      <div className="mt-4 grid grid-cols-2 gap-4 text-sm lg:grid-cols-4">
-                        <InfoBlock label="Trip date" value={booking.trips?.start_date ? formatDate(booking.trips.start_date, { day: 'numeric', month: 'short', year: 'numeric' }) : 'Not scheduled'} />
-                        <InfoBlock label="Participants" value={String(booking.number_of_participants || 1)} />
-                        <InfoBlock label="Total amount" value={formatCurrency(booking.final_amount || booking.total_price)} />
-                        <InfoBlock label="Booking date" value={formatDate(booking.created_at, { day: 'numeric', month: 'short', year: 'numeric' })} />
-                      </div>
-                      <div className="mt-4 flex flex-col gap-3 border-t border-[#E7E8EE] pt-4 sm:flex-row sm:items-center sm:justify-between">
-                        <div className="flex flex-wrap gap-2">
-                          {booking.coupon_code && <Badge className="border-green-200 bg-green-50 text-green-700">Coupon: {booking.coupon_code}</Badge>}
-                          {booking.payment_transactions?.map((pt: any) => (
-                            <Badge key={pt.id} className={statusClasses(pt.payment_status)}>
-                              {formatCurrency(pt.amount)} ({pt.payment_status})
-                            </Badge>
-                          ))}
-                          {hasPendingPayment && <Badge className="border-orange-200 bg-orange-50 text-orange-700">Remaining {formatCurrency(remaining)}</Badge>}
+
+                        <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 rounded-xl bg-[#FAFAFD] p-3 text-sm sm:grid-cols-4 sm:p-3.5">
+                          <InfoBlock label="Trip date" value={booking.trips?.start_date ? formatDate(booking.trips.start_date, { day: 'numeric', month: 'short', year: 'numeric' }) : 'Not scheduled'} />
+                          <InfoBlock label="Travellers" value={String(booking.number_of_participants || 1)} />
+                          <InfoBlock label="Total" value={formatCurrency(total)} />
+                          <InfoBlock label="Booked on" value={formatDate(booking.created_at, { day: 'numeric', month: 'short', year: 'numeric' })} />
+                        </dl>
+
+                        {!cancelled && total > 0 && (
+                          <div className="mt-4">
+                            <div className="flex items-center justify-between text-xs">
+                              <span className="font-medium text-[#4F5260]"><span className="font-semibold tabular-nums text-[#17171C]">{formatCurrency(verifiedPaid)}</span> paid of {formatCurrency(total)}</span>
+                              <span className={`font-semibold tabular-nums ${remaining > 0 ? 'text-orange-600' : 'text-green-600'}`}>{remaining > 0 ? `${formatCurrency(remaining)} left` : 'Fully paid'}</span>
+                            </div>
+                            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[#EEF0F4]">
+                              <div className={`h-full rounded-full transition-[width] duration-700 ${remaining > 0 ? 'bg-gradient-to-r from-orange-400 to-orange-500' : 'bg-gradient-to-r from-green-400 to-green-500'}`} style={{ width: `${paidPct}%`, transitionTimingFunction: EASE }} />
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="mt-4 flex flex-col gap-3 border-t border-[#F0F1F5] pt-4 sm:flex-row sm:items-center sm:justify-between">
+                          <div className="flex flex-wrap gap-1.5">
+                            {booking.coupon_code && <Badge className="border-green-200 bg-green-50 text-green-700">Coupon {booking.coupon_code}</Badge>}
+                            {booking.payment_transactions?.map((pt: any) => (
+                              <Badge key={pt.id} className={`tabular-nums ${statusClasses(pt.payment_status)}`}>
+                                {formatCurrency(pt.amount)} · {statusLabel(pt.payment_status)}
+                              </Badge>
+                            ))}
+                            {!booking.coupon_code && !booking.payment_transactions?.length && <span className="text-xs text-[#9A9DA8]">No payments yet</span>}
+                          </div>
+                          <div className="grid grid-cols-2 gap-2 sm:flex">
+                            {hasPendingPayment && (
+                              <Button className="h-9" onClick={() => { setSelectedBooking(booking); setShowReminderModal(true); }}>
+                                <Send className="h-4 w-4" />
+                                Remind
+                              </Button>
+                            )}
+                            <Link href={`/admin/bookings/${booking.id}`} className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-[#DADCE5] bg-white px-3 text-sm font-semibold text-[#17171C] transition hover:border-[#8758F6] hover:text-[#8758F6] active:scale-[0.97] ${hasPendingPayment ? '' : 'col-span-2'}`}>
+                              <Eye className="h-4 w-4" />
+                              View booking
+                            </Link>
+                          </div>
                         </div>
-                        <div className="flex flex-wrap gap-2">
-                          {hasPendingPayment && (
-                            <Button className="h-9" onClick={() => { setSelectedBooking(booking); setShowReminderModal(true); }}>
-                              <Send className="h-4 w-4" />
-                              Send reminder
-                            </Button>
-                          )}
-                          <Link href={`/admin/bookings/${booking.id}`} className="inline-flex h-9 items-center justify-center gap-2 rounded-xl border border-[#DADCE5] bg-white px-3 text-sm font-semibold text-[#17171C] hover:border-[#8758F6] hover:text-[#8758F6]">
-                            <Eye className="h-4 w-4" />
-                            View details
-                          </Link>
-                        </div>
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-            ) : (
-              <EmptyState icon={<Package className="h-6 w-6" />} title="No bookings found" description="Bookings for this customer will appear here." />
-            )}
-          </SectionCard>
+                      </article>
+                    );
+                  })}
+                </div>
+              ) : (
+                <EmptyState icon={<Package className="h-6 w-6" />} title="No bookings yet" description="Trips this customer books will show up here." />
+              )}
+            </SectionCard>
+          </div>
         )}
 
         {activeTab === 'activity' && (
-          <SectionCard title="Activity Log" icon={<Activity className="h-5 w-5 text-[#8758F6]" />} badge={<Badge className="border-[#D8CCFF] bg-[#F1EBFF] text-[#8758F6]">{activities.length} actions</Badge>}>
-            {activities.length ? (
-              <div className="space-y-3">
-                {activities.map((activity) => {
-                  const adminName = activity.admin?.full_name || [activity.admin?.first_name, activity.admin?.last_name].filter(Boolean).join(' ') || activity.admin?.email || 'Admin';
-                  return (
-                    <article key={activity.id} className="rounded-xl border border-[#E7E8EE] bg-white p-4">
-                      <div className="flex items-start gap-3">
-                        <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#F1EBFF] text-[#8758F6]">
+          <div key="activity" className="ud-fade">
+            <SectionCard title="Admin activity" icon={<Activity className="text-[#8758F6]" />} badge={<Badge className="border-[#D8CCFF] bg-[#F1EBFF] text-[#8758F6]">{activities.length} actions</Badge>}>
+              {activities.length ? (
+                <ol>
+                  {activities.map((activity, index) => {
+                    const adminName = activity.admin?.full_name || [activity.admin?.first_name, activity.admin?.last_name].filter(Boolean).join(' ') || activity.admin?.email || 'Admin';
+                    const last = index === activities.length - 1;
+                    return (
+                      <li key={activity.id} className="relative flex gap-3.5 pb-5 last:pb-0">
+                        {!last && <span className="absolute bottom-0 left-[17px] top-10 w-px bg-[#E7E8EE]" aria-hidden="true" />}
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F1EBFF] text-[#8758F6] ring-4 ring-white">
                           <Activity className="h-4 w-4" />
                         </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-                            <div>
-                              <p className="text-sm font-semibold text-[#17171C]">{activity.action_description}</p>
-                              <p className="mt-1 text-xs text-[#666873]">By {adminName} · {formatDateTime(activity.created_at)}</p>
-                            </div>
-                            <Badge className="border-[#E7E8EE] bg-[#FAFAFD] text-[#666873]">{statusLabel(activity.action_type)}</Badge>
+                        <div className="min-w-0 flex-1 pt-0.5">
+                          <div className="flex flex-col gap-1.5 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
+                            <p className="text-sm font-semibold leading-5 text-[#17171C]">{activity.action_description}</p>
+                            <Badge className="self-start border-[#E7E8EE] bg-[#FAFAFD] text-[#666873]">{statusLabel(activity.action_type)}</Badge>
                           </div>
+                          <p className="mt-1 text-xs text-[#8A8D99]">{adminName} · <span title={formatDateTime(activity.created_at)}>{timeAgo(activity.created_at) || formatDateTime(activity.created_at)}</span></p>
                           {activity.metadata && Object.keys(activity.metadata).length > 0 && (
-                            <details className="mt-3 rounded-lg border border-[#E7E8EE] bg-[#FAFAFD] p-3 text-xs text-[#666873]">
-                              <summary className="cursor-pointer font-medium">View details</summary>
-                              <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap font-mono">{JSON.stringify(activity.metadata, null, 2)}</pre>
+                            <details className="group mt-2.5 rounded-xl border border-[#E7E8EE] bg-[#FAFAFD] text-xs text-[#666873] open:bg-white">
+                              <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2 font-medium [&::-webkit-details-marker]:hidden">
+                                Details
+                                <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
+                              </summary>
+                              <pre className="max-h-40 overflow-auto whitespace-pre-wrap border-t border-[#EEF0F4] px-3 py-2 font-mono">{JSON.stringify(activity.metadata, null, 2)}</pre>
                             </details>
                           )}
                         </div>
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-            ) : (
-              <EmptyState icon={<Activity className="h-6 w-6" />} title="No admin activity yet" description="Actions performed on this account will appear here." />
-            )}
-          </SectionCard>
+                      </li>
+                    );
+                  })}
+                </ol>
+              ) : (
+                <EmptyState icon={<Activity className="h-6 w-6" />} title="No admin activity yet" description="Edits, wallet changes and emails sent to this account will appear here." />
+              )}
+            </SectionCard>
+          </div>
         )}
       </div>
+
+      {showMoreSheet && (
+        <ActionSheet title={fullName} onClose={() => setShowMoreSheet(false)}>
+          {(close) => moreItems.map((item) => renderMoreItem(item, close, 'sheet'))}
+        </ActionSheet>
+      )}
 
       {showEmailModal && user && (
         <ModalShell
@@ -1376,60 +1745,88 @@ export default function AdminUserDetailsPage() {
       )}
 
       {actionMessage && (
-        <div className={`fixed bottom-5 right-5 z-[70] flex max-w-sm items-center gap-3 rounded-xl border px-4 py-3 text-sm font-medium shadow-xl ${actionMessage.type === 'success' ? 'border-green-200 bg-white text-green-700' : 'border-red-200 bg-white text-red-700'}`}>
-          {actionMessage.type === 'success' ? <CheckCircle className="h-5 w-5" /> : <XCircle className="h-5 w-5" />}
-          {actionMessage.text}
+        <div
+          key={actionMessage.text}
+          role={actionMessage.type === 'error' ? 'alert' : 'status'}
+          className="ud-toast fixed inset-x-3 bottom-[max(1rem,env(safe-area-inset-bottom))] z-[70] mx-auto flex max-w-sm items-center gap-3 rounded-2xl bg-[#17171C] py-3 pl-3.5 pr-2 text-sm font-medium text-white shadow-[0_16px_48px_rgba(15,16,32,0.28)] sm:inset-x-auto sm:bottom-6 sm:right-6"
+        >
+          <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${actionMessage.type === 'success' ? 'bg-green-500/20 text-green-400' : 'bg-red-500/20 text-red-400'}`}>
+            {actionMessage.type === 'success' ? <CheckCircle className="h-4 w-4" /> : <XCircle className="h-4 w-4" />}
+          </span>
+          <span className="min-w-0 flex-1 leading-5">{actionMessage.text}</span>
+          <button type="button" onClick={() => setActionMessage(null)} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white/60 transition hover:bg-white/10 hover:text-white" aria-label="Dismiss">
+            <X className="h-4 w-4" />
+          </button>
         </div>
       )}
     </div>
   );
 }
 
-function MetricBlock({ label, value, sub }: { label: string; value: React.ReactNode; sub: string }) {
+const METRIC_TONES = {
+  violet: 'bg-[#F1EBFF] text-[#8758F6]',
+  green: 'bg-green-50 text-green-600',
+  amber: 'bg-amber-50 text-amber-600',
+  blue: 'bg-sky-50 text-sky-600',
+} as const;
+
+function MetricBlock({ label, value, sub, icon, tone, subTone = 'muted' }: { label: string; value: React.ReactNode; sub: string; icon: React.ReactNode; tone: keyof typeof METRIC_TONES; subTone?: 'muted' | 'warn' }) {
   return (
-    <div className="min-h-[92px] border-b border-r border-[#E7E8EE] p-4 last:border-r-0 sm:border-b-0">
-      <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#666873]">{label}</p>
-      <p className="mt-1 truncate text-2xl font-semibold text-[#17171C]">{value}</p>
-      <p className="mt-1 text-xs text-[#8A8D99]">{sub}</p>
+    <div className="min-w-0 bg-white p-4 sm:p-5">
+      <div className="flex items-center gap-2.5">
+        <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] [&>svg]:h-4 [&>svg]:w-4 ${METRIC_TONES[tone]}`}>{icon}</span>
+        <p className="truncate text-[12px] font-medium text-[#6B6E7A]">{label}</p>
+      </div>
+      <p className="mt-3 truncate text-[22px] font-bold leading-none tracking-[-0.02em] tabular-nums text-[#17171C] sm:text-[24px]">{value}</p>
+      <p className={`mt-1.5 truncate text-xs ${subTone === 'warn' ? 'font-medium text-orange-600' : 'text-[#8A8D99]'}`}>{sub}</p>
     </div>
   );
 }
 
 function TabButton({ active, icon, children, onClick }: { active: boolean; icon: React.ReactNode; children: React.ReactNode; onClick: () => void }) {
   return (
-    <button type="button" onClick={onClick} className={`flex h-10 min-w-[120px] flex-1 items-center justify-center gap-2 rounded-xl px-3 text-sm font-semibold outline-none transition focus:ring-4 focus:ring-[#8758F6]/15 ${active ? 'bg-[#F1EBFF] text-[#8758F6]' : 'text-[#4F5260] hover:bg-[#FAFAFD] hover:text-[#17171C]'}`}>
-      {icon}
+    <button
+      type="button"
+      onClick={onClick}
+      aria-current={active ? 'page' : undefined}
+      className={`relative z-10 flex h-10 min-w-0 items-center justify-center gap-1.5 rounded-xl px-2 text-[13px] font-semibold outline-none transition-colors duration-200 focus-visible:ring-4 focus-visible:ring-[#8758F6]/15 sm:gap-2 sm:text-sm ${active ? 'text-white' : 'text-[#5A5D6A] hover:text-[#17171C]'}`}
+    >
+      <span className="hidden sm:inline-flex">{icon}</span>
       {children}
     </button>
   );
 }
 
-function TimelineItem({ title, date, icon }: { title: string; date: string; icon: React.ReactNode }) {
+function TimelineItem({ title, date, relative, icon, last = false, highlight = false }: { title: string; date: string; relative?: string; icon: React.ReactNode; last?: boolean; highlight?: boolean }) {
   return (
-    <div className="flex gap-3">
-      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#F1EBFF] text-[#8758F6]">{icon}</div>
-      <div>
-        <p className="text-sm font-semibold text-[#17171C]">{title}</p>
-        <p className="mt-0.5 text-sm text-[#666873]">{date}</p>
+    <li className={`relative flex gap-3.5 ${last ? '' : 'pb-5'}`}>
+      {!last && <span className="absolute bottom-0 left-[17px] top-10 w-px bg-[#E7E8EE]" aria-hidden="true" />}
+      <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ring-4 ring-white ${highlight ? 'bg-[#8758F6] text-white shadow-[0_4px_12px_rgba(135,88,246,0.35)]' : 'bg-[#F1EBFF] text-[#8758F6]'}`}>{icon}</div>
+      <div className="flex min-w-0 flex-1 flex-col pt-0.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3">
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-[#17171C]">{title}</p>
+          <p className="mt-0.5 text-[13px] tabular-nums text-[#666873]">{date}</p>
+        </div>
+        {relative && <span className="mt-1 self-start whitespace-nowrap rounded-full bg-[#F4F5F8] px-2 py-0.5 text-[11px] font-medium text-[#5A5D6A] sm:mt-0">{relative}</span>}
       </div>
-    </div>
+    </li>
   );
 }
 
 function InfoRow({ label, value }: { label: string; value: React.ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-4 border-b border-[#E7E8EE] px-0 py-2.5 last:border-0">
-      <span className="text-[#666873]">{label}</span>
-      <span className="truncate text-right font-semibold text-[#17171C]">{value}</span>
+    <div className="flex min-h-[44px] items-center justify-between gap-4 border-b border-[#F0F1F5] py-2.5 last:border-0">
+      <dt className="shrink-0 text-[#6B6E7A]">{label}</dt>
+      <dd className="min-w-0 truncate text-right font-semibold text-[#17171C]"><Value value={value} /></dd>
     </div>
   );
 }
 
 function InfoBlock({ label, value }: { label: string; value: React.ReactNode }) {
   return (
-    <div>
-      <p className="text-xs font-medium text-[#666873]">{label}</p>
-      <p className="mt-1 font-semibold text-[#17171C]">{value}</p>
+    <div className="min-w-0">
+      <dt className="text-[11px] font-medium uppercase tracking-[0.06em] text-[#8A8D99]">{label}</dt>
+      <dd className="mt-1 truncate font-semibold tabular-nums text-[#17171C]">{value}</dd>
     </div>
   );
 }
@@ -1450,5 +1847,72 @@ function FormSection({ title, children }: { title: string; children: React.React
       <h3 className="mb-3 text-sm font-semibold text-[#17171C]">{title}</h3>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">{children}</div>
     </section>
+  );
+}
+
+function GoogleG({ className = 'h-3 w-3' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+      <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z" />
+      <path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" />
+      <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z" />
+      <path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z" />
+    </svg>
+  );
+}
+
+/** What Google shared about this user, and how their account uses Google. */
+function GoogleAccountCard({ google, profileName, profilePhoto }: { google: GoogleIdentity; profileName: string; profilePhoto?: string | null }) {
+  const googleName = google.name || [google.givenName, google.familyName].filter(Boolean).join(' ') || null;
+  const nameDiffers = googleName && profileName && googleName.trim().toLowerCase() !== profileName.trim().toLowerCase();
+  return (
+    <SectionCard
+      title="Google Account"
+      icon={<GoogleG className="h-5 w-5" />}
+      badge={
+        <Badge className={google.signedUpWithGoogle ? 'border-[#D8CCFF] bg-[#F1EBFF] text-[#8758F6]' : 'border-[#E7E8EE] bg-[#FAFAFD] text-[#666873]'}>
+          {google.signedUpWithGoogle ? 'Signed up with Google' : 'Linked later'}
+        </Badge>
+      }
+    >
+      <div className="flex items-center gap-3">
+        <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#E8EAF0]">
+          {google.picture ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={google.picture} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
+          ) : (
+            <UserRound className="h-6 w-6 text-[#8A90A2]" aria-hidden="true" />
+          )}
+        </div>
+        <div className="min-w-0">
+          <p className="truncate text-sm font-semibold text-[#17171C]">{googleName || 'Name not shared'}</p>
+          <p className="truncate text-xs text-[#666873]">{google.email || '—'}</p>
+        </div>
+      </div>
+
+      <dl className="mt-3 border-t border-[#F0F1F5] pt-1">
+        <GoogleRow label="How they joined" value={google.signedUpWithGoogle ? 'Continue with Google' : 'Email sign-up, then Google'} />
+        <GoogleRow label="First name (Google)" value={google.givenName || '—'} />
+        <GoogleRow label="Last name (Google)" value={google.familyName || '—'} />
+        <GoogleRow label="Profile photo" value={google.picture ? (profilePhoto && profilePhoto !== google.picture ? 'From Google (not used)' : 'From Google') : 'Not shared'} />
+        <GoogleRow label="Connected on" value={formatDateTime(google.linkedAt)} />
+        <GoogleRow label="Last Google sign-in" value={formatDateTime(google.lastLoginAt)} />
+      </dl>
+
+      {nameDiffers && (
+        <p className="mt-4 rounded-xl border border-[#E7E8EE] bg-[#FAFAFD] p-3 text-xs text-[#666873]">
+          Their profile name is <span className="font-semibold text-[#17171C]">{profileName}</span>; Google calls them <span className="font-semibold text-[#17171C]">{googleName}</span>.
+        </p>
+      )}
+    </SectionCard>
+  );
+}
+
+function GoogleRow({ label, value }: { label: string; value: React.ReactNode }) {
+  return (
+    <div className="flex min-h-[40px] items-center justify-between gap-3 border-b border-[#F3F4F7] py-2 text-sm last:border-0">
+      <dt className="shrink-0 text-[#6B6E7A]">{label}</dt>
+      <dd className="min-w-0 truncate text-right font-medium text-[#17171C]"><Value value={value} /></dd>
+    </div>
   );
 }
