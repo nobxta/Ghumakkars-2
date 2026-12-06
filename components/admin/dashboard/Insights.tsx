@@ -33,7 +33,7 @@ export function RevenueCard({ collected, prevCollected, series, prevSeries, avgB
 
   return (
     <Card className="overflow-hidden">
-      <div className="flex flex-wrap items-start justify-between gap-4 px-5 pt-4">
+      <div className="flex flex-col gap-4 px-4 pt-4 sm:flex-row sm:items-start sm:justify-between sm:px-5">
         <div>
           <p className="flex items-center gap-1.5 text-xs font-medium text-slate-500"><Wallet className="h-3.5 w-3.5 text-emerald-500" /> Revenue · {rangeLabel}</p>
           <p className="mt-1 text-3xl font-bold tracking-tight text-slate-900" title={inr(h ? h.collected : collected)}>
@@ -41,7 +41,7 @@ export function RevenueCard({ collected, prevCollected, series, prevSeries, avgB
           </p>
           <div className="mt-0.5 h-4">{h ? <span className="text-[11px] text-slate-500">{fmtDay(h.day, true)} · before: {inrShort(prev[hover!])}</span> : <Delta cur={collected} prev={prevCollected} />}</div>
         </div>
-        <div className="flex gap-5 text-right">
+        <div className="grid grid-cols-3 divide-x divide-slate-100 rounded-xl bg-slate-50/80 py-2 sm:flex sm:gap-5 sm:divide-x-0 sm:bg-transparent sm:py-0 sm:text-right">
           <MiniFigure label="Per day" value={inrShort(series.length ? collected / series.length : 0)} />
           <MiniFigure label="Best day" value={cur[best] > 0 ? inrShort(cur[best]) : '—'} sub={cur[best] > 0 ? fmtDay(series[best].day) : undefined} />
           <MiniFigure label="Avg booking" value={inrShort(avgBookingValue)} />
@@ -56,11 +56,12 @@ export function RevenueCard({ collected, prevCollected, series, prevSeries, avgB
             viewBox={`0 0 ${W} ${H}`}
             preserveAspectRatio="none"
             className="block h-[170px] w-full"
-            onMouseMove={(e) => {
+            onPointerMove={(e) => {
               const r = (e.currentTarget as SVGElement).getBoundingClientRect();
               setHover(Math.max(0, Math.min(series.length - 1, Math.round(((e.clientX - r.left) / r.width) * (series.length - 1)))));
             }}
-            onMouseLeave={() => setHover(null)}
+            onPointerLeave={() => setHover(null)}
+            style={{ touchAction: 'pan-y' }}
           >
             <defs>
               <linearGradient id="revFill" x1="0" x2="0" y1="0" y2="1">
@@ -97,8 +98,8 @@ export function RevenueCard({ collected, prevCollected, series, prevSeries, avgB
 
 function MiniFigure({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
-    <div>
-      <p className="text-[10px] font-medium uppercase tracking-wider text-slate-400">{label}</p>
+    <div className="min-w-0 px-3 sm:px-0">
+      <p className="truncate text-[10px] font-medium uppercase tracking-wider text-slate-400">{label}</p>
       <p className="text-sm font-semibold text-slate-800">{value}</p>
       {sub && <p className="text-[10px] text-slate-400">{sub}</p>}
     </div>
@@ -115,10 +116,10 @@ export function MoneyHealth({ collected, outstanding, outstandingBookings, partn
   const pct = expected > 0 ? collected / expected : 0;
   const R = 52, C = 2 * Math.PI * R;
   return (
-    <Card className="bg-gradient-to-br from-white to-emerald-50/40 p-5">
+    <Card className="bg-gradient-to-br from-white to-emerald-50/40 p-4 sm:p-5">
       <p className="flex items-center gap-1.5 text-xs font-medium text-slate-500"><PiggyBank className="h-3.5 w-3.5 text-emerald-500" /> Money health · all time</p>
       <div className="mt-3 flex items-center gap-5">
-        <div className="relative h-32 w-32 shrink-0">
+        <div className="relative h-28 w-28 shrink-0 sm:h-32 sm:w-32">
           <svg viewBox="0 0 128 128" className="h-full w-full -rotate-90">
             <circle cx="64" cy="64" r={R} fill="none" stroke="#FDE68A" strokeWidth="12" />
             <circle cx="64" cy="64" r={R} fill="none" stroke="#10B981" strokeWidth="12" strokeLinecap="round" strokeDasharray={`${C * pct} ${C}`} className="transition-all duration-700" />
@@ -202,7 +203,7 @@ export function TopTrips({ trips }: { trips: TopTrip[] }) {
   const max = Math.max(...trips.map((t) => t.collected), 1);
   return (
     <Card className="flex flex-col overflow-hidden">
-      <CardHeader icon={<Trophy className="h-4 w-4" />} title="Best-selling trips" right={<Link href="/admin/trips" className="inline-flex items-center gap-1 text-xs font-medium text-violet-600 hover:text-violet-700">Trips <ArrowRight className="h-3 w-3" /></Link>} />
+      <CardHeader icon={<Trophy className="h-4 w-4" />} title="Best-selling trips" right={<Link href="/admin/trips" className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-violet-600 transition hover:bg-violet-50 hover:text-violet-700">Trips <ArrowRight className="h-3 w-3" /></Link>} />
       {trips.length === 0 ? (
         <p className="flex flex-1 items-center justify-center px-4 py-10 text-xs text-slate-400">No sales in this range yet</p>
       ) : (
@@ -240,7 +241,7 @@ export function PaymentDonut({ mix }: { mix: MixRow[] }) {
   const R = 46, C = 2 * Math.PI * R;
   let acc = 0;
   return (
-    <Card className="flex flex-col">
+    <Card className="flex h-full flex-col">
       <CardHeader icon={<CreditCard className="h-4 w-4" />} title="How customers pay" />
       {total === 0 ? (
         <p className="flex flex-1 items-center justify-center px-4 py-10 text-xs text-slate-400">No verified payments in this range</p>
@@ -284,8 +285,8 @@ export function AudienceCard({ newUsers, prevNewUsers, totalUsers, verifiedUsers
   const max = Math.max(...vals, 1);
   const vPct = totalUsers > 0 ? Math.round((verifiedUsers / totalUsers) * 100) : 0;
   return (
-    <Card className="flex flex-col overflow-hidden">
-      <CardHeader icon={<Users className="h-4 w-4" />} title="Audience" right={<Link href="/admin/users" className="inline-flex items-center gap-1 text-xs font-medium text-violet-600 hover:text-violet-700">Users <ArrowRight className="h-3 w-3" /></Link>} />
+    <Card className="flex w-full flex-col overflow-hidden">
+      <CardHeader icon={<Users className="h-4 w-4" />} title="Audience" right={<Link href="/admin/users" className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-violet-600 transition hover:bg-violet-50 hover:text-violet-700">Users <ArrowRight className="h-3 w-3" /></Link>} />
       <div className="flex flex-1 flex-col px-4 py-4">
         <div className="flex items-end justify-between gap-4">
           <div>
@@ -293,16 +294,16 @@ export function AudienceCard({ newUsers, prevNewUsers, totalUsers, verifiedUsers
             <p className="text-3xl font-bold leading-tight text-slate-900">{newUsers.toLocaleString('en-IN')}</p>
             <Delta cur={newUsers} prev={prevNewUsers} />
           </div>
-          <div className="w-36 text-right">
+          <div className="w-32 shrink-0 text-right sm:w-36">
             <p className="text-[11px] text-slate-500"><b className="font-semibold text-slate-800">{totalUsers.toLocaleString('en-IN')}</b> members</p>
             <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-sky-100"><div className="h-full rounded-full bg-sky-500" style={{ width: `${vPct}%` }} /></div>
             <p className="mt-1 text-[10px] text-slate-400">{vPct}% email-verified</p>
           </div>
         </div>
-        <div className="mt-4 flex h-24 flex-1 items-end gap-[3px]">
+        <div className="mt-4 flex min-h-[96px] flex-1 basis-24 items-end gap-[3px]">
           {vals.map((v, i) => (
             <div key={series[i].day} className="group relative flex h-full flex-1 items-end" title={`${fmtDay(series[i].day, true)}: ${v} sign-up${v === 1 ? '' : 's'}`}>
-              <div className="w-full rounded-full bg-sky-400/80 transition-colors group-hover:bg-sky-600" style={{ height: `${v > 0 ? Math.max(8, (v / max) * 100) : 4}%`, opacity: v > 0 ? 1 : 0.25 }} />
+              <div className="mx-auto w-full max-w-[22px] rounded-full bg-sky-400/80 transition-colors group-hover:bg-sky-600" style={{ height: `${v > 0 ? Math.max(8, (v / max) * 100) : 4}%`, opacity: v > 0 ? 1 : 0.25 }} />
             </div>
           ))}
         </div>
@@ -326,7 +327,7 @@ export function BookingHeatmap({ heat }: { heat: number[][] }) {
   const bestDay = dayTotals.indexOf(Math.max(...dayTotals));
 
   return (
-    <Card className="flex flex-col overflow-hidden">
+    <Card className="flex w-full flex-col overflow-hidden">
       <CardHeader icon={<Flame className="h-4 w-4" />} title="When people book" right={<span className="text-[11px] text-slate-400">India time</span>} />
       <div className="flex flex-1 flex-col px-4 py-4">
         {total === 0 ? (
@@ -337,7 +338,7 @@ export function BookingHeatmap({ heat }: { heat: number[][] }) {
               Busiest: <b className="font-semibold text-slate-900">{DAYS[peak.d]} {BLOCKS[peak.b]}–{BLOCKS[(peak.b + 1) % 8]}</b>
               <span className="text-slate-400"> · best day {DAYS[bestDay]}</span>
             </p>
-            <div className="grid grid-cols-[2rem_repeat(8,minmax(0,1fr))] gap-1">
+            <div className="grid grid-cols-[2rem_repeat(8,minmax(0,1fr))] gap-[3px] sm:gap-1">
               <span />
               {BLOCKS.map((b) => <span key={b} className="text-center text-[9px] text-slate-400">{b}</span>)}
               {heat.map((row, d) => (

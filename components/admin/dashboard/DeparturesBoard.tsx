@@ -44,8 +44,8 @@ export default function DeparturesBoard({
         title="Departures"
         right={
           <>
-            <span className="text-[11px] text-slate-400">Next 14 days</span>
-            <Link href="/admin/trips" className="inline-flex items-center gap-1 text-xs font-medium text-violet-600 hover:text-violet-700">
+            <span className="hidden text-[11px] text-slate-400 sm:inline">Next 14 days</span>
+            <Link href="/admin/trips" className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-violet-600 transition hover:bg-violet-50 hover:text-violet-700">
               All trips <ArrowRight className="h-3 w-3" />
             </Link>
           </>
@@ -65,9 +65,9 @@ export default function DeparturesBoard({
           {departures.map((d) => {
             const pct = d.capacity > 0 ? Math.min(100, Math.round((d.pax / d.capacity) * 100)) : d.pax > 0 ? 100 : 0;
             return (
-              <li key={d.key} className="group flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-slate-50/70">
+              <li key={d.key} className="group flex items-center gap-3 px-4 py-3 transition-colors hover:bg-slate-50/70 sm:py-2.5">
                 {/* Countdown chip */}
-                <div className={`flex w-14 shrink-0 flex-col items-center rounded-lg py-1 ring-1 ring-inset ${countdownTone(d.daysAway)}`}>
+                <div className={`flex w-14 shrink-0 flex-col items-center rounded-xl py-1.5 ring-1 ring-inset ${countdownTone(d.daysAway)}`}>
                   <span className="text-[13px] font-bold leading-tight">{d.daysAway <= 0 ? 'Today' : `${d.daysAway}d`}</span>
                   <span className="text-[10px] leading-tight opacity-80">{fmtDay(d.date)}</span>
                 </div>
@@ -108,13 +108,13 @@ export default function DeparturesBoard({
                 </div>
 
                 {/* Quick actions: passenger list + chase all balances on this departure */}
-                <div className="hidden w-16 shrink-0 items-center justify-end gap-0.5 lg:flex">
+                <div className="hidden w-16 shrink-0 items-center justify-end gap-0.5 sm:flex">
                   {d.bookings > 0 && (
                     <a
                       href={`/api/admin/dashboard/passengers?tripId=${d.tripId}&date=${d.date}`}
                       download
                       title="Download passenger list (CSV)"
-                      className="flex h-7 w-7 items-center justify-center rounded-md text-slate-400 opacity-0 transition hover:bg-slate-100 hover:text-slate-700 focus:opacity-100 group-hover:opacity-100"
+                      className="flex h-7 w-7 items-center justify-center rounded-md text-slate-400 opacity-0 transition hover:bg-slate-100 hover:text-slate-700 focus:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
                     >
                       <Download className="h-3.5 w-3.5" />
                     </a>
@@ -127,7 +127,7 @@ export default function DeparturesBoard({
                       }}
                       disabled={sending !== null}
                       title={`WhatsApp a balance reminder to ${d.dueBookingIds.length} traveller${d.dueBookingIds.length > 1 ? 's' : ''}`}
-                      className="flex h-7 w-7 items-center justify-center rounded-md text-slate-400 opacity-0 transition hover:bg-emerald-50 hover:text-emerald-600 focus:opacity-100 group-hover:opacity-100 disabled:opacity-50"
+                      className="flex h-7 w-7 items-center justify-center rounded-md text-slate-400 opacity-0 transition hover:bg-emerald-50 hover:text-emerald-600 focus:opacity-100 group-hover:opacity-100 disabled:opacity-50 [@media(hover:none)]:opacity-100"
                     >
                       {sending === d.key ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
                     </button>

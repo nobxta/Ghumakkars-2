@@ -39,7 +39,7 @@ export const daysLabel = (n: number) => (n <= 0 ? 'Today' : n === 1 ? 'Tomorrow'
 
 /** Card shell — the one surface style used across the dashboard. */
 export function Card({ className = '', children }: { className?: string; children: React.ReactNode }) {
-  return <section className={`rounded-xl border border-slate-200/80 bg-white ${className}`}>{children}</section>;
+  return <section className={`rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] ${className}`}>{children}</section>;
 }
 
 export function CardHeader({
@@ -54,10 +54,10 @@ export function CardHeader({
   className?: string;
 }) {
   return (
-    <div className={`flex items-center gap-2 border-b border-slate-100 px-4 py-2.5 ${className}`}>
-      {icon && <span className="text-slate-400">{icon}</span>}
-      <h2 className="text-[13px] font-semibold text-slate-900">{title}</h2>
-      {right && <div className="ml-auto flex items-center gap-2">{right}</div>}
+    <div className={`flex min-h-[48px] items-center gap-2 border-b border-slate-100 px-4 py-2.5 ${className}`}>
+      {icon && <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-50 text-slate-500">{icon}</span>}
+      <h2 className="truncate text-sm font-semibold text-slate-900">{title}</h2>
+      {right && <div className="ml-auto flex shrink-0 items-center gap-2">{right}</div>}
     </div>
   );
 }

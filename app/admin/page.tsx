@@ -1,13 +1,16 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Plus, RefreshCw, AlertCircle } from 'lucide-react';
-import { Skeleton, timeAgo } from '@/components/admin/dashboard/utils';
+import {
+  RefreshCw, AlertCircle, Wallet, Ticket, UsersRound, UserPlus,
+} from 'lucide-react';
+import { Skeleton, Sparkline, Delta, timeAgo, inr, inrShort } from '@/components/admin/dashboard/utils';
 import ActionInbox, { type InboxData } from '@/components/admin/dashboard/ActionInbox';
 import DeparturesBoard, { type Departure } from '@/components/admin/dashboard/DeparturesBoard';
 import LiveActivity from '@/components/admin/dashboard/LiveActivity';
 import { RevenueCard, MoneyHealth, BookingFunnel, TopTrips, PaymentDonut, AudienceCard, BookingHeatmap } from '@/components/admin/dashboard/Insights';
 import { useAdminLive } from '@/components/admin/live/AdminLiveProvider';
+import styles from './dashboard-page.module.css';
 
 type RangePreset = '1d' | '1w' | '1m' | '3m' | 'custom';
 const RANGE_LABELS: Record<RangePreset, string> = { '1d': 'Today', '1w': '7d', '1m': '30d', '3m': '90d', custom: 'Custom' };
@@ -22,7 +25,7 @@ export default function AdminDashboard() {
   const [range, setRange] = useState<RangePreset>('1m');
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
-  const { toast, openReview, dataVersion, openQuickAdd } = useAdminLive();
+  const { toast, openReview, dataVersion } = useAdminLive();
   const [, setTick] = useState(0); // re-render "updated Xs ago"
   const reqId = useRef(0);
 
@@ -110,20 +113,20 @@ export default function AdminDashboard() {
   /* ───────────── First load: skeleton in the final layout's shape ───────────── */
   if (!d) {
     return (
-      <div className="space-y-3">
-        <div className="flex items-center justify-between gap-3"><Skeleton className="h-8 w-64" /><Skeleton className="h-8 w-72" /></div>
+      <div className="space-y-3 sm:space-y-4">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between"><Skeleton className="h-11 w-64" /><Skeleton className="h-9 w-full lg:w-80" /></div>
         {loadError ? (
-          <div className="flex items-center gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
-            <AlertCircle className="h-4 w-4" /> {loadError}
-            <button onClick={() => load()} className="ml-auto rounded-lg bg-white px-3 py-1 text-xs font-semibold text-rose-700 ring-1 ring-rose-200">Retry</button>
+          <div className="flex items-center gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+            <AlertCircle className="h-4 w-4 shrink-0" /> <span className="min-w-0 flex-1">{loadError}</span>
+            <button onClick={() => load()} className="h-8 rounded-lg bg-white px-3 text-xs font-semibold text-rose-700 ring-1 ring-rose-200">Retry</button>
           </div>
-        ) : <Skeleton className="h-28 w-full rounded-xl" />}
-        <div className="grid gap-3 lg:grid-cols-12">
-          <div className="space-y-3 lg:col-span-8"><Skeleton className="h-[300px] rounded-xl" /><Skeleton className="h-40 rounded-xl" /></div>
-          <div className="space-y-3 lg:col-span-4"><Skeleton className="h-48 rounded-xl" /><Skeleton className="h-[244px] rounded-xl" /></div>
+        ) : null}
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-[104px] rounded-2xl" />)}</div>
+        <Skeleton className="h-28 w-full rounded-2xl" />
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
+          <div className="min-w-0 space-y-3 lg:col-span-8"><Skeleton className="h-[300px] rounded-2xl" /><Skeleton className="h-40 rounded-2xl" /></div>
+          <div className="min-w-0 space-y-3 lg:col-span-4"><Skeleton className="h-48 rounded-2xl" /><Skeleton className="h-[244px] rounded-2xl" /></div>
         </div>
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-72 rounded-xl" />)}</div>
-        <div className="grid gap-3 lg:grid-cols-12"><Skeleton className="h-64 rounded-xl lg:col-span-5" /><Skeleton className="h-64 rounded-xl lg:col-span-7" /></div>
       </div>
     );
   }
@@ -138,62 +141,91 @@ export default function AdminDashboard() {
   const todayLabel = new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
   const needs = inbox.approvals.length + inbox.cashPending.length + inbox.dueSoon.length;
   const rangeLong = RANGE_LONG[range];
+  // Stagger cards in on first paint only, not on every refresh.
+  const rise = (i: number, cls = '') => ({ className: `${cls} ${styles.rise}`, style: { animationDelay: `${Math.min(i, 8) * 45}ms` } });
+
+  const kpis = [
+    { label: 'Revenue', icon: Wallet, tone: 'bg-emerald-50 text-emerald-600', color: '#10B981', value: inrShort(period.collected || 0), title: inr(period.collected || 0), cur: period.collected || 0, prev: prev.collected || 0, spark: series.map((s) => s.collected || 0) },
+    { label: 'Bookings', icon: Ticket, tone: 'bg-violet-50 text-violet-600', color: '#8B5CF6', value: (period.bookings || 0).toLocaleString('en-IN'), cur: period.bookings || 0, prev: prev.bookings || 0, spark: series.map((s) => s.bookings || 0) },
+    { label: 'Travellers', icon: UsersRound, tone: 'bg-sky-50 text-sky-600', color: '#0EA5E9', value: (period.travellers || 0).toLocaleString('en-IN'), cur: period.travellers || 0, prev: prev.travellers || 0, spark: [] as number[] },
+    { label: 'New sign-ups', icon: UserPlus, tone: 'bg-amber-50 text-amber-600', color: '#F59E0B', value: (period.newUsers || 0).toLocaleString('en-IN'), cur: period.newUsers || 0, prev: prev.newUsers || 0, spark: series.map((s) => s.users || 0) },
+  ];
 
   return (
-    <div className={`space-y-3 tabular-nums transition-opacity ${loading ? 'opacity-70' : ''}`}>
+    <div className={`space-y-3 tabular-nums transition-opacity duration-300 sm:space-y-4 ${loading ? 'opacity-70' : ''}`}>
       {/* ── Header: greeting + status line │ range + primary action ── */}
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="min-w-0">
-          <h1 className="truncate text-lg font-bold tracking-tight text-slate-900 sm:text-xl">
-            {greeting}{d.adminName ? `, ${d.adminName}` : ''}
-          </h1>
-          <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-slate-500">
-            <span>{todayLabel}</span>
-            <span className="text-slate-300">•</span>
-            {needs > 0
-              ? <span className="font-medium text-amber-700">{needs} item{needs > 1 ? 's' : ''} need{needs === 1 ? 's' : ''} you</span>
-              : <span className="font-medium text-emerald-700">Nothing waiting on you</span>}
-            <span className="text-slate-300">•</span>
-            <button onClick={() => load()} className="inline-flex items-center gap-1 hover:text-slate-800" title="Refresh now">
-              <RefreshCw className={`h-3 w-3 ${loading ? 'animate-spin' : ''}`} />
-              {loading ? 'Updating…' : `Updated ${timeAgo(d.generatedAt)}`}
-            </button>
-          </p>
+      <header className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+        <div className="flex min-w-0 items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-400">{todayLabel}</p>
+            <h1 className="mt-0.5 truncate text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
+              {greeting}{d.adminName ? `, ${d.adminName}` : ''}
+            </h1>
+            <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
+              {needs > 0
+                ? <span className="inline-flex items-center gap-1.5 font-medium text-amber-700"><span className="h-1.5 w-1.5 rounded-full bg-amber-500" />{needs} item{needs > 1 ? 's' : ''} need{needs === 1 ? 's' : ''} you</span>
+                : <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />Nothing waiting on you</span>}
+              <span className="text-slate-300">•</span>
+              <span>{loading ? 'Updating…' : `Updated ${timeAgo(d.generatedAt)}`}</span>
+            </p>
+          </div>
+          <button
+            onClick={() => load()}
+            aria-label="Refresh now"
+            title="Refresh now"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 shadow-sm transition hover:border-slate-300 hover:text-slate-800 active:scale-95 lg:hidden"
+          >
+            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+          </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5" role="tablist" aria-label="Date range">
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center lg:justify-end">
+          <div className="grid grid-cols-5 rounded-xl border border-slate-200 bg-slate-100/70 p-1 sm:inline-grid" role="tablist" aria-label="Date range">
             {(['1d', '1w', '1m', '3m', 'custom'] as RangePreset[]).map((r) => (
               <button
                 key={r}
                 role="tab"
                 aria-selected={range === r}
                 onClick={() => pickRange(r)}
-                className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${range === r ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800'}`}
+                className={`h-8 rounded-lg px-3 text-xs font-semibold transition-all duration-200 ${range === r ? 'bg-white text-slate-900 shadow-sm ring-1 ring-slate-200/80' : 'text-slate-500 hover:text-slate-800'}`}
               >
                 {RANGE_LABELS[r]}
               </button>
             ))}
           </div>
           {range === 'custom' && (
-            <div className="flex items-center gap-1.5">
-              <input type="date" value={customFrom} max={customTo || undefined} onChange={(e) => setCustomFrom(e.target.value)} className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-900" aria-label="From" />
+            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1.5 sm:flex">
+              <input type="date" value={customFrom} max={customTo || undefined} onChange={(e) => setCustomFrom(e.target.value)} className="h-10 min-w-0 rounded-xl border border-slate-200 bg-white px-2.5 text-xs text-slate-900 sm:h-9" aria-label="From" />
               <span className="text-xs text-slate-400">–</span>
-              <input type="date" value={customTo} min={customFrom || undefined} onChange={(e) => setCustomTo(e.target.value)} className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-900" aria-label="To" />
+              <input type="date" value={customTo} min={customFrom || undefined} onChange={(e) => setCustomTo(e.target.value)} className="h-10 min-w-0 rounded-xl border border-slate-200 bg-white px-2.5 text-xs text-slate-900 sm:h-9" aria-label="To" />
             </div>
           )}
-          <button onClick={openQuickAdd} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-violet-600 px-3 text-xs font-semibold text-white shadow-sm hover:bg-violet-700 sm:hidden">
-            <Plus className="h-3.5 w-3.5" /> New
+          <button
+            onClick={() => load()}
+            className="hidden h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-600 shadow-sm transition hover:border-slate-300 hover:text-slate-900 active:scale-[0.98] lg:inline-flex"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
           </button>
         </div>
+      </header>
+
+      {/* ── KPI tiles ── */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {kpis.map((k, i) => (
+          <div key={k.label} {...rise(i)}>
+            <KpiTile {...k} />
+          </div>
+        ))}
       </div>
 
       {/* ── Action inbox ── */}
-      <ActionInbox inbox={inbox} unresolvedErrors={d.unresolvedErrors || 0} onReview={openReview} onRemind={remind} />
+      <div {...rise(4)}>
+        <ActionInbox inbox={inbox} unresolvedErrors={d.unresolvedErrors || 0} onReview={openReview} onRemind={remind} />
+      </div>
 
       {/* ── Row 1: revenue curve │ money health + live feed (fills to the left column's height) ── */}
-      <div className="grid gap-3 lg:grid-cols-12">
-        <div className="min-w-0 space-y-3 lg:col-span-8">
+      <div className="grid grid-cols-1 gap-3 sm:gap-4 lg:grid-cols-12">
+        <div {...rise(5, "min-w-0 space-y-3 sm:space-y-4 lg:col-span-8")}>
           <RevenueCard
             collected={period.collected || 0}
             prevCollected={prev.collected || 0}
@@ -204,7 +236,7 @@ export default function AdminDashboard() {
           />
           <DeparturesBoard departures={departures} onRemind={remind} />
         </div>
-        <aside className="flex flex-col gap-3 lg:col-span-4">
+        <aside {...rise(6, "flex min-w-0 flex-col gap-3 sm:gap-4 lg:col-span-4")}>
           <MoneyHealth
             collected={d.collected || 0}
             outstanding={d.outstanding || 0}
@@ -213,14 +245,14 @@ export default function AdminDashboard() {
             partnersOweYou={d.partnersOweYou || 0}
             youOwePartners={d.youOwePartners || 0}
           />
-          <div className="relative min-h-[320px] flex-1">
+          <div className="relative flex-1 lg:min-h-[320px]">
             <LiveActivity className="lg:absolute lg:inset-0" />
           </div>
         </aside>
       </div>
 
       {/* ── Row 2: three different lenses on sales ── */}
-      <div className="grid items-stretch gap-3 md:grid-cols-2 xl:grid-cols-3">
+      <div {...rise(7, "grid grid-cols-1 items-stretch gap-3 sm:gap-4 md:grid-cols-2 xl:grid-cols-3")}>
         <BookingFunnel
           pipeline={d.pipeline || { pending: 0, seatLocked: 0, confirmed: 0, completed: 0, referred: 0, cancelled: 0, total: 0 }}
           travellers={period.travellers || 0}
@@ -228,12 +260,12 @@ export default function AdminDashboard() {
           prevBookings={prev.bookings || 0}
         />
         <TopTrips trips={d.topTrips || []} />
-        <PaymentDonut mix={d.paymentMix || []} />
+        <div className="md:col-span-2 xl:col-span-1"><PaymentDonut mix={d.paymentMix || []} /></div>
       </div>
 
       {/* ── Row 3: people ── */}
-      <div className="grid items-stretch gap-3 lg:grid-cols-12">
-        <div className="lg:col-span-5">
+      <div {...rise(8, "grid grid-cols-1 items-stretch gap-3 sm:gap-4 lg:grid-cols-12")}>
+        <div className="flex min-w-0 lg:col-span-5">
           <AudienceCard
             newUsers={period.newUsers || 0}
             prevNewUsers={prev.newUsers || 0}
@@ -242,12 +274,31 @@ export default function AdminDashboard() {
             series={series}
           />
         </div>
-        <div className="lg:col-span-7">
+        <div className="flex min-w-0 lg:col-span-7">
           <BookingHeatmap heat={d.bookingHeat || []} />
         </div>
       </div>
 
-      <p className="pt-1 text-center text-[11px] text-slate-400">Figures cover {rangeLong} and compare with the period just before it. Money health and dues are all-time.</p>
+      <p className="px-4 pb-2 pt-1 text-center text-[11px] leading-relaxed text-slate-400">Figures cover {rangeLong} and compare with the period just before it. Money health and dues are all-time.</p>
+    </div>
+  );
+}
+
+function KpiTile({ label, icon: Icon, tone, color, value, title, cur, prev, spark }: {
+  label: string; icon: React.ComponentType<{ className?: string }>; tone: string; color: string;
+  value: string; title?: string; cur: number; prev: number; spark: number[];
+}) {
+  return (
+    <div className="group relative h-full overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition hover:-translate-y-0.5 hover:shadow-md sm:p-4">
+      <div className="flex items-center justify-between gap-2">
+        <p className="truncate text-[11px] font-medium text-slate-500 sm:text-xs">{label}</p>
+        <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${tone}`}><Icon className="h-3.5 w-3.5" /></span>
+      </div>
+      <p className="mt-1 truncate text-[22px] font-bold leading-tight tracking-tight text-slate-900 sm:text-2xl" title={title}>{value}</p>
+      <div className="mt-0.5 h-[18px] truncate leading-[18px]"><Delta cur={cur} prev={prev} /></div>
+      <div className="-mx-3.5 -mb-3.5 mt-2 sm:-mx-4 sm:-mb-4">
+        <Sparkline values={spark} color={color} height={30} />
+      </div>
     </div>
   );
 }
