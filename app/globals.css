@@ -435,8 +435,10 @@ html {
 .bk-shake { animation: bk-shake 0.4s ease-in-out; }
 @keyframes bk-pop-num { 0% { transform: translateY(4px); opacity: 0.4; } 100% { transform: none; opacity: 1; } }
 .bk-pop-num { display: inline-block; animation: bk-pop-num 0.25s ease-out; }
+@keyframes bk-pick { 0% { transform: scale(0.88); } 60% { transform: scale(1.08); } 100% { transform: scale(1); } }
+.bk-pick { animation: bk-pick 0.28s cubic-bezier(0.34, 1.56, 0.64, 1); }
 @media (prefers-reduced-motion: reduce) {
-  .bk-step-in, .bk-backdrop, .bk-sheet, .bk-shake, .bk-pop-num { animation: none; }
+  .bk-step-in, .bk-backdrop, .bk-sheet, .bk-shake, .bk-pop-num, .bk-pick { animation: none; }
 }
 .bk-no-scrollbar { scrollbar-width: none; }
 .bk-no-scrollbar::-webkit-scrollbar { display: none; }

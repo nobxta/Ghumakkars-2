@@ -19,6 +19,8 @@ interface AppScreenProps {
   /** What sits under the content on phones: the tab bar, a fixed action bar, or nothing. */
   bottom?: 'tab' | 'bar' | 'none';
   width?: 'narrow' | 'normal' | 'wide';
+  /** Intercept the back button (e.g. to ask "Discard changes?"). */
+  onBack?: () => void;
   children: React.ReactNode;
 }
 
@@ -28,7 +30,7 @@ interface AppScreenProps {
  * sub-screens). From md up: the site navbar stays and the page gets a normal
  * desktop header.
  */
-export default function AppScreen({ title, subtitle, back, action, bottom = 'tab', width = 'normal', children }: AppScreenProps) {
+export default function AppScreen({ title, subtitle, back, action, bottom = 'tab', width = 'normal', onBack, children }: AppScreenProps) {
   const router = useRouter();
   const [scrolled, setScrolled] = useState(false);
 
@@ -40,6 +42,7 @@ export default function AppScreen({ title, subtitle, back, action, bottom = 'tab
   }, []);
 
   const goBack = () => {
+    if (onBack) return onBack();
     // Go back in history when we came from inside the site; otherwise open the parent screen.
     const fromSite = typeof document !== 'undefined' && document.referrer.startsWith(window.location.origin);
     if (fromSite && window.history.length > 1) router.back();
@@ -86,9 +89,9 @@ export default function AppScreen({ title, subtitle, back, action, bottom = 'tab
         <div className="mb-6 hidden items-end justify-between gap-4 md:flex">
           <div className="min-w-0">
             {back && (
-              <Link href={back} className="mb-2 inline-flex items-center gap-1 text-sm font-semibold text-[#6D28D9] hover:underline">
+              <button type="button" onClick={goBack} className="no-min-touch mb-2 inline-flex items-center gap-1 text-sm font-semibold text-[#6D28D9] hover:underline">
                 <ChevronLeft className="h-4 w-4" /> Back
-              </Link>
+              </button>
             )}
             <h1 className="text-3xl font-extrabold tracking-[-0.02em]">{title}</h1>
             {subtitle && <div className="mt-1 text-sm text-[#5B6070]">{subtitle}</div>}

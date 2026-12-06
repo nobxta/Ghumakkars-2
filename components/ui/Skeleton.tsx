@@ -173,18 +173,29 @@ export function ProfileSkeleton() {
 export function ProfileEditSkeleton() {
   return (
     <AppShellSkeleton label="Loading your details" back>
-      <div className="mx-auto max-w-2xl space-y-6">
-        <div className="flex items-center gap-4 rounded-[20px] border border-[#ECE9F6] bg-white p-4">
-          <Bone className="h-[72px] w-[72px] rounded-full" tone="purple" />
-          <Bone className="h-10 w-32 rounded-full" tone="soft" />
-        </div>
-        {repeat(2).map((i) => (
-          <div key={i} className="space-y-4 rounded-[20px] border border-[#ECE9F6] bg-white p-4">
-            {repeat(3).map((j) => (
-              <div key={j} className="space-y-2"><Bone className="h-3.5 w-24" tone="soft" /><Bone className="h-12 w-full rounded-xl" /></div>
-            ))}
+      <div className="mx-auto max-w-2xl space-y-6 md:max-w-3xl md:space-y-5 lg:grid lg:max-w-none lg:grid-cols-[300px_minmax(0,1fr)] lg:items-start lg:gap-6 lg:space-y-0 xl:grid-cols-[320px_minmax(0,1fr)]">
+        <div className="flex flex-col items-center gap-2 pt-2 md:flex-row md:gap-5 md:rounded-[24px] md:border md:border-[#ECE9F6] md:bg-white md:p-6 lg:flex-col">
+          <Bone className="h-24 w-24 shrink-0 rounded-full lg:h-28 lg:w-28" tone="purple" />
+          <div className="flex flex-col items-center gap-2 md:items-start lg:items-center">
+            <Bone className="mt-2 h-5 w-40" />
+            <Bone className="h-3.5 w-48" tone="soft" />
           </div>
-        ))}
+        </div>
+        <div className="space-y-6 md:space-y-5">
+          {repeat(2).map((i) => (
+            <div key={i} className="overflow-hidden rounded-[20px] border border-[#ECE9F6] bg-white md:rounded-[24px] md:p-6">
+              <Bone className="mb-5 hidden h-5 w-36 md:block" />
+              <div className="md:grid md:grid-cols-2 md:gap-x-5 md:gap-y-4">
+                {repeat(i === 0 ? 4 : 2).map((j) => (
+                  <div key={j} className="space-y-2 border-b border-[#F1EFF7] px-4 py-3 last:border-0 md:border-0 md:p-0">
+                    <Bone className="h-3 w-24" tone="soft" />
+                    <Bone className="h-5 w-2/3 md:h-11 md:w-full md:rounded-xl" />
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
     </AppShellSkeleton>
   );
