@@ -1,14 +1,22 @@
 'use client';
 
-import { type ReactNode, useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
+  type LucideIcon,
   AlertCircle,
+  ArrowUpDown,
+  Copy,
+  Loader2,
+  MapPin,
+  MessageCircle,
+  MoreHorizontal,
+  Phone,
+  Plus,
   AlertTriangle,
   Banknote,
   Calendar,
-  Check,
   CheckCircle,
   ChevronDown,
   ChevronLeft,
@@ -16,17 +24,14 @@ import {
   Clock,
   CreditCard,
   Eye,
-  Filter,
   Gift,
   IndianRupee,
-  MoreVertical,
   RefreshCw,
   Search,
   SlidersHorizontal,
   Smartphone,
   Trash2,
   Users,
-  UserPlus,
   X,
   XCircle,
 } from 'lucide-react';
@@ -34,6 +39,7 @@ import { bookingStatusLabel, effectiveBookingStatus } from '@/lib/booking-status
 import { moneyOf } from '@/lib/booking-money';
 import { isPartnerBooking, partnerMoneyOf } from '@/lib/partner-money';
 import OfflineBookingForm from '@/components/admin/OfflineBookingForm';
+import styles from './bookings-page.module.css';
 
 type Booking = any;
 type FilterKey =
@@ -319,6 +325,8 @@ export default function AdminBookingsPage() {
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(false);
   const [rowMenu, setRowMenu] = useState<string | null>(null);
+  // Phone/tablet: the booking whose action sheet is open.
+  const [sheetBooking, setSheetBooking] = useState<Booking | null>(null);
   const [deleteBooking, setDeleteBooking] = useState<Booking | null>(null);
   // Set when the booking turned out to have money paid (needs typed DELETE).
   const [paidDelete, setPaidDelete] = useState<{ message: string; held: number } | null>(null);
@@ -391,29 +399,6 @@ export default function AdminBookingsPage() {
     const t = window.setTimeout(() => setToast(null), 3600);
     return () => window.clearTimeout(t);
   }, [toast]);
-
-  useEffect(() => {
-    if (!mobileFiltersOpen) return;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = previousOverflow;
-    };
-  }, [mobileFiltersOpen]);
-
-  useEffect(() => {
-    if (!deleteBooking) return;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !deletingBookingId) setDeleteBooking(null);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [deleteBooking, deletingBookingId]);
 
   useEffect(() => {
     if (!rowMenu) return;
@@ -590,21 +575,22 @@ export default function AdminBookingsPage() {
     bookings.some((b) => optionKey(b) === option)
   );
 
+  // Every active filter as a removable chip. Quick chips show their own state,
+  // so they are not repeated here.
   const activeFilters = [
-    debouncedSearch && `Search: ${debouncedSearch}`,
-    tripId !== 'all' && `Trip: ${trips.find((t) => t.id === tripId)?.label || tripId}`,
-    dateFrom && `From: ${fmtDate(dateFrom)}`,
-    dateTo && `To: ${fmtDate(dateTo)}`,
-    bookingFilter !== 'all' && `Booking: ${statusLabel(bookingFilter, 'booking')}`,
-    paymentFilter !== 'all' && `Payment: ${statusLabel(paymentFilter)}`,
-    methodFilter !== 'all' && `Method: ${titleCase(methodFilter)}`,
-    optionFilter !== 'all' &&
-      `Option: ${optionFilter === 'seat_lock' ? 'Seat Lock' : titleCase(optionFilter)}`,
-    sourceFilter !== 'all' &&
-      `Source: ${sourceFilter === 'referral' ? 'Partner Bookings' : sourceFilter === 'partner_owes' ? 'Partner owes you' : sourceFilter === 'we_owe' ? 'You owe partner' : 'Direct'}`,
-    quick !== 'all' &&
-      `Quick: ${quick === 'referrals' ? 'Partner Bookings' : titleCase(quick)}`,
-  ].filter(Boolean) as string[];
+    debouncedSearch && { label: `“${debouncedSearch}”`, clear: () => { setSearch(''); setDebouncedSearch(''); } },
+    tripId !== 'all' && { label: trips.find((t) => t.id === tripId)?.label || 'Trip', clear: () => setTripId('all') },
+    dateFrom && { label: `From ${fmtDate(dateFrom)}`, clear: () => setDateFrom('') },
+    dateTo && { label: `To ${fmtDate(dateTo)}`, clear: () => setDateTo('') },
+    bookingFilter !== 'all' && { label: statusLabel(bookingFilter, 'booking'), clear: () => setBookingFilter('all') },
+    paymentFilter !== 'all' && { label: `Payment: ${statusLabel(paymentFilter)}`, clear: () => setPaymentFilter('all') },
+    methodFilter !== 'all' && { label: methodFilter === 'manual' ? 'Manual UPI / QR' : methodFilter === 'cash' ? 'Cash / Offline' : titleCase(methodFilter), clear: () => setMethodFilter('all') },
+    optionFilter !== 'all' && { label: optionFilter === 'seat_lock' ? 'Seat Lock' : optionFilter === 'cash' ? 'Pay in Person' : titleCase(optionFilter), clear: () => setOptionFilter('all') },
+    sourceFilter !== 'all' && {
+      label: sourceFilter === 'referral' ? 'Partner bookings' : sourceFilter === 'partner_owes' ? 'Partner owes you' : sourceFilter === 'we_owe' ? 'You owe partner' : 'Direct',
+      clear: () => setSourceFilter('all'),
+    },
+  ].filter(Boolean) as { label: string; clear: () => void }[];
 
   const activeAdvancedCount = [
     bookingFilter !== 'all',
@@ -672,9 +658,9 @@ export default function AdminBookingsPage() {
     transaction: any,
     status: 'verified' | 'rejected'
   ) => {
-    if (!transaction?.id) return alert('Invalid transaction data');
+    if (!transaction?.id) return setToast({ type: 'error', message: 'Invalid transaction data' });
     if (status === 'rejected' && !rejectionReason)
-      return alert('Please select a rejection reason');
+      return setToast({ type: 'error', message: 'Please select a rejection reason' });
     setReviewing(true);
     try {
       const response = await fetch(
@@ -700,9 +686,10 @@ export default function AdminBookingsPage() {
       setShowPaymentModal(false);
       setSelectedBooking(null);
       setSelectedTransaction(null);
+      setToast({ type: 'success', message: status === 'verified' ? 'Payment verified.' : 'Payment rejected.' });
       await fetchBookings();
     } catch (err: any) {
-      alert(err.message || 'Failed to update payment');
+      setToast({ type: 'error', message: err.message || 'Failed to update payment' });
     } finally {
       setReviewing(false);
     }
@@ -714,7 +701,7 @@ export default function AdminBookingsPage() {
       !cashAmountPaid ||
       parseFloat(cashAmountPaid) <= 0
     )
-      return alert('Please enter a valid amount');
+      return setToast({ type: 'error', message: 'Please enter a valid amount' });
     setApprovingCash(true);
     try {
       const response = await fetch(
@@ -734,9 +721,10 @@ export default function AdminBookingsPage() {
         throw new Error(payload.error || 'Failed to approve cash payment');
       setShowCashPaymentModal(false);
       setSelectedBooking(null);
+      setToast({ type: 'success', message: 'Cash payment recorded.' });
       await fetchBookings();
     } catch (err: any) {
-      alert(err.message || 'Failed to approve cash payment');
+      setToast({ type: 'error', message: err.message || 'Failed to approve cash payment' });
     } finally {
       setApprovingCash(false);
     }
@@ -870,20 +858,49 @@ export default function AdminBookingsPage() {
     ];
   }, [currentPage, totalPages]);
 
-  const quickChips: { key: FilterKey; label: string }[] = [
+  const quickChips: { key: FilterKey; label: string; count?: number }[] = [
     { key: 'all', label: 'All' },
-    { key: 'needs_review', label: 'Needs Review' },
-    { key: 'pending', label: 'Pending' },
-    { key: 'seat_locked', label: 'Seat Locked' },
-    { key: 'confirmed', label: 'Confirmed' },
-    { key: 'cancelled', label: 'Cancelled' },
-    { key: 'referrals', label: 'Partner Bookings' },
+    { key: 'needs_review', label: 'Needs review', count: summaryData.needsReview || 0 },
     { key: 'upcoming', label: 'Upcoming' },
     { key: 'today', label: 'Today' },
-    { key: 'week', label: 'This Week' },
+    { key: 'week', label: 'This week' },
+    { key: 'pending', label: 'Pending' },
+    { key: 'seat_locked', label: 'Seat locked' },
+    { key: 'confirmed', label: 'Confirmed' },
+    { key: 'cancelled', label: 'Cancelled' },
+    { key: 'referrals', label: 'Partner' },
   ];
 
-  const renderActionMenu = (booking: Booking) => (
+  // Filters the phone sheet covers (search and quick chips stay on the bar).
+  const sheetFilterCount = [
+    tripId !== 'all',
+    Boolean(dateFrom),
+    Boolean(dateTo),
+    bookingFilter !== 'all',
+    paymentFilter !== 'all',
+    methodFilter !== 'all',
+    optionFilter !== 'all',
+    sourceFilter !== 'all',
+  ].filter(Boolean).length;
+  const desktopFilterCount = activeAdvancedCount - (sortBy !== 'created_desc' ? 1 : 0);
+
+  const sortLabel = SORT_OPTIONS.find((o) => o.value === sortBy)?.label || 'Newest booked';
+  const isCashPending = (booking: Booking) =>
+    booking.payment_mode === 'cash' &&
+    ['cash_pending', 'pending_cash'].includes(String(booking.payment_status));
+
+  const copyId = async (booking: Booking) => {
+    try {
+      await navigator.clipboard.writeText(booking.id);
+      setToast({ type: 'success', message: 'Booking ID copied.' });
+    } catch {
+      setToast({ type: 'error', message: 'Could not copy the booking ID.' });
+    }
+  };
+
+  /* Desktop row menu: a small popover. Rows near the bottom open upwards so the
+   * table's scroll box never clips it. */
+  const renderActionMenu = (booking: Booking, openUp = false) => (
     <div className="relative inline-block text-left" onClick={(e) => e.stopPropagation()}>
       <button
         type="button"
@@ -891,587 +908,478 @@ export default function AdminBookingsPage() {
           e.stopPropagation();
           setRowMenu(rowMenu === booking.id ? null : booking.id);
         }}
-        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:text-slate-800 hover:bg-slate-50 transition focus:outline-none"
+        className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#7541F5]/30 ${
+          rowMenu === booking.id
+            ? 'border-[#DDD6FE] bg-[#F3EEFF] text-[#7541F5]'
+            : 'border-slate-200 bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-800'
+        }`}
         aria-label={`Booking actions for ${customerName(booking)}`}
         aria-haspopup="menu"
         aria-expanded={rowMenu === booking.id}
       >
-        <MoreVertical className="h-4 w-4" />
+        <MoreHorizontal className="h-4 w-4" />
       </button>
 
       {rowMenu === booking.id && (
         <div
-          className="absolute right-0 z-50 mt-1.5 w-48 rounded-xl border border-slate-200 bg-white py-1 text-left text-xs shadow-xl animate-fade-in"
+          className={`absolute right-0 z-50 w-52 rounded-xl border border-slate-200 bg-white p-1 text-left text-xs shadow-[0_12px_32px_-8px_rgba(15,23,42,0.18)] ${
+            openUp ? `bottom-full mb-1.5 ${styles.popUp}` : `top-full mt-1.5 ${styles.pop}`
+          }`}
           role="menu"
           onClick={(e) => e.stopPropagation()}
         >
-          <Link
-            href={actionHref(booking)}
-            className="flex items-center gap-2 px-3 py-2 font-medium text-slate-700 hover:bg-slate-50 transition"
-            role="menuitem"
-          >
-            <Eye className="h-3.5 w-3.5 text-slate-500" />
-            View Booking
-          </Link>
-
+          <MenuItem icon={Eye} label="Open booking" onClick={() => router.push(actionHref(booking))} />
           {hasPendingTransaction(booking) && (
-            <button
-              type="button"
-              onClick={() => {
-                setRowMenu(null);
-                openPaymentModal(booking);
-              }}
-              className="flex w-full items-center gap-2 px-3 py-2 text-left font-medium text-[#7541F5] hover:bg-purple-50 transition"
-              role="menuitem"
-            >
-              <CheckCircle className="h-3.5 w-3.5" />
-              Review Payment
-            </button>
+            <MenuItem icon={CheckCircle} label="Review payment" tone="violet" onClick={() => { setRowMenu(null); openPaymentModal(booking); }} />
           )}
-
-          {booking.payment_mode === 'cash' &&
-            ['cash_pending', 'pending_cash'].includes(
-              String(booking.payment_status)
-            ) && (
-              <button
-                type="button"
-                onClick={() => {
-                  setRowMenu(null);
-                  openCashPaymentModal(booking);
-                }}
-                className="flex w-full items-center gap-2 px-3 py-2 text-left font-medium text-amber-700 hover:bg-amber-50 transition"
-                role="menuitem"
-              >
-                <Banknote className="h-3.5 w-3.5" />
-                Review Cash Payment
-              </button>
-            )}
-
+          {isCashPending(booking) && (
+            <MenuItem icon={Banknote} label="Record cash payment" tone="amber" onClick={() => { setRowMenu(null); openCashPaymentModal(booking); }} />
+          )}
+          <MenuItem icon={Copy} label="Copy booking ID" onClick={() => { setRowMenu(null); copyId(booking); }} />
           <div className="my-1 border-t border-slate-100" />
-
-          <button
-            type="button"
-            onClick={() => requestDeleteBooking(booking)}
-            className="flex w-full items-center gap-2 px-3 py-2 text-left font-semibold text-rose-600 hover:bg-rose-50 transition"
-            role="menuitem"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-            Delete Booking
-          </button>
+          <MenuItem icon={Trash2} label="Delete booking" tone="rose" onClick={() => requestDeleteBooking(booking)} />
         </div>
       )}
     </div>
   );
 
-  return (
-    <div className="w-full space-y-4">
-      {/* 1. Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#F3EEFF] text-[#7541F5] border border-[#DDD6FE]">
-            <Calendar className="h-5 w-5" />
-          </div>
-          <div>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
-              Bookings
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-500 font-normal">
-              Manage bookings, payments and pending actions.
-            </p>
-          </div>
-        </div>
+  const phoneOf = (booking: Booking) =>
+    String(booking.primary_passenger_phone || booking.profiles?.phone || '').replace(/[^\d+]/g, '');
 
-        <div className="flex items-center gap-2 self-start sm:self-auto">
-          <button
-            onClick={() => setShowOfflineModal(true)}
-            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#7541F5] hover:bg-[#6332DE] text-white text-xs sm:text-sm font-semibold shadow-xs transition"
-          >
-            <UserPlus className="h-4 w-4" />
-            <span>Add offline booking</span>
-          </button>
-          <button
-            onClick={fetchBookings}
-            disabled={loading}
-            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-semibold shadow-xs transition disabled:opacity-60"
-          >
-            <RefreshCw
-              className={`h-3.5 w-3.5 text-slate-500 ${loading ? 'animate-spin' : ''}`}
-            />
-            <span>Refresh</span>
-          </button>
-        </div>
-      </div>
-
-      {/* 2. KPI Cards - 5 in one row on desktop */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">
-        {/* Card 1: Collected */}
-        <button
-          onClick={() =>
-            setPaymentFilter(paymentFilter === 'paid' ? 'all' : 'paid')
-          }
-          className={`flex items-start gap-3 p-3.5 rounded-xl border bg-white text-left transition hover:border-purple-200 hover:shadow-sm focus:outline-none ${
-            paymentFilter === 'paid'
-              ? 'border-emerald-300 ring-1 ring-emerald-200'
-              : 'border-slate-200/80 shadow-xs'
-          }`}
-        >
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600 border border-emerald-100">
-            <IndianRupee className="h-4 w-4" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Collected
-            </p>
-            <p className="mt-0.5 text-xl font-bold tracking-tight text-slate-900 tabular-nums">
-              {fmtMoney(summaryData.collected)}
-            </p>
-            <p className="mt-0.5 text-xs text-slate-500 truncate">
-              Successfully collected
-            </p>
-          </div>
-        </button>
-
-        {/* Card 2: Outstanding */}
-        <button
-          onClick={() =>
-            setSortBy(sortBy === 'due_desc' ? 'created_desc' : 'due_desc')
-          }
-          className={`flex items-start gap-3 p-3.5 rounded-xl border bg-white text-left transition hover:border-purple-200 hover:shadow-sm focus:outline-none ${
-            sortBy === 'due_desc'
-              ? 'border-amber-300 ring-1 ring-amber-200'
-              : 'border-slate-200/80 shadow-xs'
-          }`}
-        >
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-600 border border-amber-100">
-            <Clock className="h-4 w-4" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Outstanding
-            </p>
-            <p className="mt-0.5 text-xl font-bold tracking-tight text-slate-900 tabular-nums">
-              {fmtMoney(summaryData.outstanding)}
-            </p>
-            <p className="mt-0.5 text-xs text-slate-500 truncate">
-              Across active bookings
-            </p>
-          </div>
-        </button>
-
-        {/* Card 3: Partner Margin */}
-        <button
-          onClick={() =>
-            setQuick(quick === 'referrals' ? 'all' : 'referrals')
-          }
-          className={`flex items-start gap-3 p-3.5 rounded-xl border bg-white text-left transition hover:border-purple-200 hover:shadow-sm focus:outline-none ${
-            quick === 'referrals'
-              ? 'border-purple-300 ring-1 ring-purple-200'
-              : 'border-slate-200/80 shadow-xs'
-          }`}
-        >
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#F3EEFF] text-[#7541F5] border border-[#DDD6FE]">
-            <Gift className="h-4 w-4" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Partner Margin
-            </p>
-            <p className="mt-0.5 text-xl font-bold tracking-tight text-[#7541F5] tabular-nums">
-              {fmtMoney(summaryData.referralCommission?.total || 0)}
-            </p>
-            <p className="mt-0.5 text-xs text-slate-500 truncate">
-              {summaryData.referralCommission?.count || 0} partner booking
-              {Number(summaryData.referralCommission?.count || 0) === 1 ? '' : 's'}
-              {Number(summaryData.referralCommission?.theyOwe || 0) > 0 && (
-                <> · owe you {fmtMoney(summaryData.referralCommission.theyOwe)}</>
-              )}
-              {Number(summaryData.referralCommission?.weOwe || 0) > 0 && (
-                <> · you owe {fmtMoney(summaryData.referralCommission.weOwe)}</>
-              )}
-            </p>
-          </div>
-        </button>
-
-        {/* Card 4: Active / Total Bookings */}
-        <div className="flex items-start gap-3 p-3.5 rounded-xl border border-slate-200/80 bg-white text-left shadow-xs">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600 border border-blue-100">
-            <Calendar className="h-4 w-4" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Active / Total Bookings
-            </p>
-            <p className="mt-0.5 text-xl font-bold tracking-tight text-slate-900 tabular-nums">
-              {summaryData.activeBookings || 0} / {summaryData.totalBookings || 0}
-            </p>
-            <p className="mt-0.5 text-xs text-slate-500 truncate">
-              Confirmed {summaryData.byBookingStatus?.confirmed || 0} · Locked{' '}
-              {summaryData.byBookingStatus?.seat_locked || 0} · Pending{' '}
-              {summaryData.byBookingStatus?.pending || 0}
-            </p>
-          </div>
-        </div>
-
-        {/* Card 5: Needs Review */}
-        <button
-          onClick={() =>
-            setQuick(quick === 'needs_review' ? 'all' : 'needs_review')
-          }
-          className={`flex items-start gap-3 p-3.5 rounded-xl border bg-white text-left transition hover:border-purple-200 hover:shadow-sm focus:outline-none ${
-            quick === 'needs_review'
-              ? 'border-purple-300 ring-1 ring-purple-200'
-              : summaryData.needsReview
-              ? 'border-amber-200/80 bg-amber-50/20 shadow-xs'
-              : 'border-slate-200/80 shadow-xs'
-          }`}
-        >
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#F3EEFF] text-[#7541F5] border border-[#DDD6FE]">
-            <AlertTriangle className="h-4 w-4" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-              Needs Review
-            </p>
-            <p className="mt-0.5 text-xl font-bold tracking-tight text-[#7541F5] tabular-nums">
-              {summaryData.needsReview || 0}
-            </p>
-            <p className="mt-0.5 text-xs text-slate-500 truncate">
-              {summaryData.needsReview
-                ? 'Manual or cash review'
-                : 'No pending reviews'}
-            </p>
-          </div>
-        </button>
-      </div>
-
-      {/* 3. Search and Filters Container */}
-      <div className="bg-white rounded-xl border border-slate-200/80 p-3 sm:p-3.5 shadow-xs space-y-3">
-        {/* Primary Row */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 items-center">
-          {/* Search Input */}
-          <div className="relative sm:col-span-2 lg:col-span-4">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search by name, email, phone or booking ID"
-              className="h-9 w-full rounded-lg border border-slate-200 bg-white pl-8.5 pr-8 text-xs font-medium text-slate-800 placeholder:text-slate-400 outline-none transition focus:border-[#7541F5] focus:ring-1 focus:ring-[#7541F5]/20"
-              aria-label="Search by customer name, email, phone or booking ID"
-            />
-            {search && (
-              <button
-                type="button"
-                onClick={() => setSearch('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5"
-                aria-label="Clear search"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            )}
-          </div>
-
-          {/* Trip Selector */}
-          <div className="relative sm:col-span-1 lg:col-span-3">
-            <select
-              value={tripId}
-              onChange={(e) => setTripId(e.target.value)}
-              className={`${selectClass} appearance-none pr-8`}
-              aria-label="Trip selector"
-            >
+  const filterFields = (big: boolean) => {
+    const cls = `${selectClass} appearance-none pr-8 ${big ? '!h-11 !rounded-xl !text-sm' : ''}`;
+    return {
+      trip: (
+        <Field label="Trip">
+          <div className="relative">
+            <select value={tripId} onChange={(e) => setTripId(e.target.value)} className={cls} aria-label="Trip">
               <option value="all">All trips</option>
-              {trips.map((trip) => (
-                <option key={trip.id} value={trip.id}>
-                  {trip.label}
-                </option>
+              {trips.map((trip) => <option key={trip.id} value={trip.id}>{trip.label}</option>)}
+            </select>
+            <SortIcon />
+          </div>
+        </Field>
+      ),
+      booking: (
+        <Field label="Booking status">
+          <div className="relative">
+            <select value={bookingFilter} onChange={(e) => setBookingFilter(e.target.value)} className={cls}>
+              <option value="all">All statuses</option>
+              {bookingStatuses.map((s) => <option key={s} value={s}>{statusLabel(s, 'booking')}</option>)}
+            </select>
+            <SortIcon />
+          </div>
+        </Field>
+      ),
+      payment: (
+        <Field label="Payment status">
+          <div className="relative">
+            <select value={paymentFilter} onChange={(e) => setPaymentFilter(e.target.value)} className={cls}>
+              <option value="all">All payment statuses</option>
+              {paymentStates.map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}
+            </select>
+            <SortIcon />
+          </div>
+        </Field>
+      ),
+      method: (
+        <Field label="Payment method">
+          <div className="relative">
+            <select value={methodFilter} onChange={(e) => setMethodFilter(e.target.value)} className={cls}>
+              <option value="all">All methods</option>
+              {visibleMethods.map((m) => (
+                <option key={m} value={m}>{m === 'manual' ? 'Manual UPI / QR' : m === 'cash' ? 'Cash / Offline' : titleCase(m)}</option>
               ))}
             </select>
             <SortIcon />
           </div>
-
-          {/* Departure From Date */}
-          <div className="relative sm:col-span-1 lg:col-span-2">
-            <input
-              type="date"
-              value={dateFrom}
-              onChange={(e) => setDateFrom(e.target.value)}
-              className={selectClass}
-              title="Departure from date"
-              aria-label="Departure from date"
-            />
+        </Field>
+      ),
+      option: (
+        <Field label="Payment option">
+          <div className="relative">
+            <select value={optionFilter} onChange={(e) => setOptionFilter(e.target.value)} className={cls}>
+              <option value="all">All options</option>
+              {visibleOptions.map((o) => <option key={o} value={o}>{o === 'seat_lock' ? 'Seat Lock' : 'Full Payment'}</option>)}
+              {bookings.some((b) => b.payment_mode === 'cash') && <option value="cash">Pay in Person</option>}
+            </select>
+            <SortIcon />
           </div>
-
-          {/* Departure To Date */}
-          <div className="relative sm:col-span-1 lg:col-span-2">
-            <input
-              type="date"
-              value={dateTo}
-              onChange={(e) => setDateTo(e.target.value)}
-              className={selectClass}
-              title="Departure to date"
-              aria-label="Departure to date"
-            />
+        </Field>
+      ),
+      source: (
+        <Field label="Booking source">
+          <div className="relative">
+            <select value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)} className={cls}>
+              <option value="all">All sources</option>
+              <option value="direct">Direct</option>
+              <option value="referral">Partner bookings</option>
+              <option value="partner_owes">Partner owes you</option>
+              <option value="we_owe">You owe partner</option>
+            </select>
+            <SortIcon />
           </div>
+        </Field>
+      ),
+      dates: (
+        <Field label="Departure between">
+          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1.5">
+            <input type="date" value={dateFrom} max={dateTo || undefined} onChange={(e) => setDateFrom(e.target.value)} className={`${selectClass} ${big ? '!h-11 !rounded-xl !text-sm' : ''}`} aria-label="Departure from date" />
+            <span className="text-xs text-slate-400">–</span>
+            <input type="date" value={dateTo} min={dateFrom || undefined} onChange={(e) => setDateTo(e.target.value)} className={`${selectClass} ${big ? '!h-11 !rounded-xl !text-sm' : ''}`} aria-label="Departure to date" />
+          </div>
+        </Field>
+      ),
+    };
+  };
+  const desktopFields = filterFields(false);
+  const sheetFields = filterFields(true);
 
-          {/* Advanced Filters Button */}
-          <div className="sm:col-span-1 lg:col-span-1 flex items-center gap-1.5">
+  const kpis = [
+    {
+      key: 'collected',
+      label: 'Collected',
+      value: fmtMoney(summaryData.collected),
+      sub: 'Verified payments',
+      icon: IndianRupee,
+      tone: 'bg-emerald-50 text-emerald-600',
+      valueTone: 'text-slate-900',
+      active: paymentFilter === 'paid',
+      ring: 'ring-emerald-300',
+      onClick: () => setPaymentFilter(paymentFilter === 'paid' ? 'all' : 'paid'),
+    },
+    {
+      key: 'outstanding',
+      label: 'Outstanding',
+      value: fmtMoney(summaryData.outstanding),
+      sub: sortBy === 'due_desc' ? 'Sorted by highest due' : 'Tap to sort by due',
+      icon: Clock,
+      tone: 'bg-amber-50 text-amber-600',
+      valueTone: 'text-amber-600',
+      active: sortBy === 'due_desc',
+      ring: 'ring-amber-300',
+      onClick: () => setSortBy(sortBy === 'due_desc' ? 'created_desc' : 'due_desc'),
+    },
+    {
+      key: 'review',
+      label: 'Needs review',
+      value: String(summaryData.needsReview || 0),
+      sub: summaryData.needsReview ? 'Payments to check' : 'All caught up',
+      icon: AlertTriangle,
+      tone: summaryData.needsReview ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-500',
+      valueTone: summaryData.needsReview ? 'text-amber-700' : 'text-slate-900',
+      active: quick === 'needs_review',
+      ring: 'ring-[#C4B5FD]',
+      onClick: () => setQuick(quick === 'needs_review' ? 'all' : 'needs_review'),
+    },
+    {
+      key: 'active',
+      label: 'Active bookings',
+      value: `${summaryData.activeBookings || 0}`,
+      suffix: ` / ${summaryData.totalBookings || 0}`,
+      sub: `${summaryData.byBookingStatus?.confirmed || 0} confirmed · ${summaryData.byBookingStatus?.seat_locked || 0} locked`,
+      icon: Calendar,
+      tone: 'bg-sky-50 text-sky-600',
+      valueTone: 'text-slate-900',
+      active: quick === 'upcoming',
+      ring: 'ring-sky-300',
+      onClick: () => setQuick(quick === 'upcoming' ? 'all' : 'upcoming'),
+    },
+    {
+      key: 'partner',
+      label: 'Partner margin',
+      value: fmtMoney(summaryData.referralCommission?.total || 0),
+      sub: `${summaryData.referralCommission?.count || 0} partner booking${Number(summaryData.referralCommission?.count || 0) === 1 ? '' : 's'}`,
+      icon: Gift,
+      tone: 'bg-[#F3EEFF] text-[#7541F5]',
+      valueTone: 'text-[#7541F5]',
+      active: quick === 'referrals',
+      ring: 'ring-[#C4B5FD]',
+      onClick: () => setQuick(quick === 'referrals' ? 'all' : 'referrals'),
+    },
+  ];
+
+  const emptyState = (
+    <div className="flex flex-col items-center rounded-2xl border border-dashed border-slate-200 bg-white px-6 py-12 text-center">
+      <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-50 text-slate-400">
+        <Search className="h-5 w-5" />
+      </span>
+      <p className="mt-3 text-sm font-semibold text-slate-800">No bookings found</p>
+      <p className="mt-1 max-w-xs text-xs text-slate-500">
+        {activeFilters.length > 0 ? 'Nothing matches these filters. Try removing one.' : 'New bookings will show up here.'}
+      </p>
+      {activeFilters.length > 0 && (
+        <button onClick={clearFilters} className="mt-4 h-9 rounded-xl border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 active:scale-95">
+          Clear all filters
+        </button>
+      )}
+    </div>
+  );
+
+  return (
+    <div className="w-full space-y-3 sm:space-y-4">
+      {/* ── Header ── */}
+      <header className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="hidden h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-[#DDD6FE] bg-[#F3EEFF] text-[#7541F5] sm:flex">
+            <Calendar className="h-5 w-5" />
+          </div>
+          <div className="min-w-0">
+            <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">Bookings</h1>
+            <p className="truncate text-xs text-slate-500 sm:text-sm">
+              {loading && !bookings.length
+                ? 'Loading bookings…'
+                : <>{summaryData.totalBookings || bookings.length} bookings · {summaryData.activeBookings || 0} active{summaryData.needsReview ? <> · <span className="font-semibold text-amber-700">{summaryData.needsReview} to review</span></> : null}</>}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-2">
+          <button
+            onClick={fetchBookings}
+            disabled={loading}
+            className="inline-flex h-10 w-10 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 active:scale-95 disabled:opacity-60 sm:w-auto sm:px-3.5"
+            aria-label="Refresh bookings"
+            title="Refresh"
+          >
+            <RefreshCw className={`h-4 w-4 text-slate-500 ${loading ? 'animate-spin' : ''}`} />
+            <span className="hidden sm:inline">Refresh</span>
+          </button>
+          <button
+            onClick={() => setShowOfflineModal(true)}
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#7541F5] px-3.5 text-sm font-semibold text-white shadow-sm shadow-[#7541F5]/25 transition hover:bg-[#6332DE] active:scale-95"
+          >
+            <Plus className="h-4 w-4" />
+            <span className="sm:hidden">Add</span>
+            <span className="hidden sm:inline">Add offline booking</span>
+          </button>
+        </div>
+      </header>
+
+      {/* ── Summary tiles: swipe on phones, one row on desktop ── */}
+      <div className={`-mx-3 -my-1.5 flex snap-x snap-mandatory scroll-px-3 gap-2.5 overflow-x-auto px-3 py-1.5 sm:mx-0 sm:my-0 sm:py-0 sm:grid sm:grid-cols-3 sm:gap-3 sm:overflow-visible sm:px-0 xl:grid-cols-5 ${styles.noScrollbar}`}>
+        {kpis.map((k, i) => {
+          const Icon = k.icon;
+          return (
+            <button
+              key={k.key}
+              type="button"
+              onClick={k.onClick}
+              aria-pressed={k.active}
+              style={{ animationDelay: `${i * 40}ms` }}
+              className={`${styles.rise} group relative w-[46%] min-w-[150px] shrink-0 snap-start rounded-2xl border bg-white p-3.5 text-left shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition active:scale-[0.98] sm:w-auto sm:min-w-0 sm:p-4 lg:hover:-translate-y-0.5 lg:hover:shadow-md ${
+                k.active ? `border-transparent ring-2 ${k.ring}` : 'border-slate-200/80'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <p className="truncate text-[11px] font-medium text-slate-500 sm:text-xs">{k.label}</p>
+                <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${k.tone}`}><Icon className="h-3.5 w-3.5" /></span>
+              </div>
+              <p className={`mt-1.5 truncate text-lg font-bold tabular-nums tracking-tight sm:text-xl ${k.valueTone}`}>
+                {k.value}
+                {k.suffix && <span className="text-sm font-semibold text-slate-400">{k.suffix}</span>}
+              </p>
+              <p className="mt-0.5 truncate text-[11px] text-slate-500">{k.sub}</p>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* ── Toolbar: sticky search + filters on phones, a card on desktop ── */}
+      <div className={`${styles.stickyBar} sticky top-14 z-20 -mx-3 space-y-2 px-3 pb-2 pt-2 backdrop-blur-md lg:static lg:z-30 lg:mx-0 lg:space-y-0 lg:p-0 lg:backdrop-blur-none`}>
+        <div className="lg:space-y-3 lg:rounded-2xl lg:border lg:border-slate-200/80 lg:bg-white lg:p-3.5 lg:shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+          <div className="flex items-center gap-2">
+            <div className="relative min-w-0 flex-1">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search name, phone, ID…"
+                enterKeyHint="search"
+                className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-9 text-sm text-slate-800 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-[#7541F5] focus:ring-4 focus:ring-[#7541F5]/10 lg:h-10 lg:shadow-none"
+                aria-label="Search by customer name, email, phone or booking ID"
+              />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch('')}
+                  className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                  aria-label="Clear search"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+
+            {/* Desktop: trip + dates inline */}
+            <div className="hidden w-56 lg:block xl:w-64">
+              <div className="relative">
+                <select value={tripId} onChange={(e) => setTripId(e.target.value)} className={`${selectClass} appearance-none !h-10 pr-8`} aria-label="Trip">
+                  <option value="all">All trips</option>
+                  {trips.map((trip) => <option key={trip.id} value={trip.id}>{trip.label}</option>)}
+                </select>
+                <SortIcon />
+              </div>
+            </div>
+            <div className="hidden items-center gap-1.5 lg:flex">
+              <input type="date" value={dateFrom} max={dateTo || undefined} onChange={(e) => setDateFrom(e.target.value)} className={`${selectClass} !h-10 w-[138px]`} title="Departure from" aria-label="Departure from date" />
+              <span className="text-xs text-slate-400">–</span>
+              <input type="date" value={dateTo} min={dateFrom || undefined} onChange={(e) => setDateTo(e.target.value)} className={`${selectClass} !h-10 w-[138px]`} title="Departure to" aria-label="Departure to date" />
+            </div>
             <button
               type="button"
               onClick={() => setAdvancedFiltersOpen(!advancedFiltersOpen)}
-              className={`h-9 w-full inline-flex items-center justify-center gap-1.5 rounded-lg border text-xs font-semibold transition ${
-                advancedFiltersOpen || activeAdvancedCount > 0
-                  ? 'border-purple-300 bg-purple-50 text-[#7541F5]'
-                  : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+              className={`hidden h-10 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition lg:inline-flex ${
+                advancedFiltersOpen || desktopFilterCount > 0
+                  ? 'border-[#DDD6FE] bg-[#F3EEFF] text-[#7541F5]'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
               }`}
-              aria-label="Toggle advanced filters"
+              aria-expanded={advancedFiltersOpen}
             >
               <SlidersHorizontal className="h-3.5 w-3.5" />
-              <span className="hidden xl:inline">Filters</span>
-              {activeAdvancedCount > 0 && (
-                <span className="h-4 w-4 rounded-full bg-[#7541F5] text-white text-[10px] font-bold flex items-center justify-center">
-                  {activeAdvancedCount}
-                </span>
+              More filters
+              {desktopFilterCount > 0 && (
+                <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-[#7541F5] px-1 text-[10px] font-bold text-white">{desktopFilterCount}</span>
               )}
+              <ChevronDown className={`h-3.5 w-3.5 transition-transform ${advancedFiltersOpen ? 'rotate-180' : ''}`} />
             </button>
 
-            {/* Mobile Filter Sheet Button */}
+            {/* Phone/tablet: one button opens the filter sheet */}
             <button
               type="button"
               onClick={() => setMobileFiltersOpen(true)}
-              className="lg:hidden h-9 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold"
-              aria-label="Open mobile filter sheet"
+              className={`relative flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border shadow-sm transition active:scale-95 lg:hidden ${
+                sheetFilterCount > 0 ? 'border-[#DDD6FE] bg-[#F3EEFF] text-[#7541F5]' : 'border-slate-200 bg-white text-slate-600'
+              }`}
+              aria-label={`Filters${sheetFilterCount ? ` (${sheetFilterCount} on)` : ''}`}
             >
-              <Filter className="h-3.5 w-3.5" />
+              <SlidersHorizontal className="h-4 w-4" />
+              {sheetFilterCount > 0 && (
+                <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#7541F5] px-1 text-[10px] font-bold text-white ring-2 ring-white">{sheetFilterCount}</span>
+              )}
             </button>
           </div>
-        </div>
 
-        {/* Quick Filter Chips */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none]">
-          {quickChips.map((chip) => {
-            const active = quick === chip.key;
-            return (
-              <button
-                key={chip.key}
-                type="button"
-                onClick={() => setQuick(chip.key)}
-                className={`h-7 px-3 rounded-full text-xs font-medium whitespace-nowrap transition ${
-                  active
-                    ? 'bg-[#F3EEFF] text-[#7541F5] font-semibold border border-[#DDD6FE]'
-                    : 'bg-slate-50 hover:bg-slate-100 text-slate-600 border border-slate-200/70'
-                }`}
-              >
-                {chip.label}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Collapsible Advanced Filters Panel */}
-        {advancedFiltersOpen && (
-          <div className="pt-3 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2.5 animate-slide-down">
-            {/* Booking Status */}
-            <div>
-              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
-                Booking Status
-              </label>
-              <div className="relative">
-                <select
-                  value={bookingFilter}
-                  onChange={(e) => setBookingFilter(e.target.value)}
-                  className={`${selectClass} appearance-none pr-8`}
+          {/* Quick chips */}
+          <div className={`-mx-3 mt-2 flex items-center gap-1.5 overflow-x-auto px-3 lg:mx-0 lg:mt-0 lg:px-0 ${styles.noScrollbar}`}>
+            {quickChips.map((chip) => {
+              const active = quick === chip.key;
+              return (
+                <button
+                  key={chip.key}
+                  type="button"
+                  onClick={() => setQuick(chip.key)}
+                  aria-pressed={active}
+                  className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-xs font-semibold transition active:scale-95 ${
+                    active
+                      ? 'border-[#7541F5] bg-[#7541F5] text-white shadow-sm shadow-[#7541F5]/20'
+                      : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900'
+                  }`}
                 >
-                  <option value="all">All statuses</option>
-                  {bookingStatuses.map((s) => (
-                    <option key={s} value={s}>
-                      {statusLabel(s, 'booking')}
-                    </option>
-                  ))}
-                </select>
-                <SortIcon />
-              </div>
-            </div>
-
-            {/* Payment Status */}
-            <div>
-              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
-                Payment Status
-              </label>
-              <div className="relative">
-                <select
-                  value={paymentFilter}
-                  onChange={(e) => setPaymentFilter(e.target.value)}
-                  className={`${selectClass} appearance-none pr-8`}
-                >
-                  <option value="all">All payment statuses</option>
-                  {paymentStates.map((s) => (
-                    <option key={s} value={s}>
-                      {statusLabel(s)}
-                    </option>
-                  ))}
-                </select>
-                <SortIcon />
-              </div>
-            </div>
-
-            {/* Payment Method */}
-            <div>
-              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
-                Payment Method
-              </label>
-              <div className="relative">
-                <select
-                  value={methodFilter}
-                  onChange={(e) => setMethodFilter(e.target.value)}
-                  className={`${selectClass} appearance-none pr-8`}
-                >
-                  <option value="all">All methods</option>
-                  {visibleMethods.map((m) => (
-                    <option key={m} value={m}>
-                      {m === 'manual'
-                        ? 'Manual UPI / QR'
-                        : m === 'cash'
-                        ? 'Cash / Offline'
-                        : titleCase(m)}
-                    </option>
-                  ))}
-                </select>
-                <SortIcon />
-              </div>
-            </div>
-
-            {/* Payment Option */}
-            <div>
-              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
-                Payment Option
-              </label>
-              <div className="relative">
-                <select
-                  value={optionFilter}
-                  onChange={(e) => setOptionFilter(e.target.value)}
-                  className={`${selectClass} appearance-none pr-8`}
-                >
-                  <option value="all">All options</option>
-                  {visibleOptions.map((o) => (
-                    <option key={o} value={o}>
-                      {o === 'seat_lock' ? 'Seat Lock' : 'Full Payment'}
-                    </option>
-                  ))}
-                  {bookings.some((b) => b.payment_mode === 'cash') && (
-                    <option value="cash">Pay in Person</option>
+                  {chip.label}
+                  {!!chip.count && (
+                    <span className={`rounded-full px-1.5 text-[10px] font-bold tabular-nums ${active ? 'bg-white/25 text-white' : 'bg-amber-100 text-amber-700'}`}>{chip.count}</span>
                   )}
-                </select>
-                <SortIcon />
-              </div>
-            </div>
-
-            {/* Sort */}
-            <div>
-              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
-                Sort Bookings
-              </label>
-              <div className="relative">
-                <select
-                  value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value)}
-                  className={`${selectClass} appearance-none pr-8`}
-                >
-                  <option value="created_desc">Newest booked</option>
-                  <option value="departure_asc">Departure date</option>
-                  <option value="amount_desc">Highest total</option>
-                  <option value="due_desc">Highest due</option>
-                  <option value="status">Booking status</option>
-                </select>
-                <SortIcon />
-              </div>
-            </div>
-
-            {/* Booking Source */}
-            <div>
-              <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
-                Booking Source
-              </label>
-              <div className="relative">
-                <select
-                  value={sourceFilter}
-                  onChange={(e) => setSourceFilter(e.target.value)}
-                  className={`${selectClass} appearance-none pr-8`}
-                >
-                  <option value="all">All sources</option>
-                  <option value="direct">Direct</option>
-                  <option value="referral">Partner Bookings</option>
-                  <option value="partner_owes">Partner owes you</option>
-                  <option value="we_owe">You owe partner</option>
-                </select>
-                <SortIcon />
-              </div>
-            </div>
+                </button>
+              );
+            })}
           </div>
-        )}
 
-        {/* Active Filter Chips with Clear all */}
-        {activeFilters.length > 0 && (
-          <div className="flex items-center gap-1.5 flex-wrap pt-1 text-xs border-t border-slate-100">
-            <span className="text-slate-400 text-[11px] font-semibold uppercase tracking-wider">
-              Active:
-            </span>
-            {activeFilters.map((item) => (
-              <span
-                key={item}
-                className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700"
-              >
-                {item}
-              </span>
-            ))}
-            <button
-              onClick={clearFilters}
-              className="text-xs font-semibold text-[#7541F5] hover:text-[#5B21B6] ml-1 transition"
-            >
-              Clear all
-            </button>
-          </div>
-        )}
+          {/* Desktop: more filters panel */}
+          {advancedFiltersOpen && (
+            <div className={`hidden gap-3 border-t border-slate-100 pt-3 lg:grid lg:grid-cols-5 ${styles.rise}`}>
+              {desktopFields.booking}
+              {desktopFields.payment}
+              {desktopFields.method}
+              {desktopFields.option}
+              {desktopFields.source}
+            </div>
+          )}
+
+          {/* Active filters — each one removable */}
+          {activeFilters.length > 0 && (
+            <div className={`-mx-3 mt-2 flex items-center gap-1.5 overflow-x-auto px-3 lg:mx-0 lg:mt-0 lg:flex-wrap lg:overflow-visible lg:border-t lg:border-slate-100 lg:px-0 lg:pt-3 ${styles.noScrollbar}`}>
+              {activeFilters.map((f) => (
+                <button
+                  key={f.label}
+                  type="button"
+                  onClick={f.clear}
+                  className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-[#DDD6FE] bg-[#F3EEFF] pl-2.5 pr-1.5 text-[11px] font-semibold text-[#5B21B6] transition hover:bg-[#EDE5FF]"
+                  aria-label={`Remove filter ${f.label}`}
+                >
+                  <span className="max-w-[180px] truncate">{f.label}</span>
+                  <X className="h-3 w-3" />
+                </button>
+              ))}
+              <button onClick={clearFilters} className="h-7 shrink-0 px-2 text-[11px] font-semibold text-slate-500 transition hover:text-slate-900">
+                Clear all
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* ── Results bar: count + sort ── */}
+      <div className="flex items-center justify-between gap-3 px-0.5">
+        <p className="text-xs text-slate-500">
+          {loading ? 'Loading…' : (
+            <>
+              <span className="font-semibold text-slate-900">{totalCount}</span> booking{totalCount === 1 ? '' : 's'}
+              {totalCount !== bookings.length && <span className="text-slate-400"> of {bookings.length}</span>}
+            </>
+          )}
+        </p>
+        {/* Native select for the picker, drawn as a compact pill (phones force 16px text on form fields). */}
+        <label className="relative inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white pl-2.5 pr-2 text-xs font-semibold text-slate-700 transition hover:border-slate-300 focus-within:border-[#7541F5]">
+          <ArrowUpDown className="h-3.5 w-3.5 text-slate-400" />
+          <span>{sortLabel}</span>
+          <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value)}
+            className="absolute inset-0 h-full w-full cursor-pointer appearance-none opacity-0"
+            aria-label="Sort bookings"
+          >
+            {SORT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
+        </label>
       </div>
 
       {/* Error state */}
       {error && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs font-medium text-rose-800">
-          <div className="flex items-center justify-between gap-4">
-            <span>{error}</span>
-            <button
-              onClick={fetchBookings}
-              className="rounded-lg bg-white px-3 py-1.5 font-semibold text-rose-700 border border-rose-200 hover:bg-rose-50"
-            >
-              Retry
-            </button>
-          </div>
+        <div className="flex items-center gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-3.5 text-xs font-medium text-rose-800">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span className="min-w-0 flex-1">{error}</span>
+          <button onClick={fetchBookings} className="h-8 rounded-lg border border-rose-200 bg-white px-3 font-semibold text-rose-700 hover:bg-rose-50">
+            Retry
+          </button>
         </div>
       )}
 
-      {/* 4. Desktop Booking Table (7 columns) */}
-      <div className="hidden lg:block bg-white rounded-xl border border-slate-200/80 shadow-xs overflow-hidden">
+      {/* ── Desktop table ── */}
+      <div className="hidden overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] lg:block">
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse min-w-[1040px]">
+          <table className="w-full min-w-[960px] border-collapse text-left">
             <thead>
-              <tr className="border-b border-slate-200/80 bg-slate-50/70 text-[11px] font-semibold tracking-wider text-slate-500 uppercase h-10 select-none">
-                <th className="px-4 py-2 w-[22%]">Booking & Customer</th>
-                <th className="px-3 py-2 w-[20%]">Trip</th>
-                <th className="px-3 py-2 w-[16%]">Financials</th>
-                <th className="px-3 py-2 w-[15%]">Payment / Operator</th>
-                <th className="px-3 py-2 w-[12%]">Partner / Source</th>
-                <th className="px-3 py-2 w-[8%]">Status</th>
-                <th className="px-4 py-2 w-[7%] text-right">Actions</th>
+              <tr className="h-10 select-none border-b border-slate-200/80 bg-slate-50/70 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <th className="w-[24%] px-4 py-2">Customer</th>
+                <th className="w-[22%] px-3 py-2">Trip</th>
+                <th className="w-[17%] px-3 py-2">Money</th>
+                <th className="w-[17%] px-3 py-2">Payment</th>
+                <th className="w-[10%] px-3 py-2">Status</th>
+                <th className="w-[10%] px-4 py-2 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
               {loading &&
                 Array.from({ length: 6 }).map((_, i) => (
-                  <tr key={i} className="h-[100px] animate-pulse">
-                    <td colSpan={7} className="px-4 py-4">
-                      <div className="flex items-center gap-3">
-                        <div className="h-8 w-8 rounded-full bg-slate-200" />
-                        <div className="space-y-2 flex-1">
-                          <div className="h-3.5 bg-slate-200 rounded w-1/4" />
-                          <div className="h-3 bg-slate-100 rounded w-1/3" />
+                  <tr key={i} className="h-[88px]">
+                    <td colSpan={6} className="px-4 py-4">
+                      <div className="flex animate-pulse items-center gap-3">
+                        <div className="h-9 w-9 rounded-full bg-slate-200" />
+                        <div className="flex-1 space-y-2">
+                          <div className="h-3.5 w-1/4 rounded bg-slate-200" />
+                          <div className="h-3 w-1/3 rounded bg-slate-100" />
                         </div>
                       </div>
                     </td>
@@ -1479,281 +1387,140 @@ export default function AdminBookingsPage() {
                 ))}
 
               {!loading &&
-                paginatedBookings.map((booking) => {
+                paginatedBookings.map((booking, rowIndex) => {
                   const money = moneyOf(booking);
                   const payState = paymentState(booking);
                   const bookState = bookingStatus(booking);
-                  const pendingTxn = (booking.payment_transactions || []).find(
-                    (p: any) => p.payment_status === 'pending'
-                  );
+                  const pendingTxn = (booking.payment_transactions || []).find((p: any) => p.payment_status === 'pending');
                   const referral = isReferralBooking(booking);
                   const amount = commissionAmount(booking);
                   const hasReview = needsReview(booking);
+                  const paidPct = money.owed > 0 ? Math.min(100, Math.round((money.paid / money.owed) * 100)) : 0;
+                  const openUp = rowIndex >= paginatedBookings.length - 2 && paginatedBookings.length > 3;
 
                   return (
                     <tr
                       key={booking.id}
                       onClick={() => router.push(actionHref(booking))}
-                      className={`h-[100px] hover:bg-[#FAF9FD]/80 transition-colors cursor-pointer group ${
-                        hasReview
-                          ? 'border-l-4 border-l-amber-400 bg-amber-50/15'
-                          : referral
-                          ? 'border-l-4 border-l-[#7541F5] bg-purple-50/15'
-                          : ''
-                      }`}
+                      className={`group relative h-[88px] cursor-pointer transition-colors hover:bg-[#FAF9FD] ${hasReview ? 'bg-amber-50/30' : ''}`}
                     >
-                      {/* Column 1: Booking & Customer */}
-                      <td className="px-4 py-3 align-middle">
-                        <div className="flex items-start gap-2.5">
-                          <div className="h-8 w-8 rounded-full bg-[#F3EEFF] text-[#7541F5] font-bold text-xs flex items-center justify-center shrink-0 border border-[#DDD6FE] mt-0.5">
+                      <td className="relative px-4 py-3 align-middle">
+                        {(hasReview || referral) && (
+                          <span className={`absolute inset-y-2 left-0 w-[3px] rounded-r-full ${hasReview ? 'bg-amber-400' : 'bg-[#7541F5]'}`} />
+                        )}
+                        <div className="flex items-center gap-3">
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#DDD6FE] bg-[#F3EEFF] text-xs font-bold text-[#7541F5]">
                             {customerInitials(customerName(booking))}
                           </div>
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5">
-                              <span
-                                className="font-semibold text-sm text-slate-900 truncate"
-                                title={customerName(booking)}
-                              >
+                              <span className="truncate text-sm font-semibold text-slate-900 group-hover:text-[#7541F5]" title={customerName(booking)}>
                                 {customerName(booking)}
                               </span>
-                              {referral && (
-                                <span className="px-1.5 py-0.5 rounded bg-purple-50 text-[#7541F5] border border-purple-200 text-[10px] font-semibold shrink-0">
-                                  Partner
-                                </span>
-                              )}
+                              {referral && <PartnerTag />}
                             </div>
-                            <div className="font-mono text-xs text-slate-400 tracking-tight mt-0.5">
-                              #{booking.id.slice(0, 8)}
-                            </div>
-                            <div
-                              className="text-xs text-slate-500 truncate mt-0.5"
-                              title={customerContact(booking)}
-                            >
-                              {customerContact(booking)}
-                            </div>
-                            <div className="text-[11px] text-slate-400 mt-0.5">
-                              Booked {fmtDate(booking.created_at, true)}
+                            <div className="mt-0.5 truncate text-xs text-slate-500" title={customerContact(booking)}>{customerContact(booking)}</div>
+                            <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-400">
+                              <span className="font-mono">#{booking.id.slice(0, 8)}</span>
+                              <span>·</span>
+                              <span>{fmtDate(booking.created_at)}</span>
                             </div>
                           </div>
                         </div>
                       </td>
 
-                      {/* Column 2: Trip */}
                       <td className="px-3 py-3 align-middle">
                         <div className="min-w-0">
-                          <div
-                            className="font-semibold text-sm text-slate-900 truncate"
-                            title={booking.trips?.title}
-                          >
+                          <div className="truncate text-sm font-semibold text-slate-900" title={booking.trips?.title}>
                             {booking.trips?.title || 'Trip not found'}
                           </div>
-                          <div className="text-xs font-semibold text-[#7541F5] flex items-center gap-1 mt-0.5">
-                            <Calendar className="h-3 w-3" />
-                            <span>{fmtDate(departureDate(booking))}</span>
-                          </div>
-                          <div
-                            className="text-xs text-slate-500 truncate mt-0.5"
-                            title={pickup(booking)}
-                          >
-                            {pickup(booking) ||
-                              booking.trips?.destination ||
-                              'Pickup not recorded'}
-                          </div>
-                          <div className="text-xs text-slate-600 flex items-center gap-1 mt-0.5">
-                            <Users className="h-3 w-3 text-slate-400" />
-                            <span>
-                              {booking.number_of_participants || 1} traveller
-                              {Number(booking.number_of_participants || 1) > 1
-                                ? 's'
-                                : ''}
+                          <div className="mt-1 flex items-center gap-2 text-xs">
+                            <span className="inline-flex items-center gap-1 rounded-md bg-[#F3EEFF] px-1.5 py-0.5 font-semibold text-[#7541F5]">
+                              <Calendar className="h-3 w-3" />
+                              {fmtDate(departureDate(booking))}
                             </span>
+                            <span className="inline-flex items-center gap-1 text-slate-600">
+                              <Users className="h-3 w-3 text-slate-400" />
+                              {booking.number_of_participants || 1}
+                            </span>
+                          </div>
+                          <div className="mt-1 truncate text-[11px] text-slate-500" title={pickup(booking)}>
+                            {pickup(booking) || booking.trips?.destination || 'Pickup not recorded'}
                           </div>
                         </div>
                       </td>
 
-                      {/* Column 3: Financials */}
-                      <td className="px-3 py-3 align-middle text-xs tabular-nums">
+                      <td className="px-3 py-3 align-middle tabular-nums">
                         {referral ? (
-                          <div className="rounded-lg bg-purple-50/70 border border-purple-100 p-2">
-                            <span className="block text-[10px] font-bold uppercase tracking-wider text-[#7541F5]">
-                              Our Margin
-                            </span>
-                            {amount == null ? (
-                              <span className="text-xs text-slate-500 font-medium">
-                                Not set
-                              </span>
-                            ) : (
-                              <span className="text-sm font-bold text-[#7541F5]">
-                                {fmtMoney(amount)}
-                              </span>
-                            )}
-                            <span className={`block text-[10px] font-medium mt-0.5 ${settlementLine(booking).tone}`}>
-                              {settlementLine(booking).text}
-                            </span>
+                          <div>
+                            <span className="block text-[10px] font-bold uppercase tracking-wider text-[#7541F5]">Our margin</span>
+                            <span className="text-sm font-bold text-[#7541F5]">{amount == null ? 'Not set' : fmtMoney(amount)}</span>
+                            <span className={`mt-0.5 block truncate text-[11px] font-medium ${settlementLine(booking).tone}`}>{settlementLine(booking).text}</span>
                           </div>
                         ) : (
-                          <div className="space-y-0.5">
-                            <div className="flex items-center justify-between gap-3 text-slate-500">
-                              <span>Total:</span>
-                              <span className="font-semibold text-slate-900">
-                                {fmtMoney(money.owed)}
+                          <div className="max-w-[200px]">
+                            <div className="flex items-baseline justify-between gap-2">
+                              <span className="text-sm font-bold text-slate-900">{fmtMoney(money.owed)}</span>
+                              <span className={`whitespace-nowrap text-[11px] font-semibold ${money.remaining > 0 ? 'text-amber-600' : 'text-emerald-600'}`}>
+                                {money.remaining > 0 ? `${fmtMoney(money.remaining)} due` : 'Paid'}
                               </span>
                             </div>
-                            <div className="flex items-center justify-between gap-3 text-slate-500">
-                              <span>Paid:</span>
-                              <span
-                                className={`font-semibold ${
-                                  money.paid > 0
-                                    ? 'text-emerald-600'
-                                    : 'text-slate-400'
-                                }`}
-                              >
-                                {fmtMoney(money.paid)}
-                              </span>
+                            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                              <div className={`h-full rounded-full ${paidPct >= 100 ? 'bg-emerald-500' : 'bg-[#7541F5]'}`} style={{ width: `${paidPct}%` }} />
                             </div>
-                            <div className="flex items-center justify-between gap-3 text-slate-500">
-                              <span>Due:</span>
-                              <span
-                                className={`font-semibold ${
-                                  money.remaining > 0
-                                    ? 'text-amber-600'
-                                    : 'text-emerald-600'
-                                }`}
-                              >
-                                {money.remaining > 0
-                                  ? fmtMoney(money.remaining)
-                                  : 'Paid'}
-                              </span>
-                            </div>
+                            <div className="mt-1 text-[11px] text-slate-500">{fmtMoney(money.paid)} paid</div>
                           </div>
                         )}
                       </td>
 
-                      {/* Column 4: Payment / Operator */}
                       <td className="px-3 py-3 align-middle">
-                        <div className="min-w-0">
-                          {referral ? (
-                            <>
-                              <div
-                                className="text-xs font-semibold text-slate-900 truncate"
-                                title={partnerLabel(booking)}
-                              >
-                                {partnerLabel(booking)}
-                              </div>
-                              <div className="text-[11px] text-slate-500 mt-0.5">
-                                Partner-operated
-                              </div>
-                              <span className="inline-flex mt-1.5 items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-purple-50 text-[#7541F5] border border-purple-200">
-                                Partner Booking
-                              </span>
-                            </>
-                          ) : (
-                            <>
-                              <div className="text-xs font-semibold text-slate-800">
-                                {optionLabel(booking)}
-                              </div>
-                              <div className="flex items-center gap-1 text-[11px] text-slate-500 mt-0.5">
-                                {methodKey(booking) === 'razorpay' ? (
-                                  <CreditCard className="h-3 w-3" />
-                                ) : methodKey(booking) === 'cash' ? (
-                                  <Banknote className="h-3 w-3" />
-                                ) : (
-                                  <Smartphone className="h-3 w-3" />
-                                )}
-                                <span>{methodLabel(booking)}</span>
-                              </div>
-                              <span
-                                className={`mt-1.5 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border ${badgeClasses(
-                                  'payment',
-                                  payState
-                                )}`}
-                              >
-                                {statusLabel(payState)}
-                              </span>
-                              {pendingTxn?.amount && (
-                                <div className="text-[10px] font-semibold text-[#7541F5] mt-0.5">
-                                  Submitted {fmtMoney(Number(pendingTxn.amount))}
-                                </div>
-                              )}
-                            </>
-                          )}
-                        </div>
-                      </td>
-
-                      {/* Column 5: Partner / Source */}
-                      <td className="px-3 py-3 align-middle">
-                        <div className="min-w-0">
-                          {referral ? (
-                            <>
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-purple-50 text-[#7541F5] border border-purple-200">
-                                Partner Booking
-                              </span>
-                              <div
-                                className="text-xs font-semibold text-slate-800 truncate mt-1"
-                                title={partnerLabel(booking)}
-                              >
-                                {partnerLabel(booking)}
-                              </div>
-                              {amount != null && (
-                                <div className="text-[11px] text-slate-500">
-                                  Margin:{' '}
-                                  <span className="font-semibold text-[#7541F5]">
-                                    {fmtMoney(amount)}
-                                  </span>
-                                </div>
-                              )}
-                            </>
-                          ) : (
-                            <>
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-100 text-slate-700 border border-slate-200">
-                                Direct Booking
-                              </span>
-                              <div className="text-[11px] text-slate-400 mt-1">
-                                Managed by Ghumakkars
-                              </div>
-                            </>
-                          )}
-                        </div>
-                      </td>
-
-                      {/* Column 6: Status */}
-                      <td className="px-3 py-3 align-middle">
-                        <div>
-                          <span
-                            className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${badgeClasses(
-                              'booking',
-                              bookState
-                            )}`}
-                          >
-                            {statusLabel(bookState, 'booking')}
-                          </span>
-                          {hasReview && (
-                            <div className="flex items-center gap-1 text-[11px] font-semibold text-amber-700 mt-1.5">
-                              <AlertCircle className="h-3.5 w-3.5" />
-                              <span>Needs Review</span>
+                        {referral ? (
+                          <div className="min-w-0">
+                            <div className="truncate text-xs font-semibold text-slate-900" title={partnerLabel(booking)}>{partnerLabel(booking)}</div>
+                            <div className="mt-0.5 text-[11px] text-slate-500">Partner-operated</div>
+                          </div>
+                        ) : (
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-slate-800">{optionLabel(booking)}</div>
+                            <div className="mt-0.5 flex items-center gap-1 text-[11px] text-slate-500">
+                              <MethodIcon booking={booking} />
+                              <span className="truncate">{methodLabel(booking)}</span>
                             </div>
-                          )}
-                        </div>
+                            <span className={`mt-1.5 inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold ${badgeClasses('payment', payState)}`}>
+                              {statusLabel(payState)}
+                            </span>
+                            {pendingTxn?.amount && (
+                              <div className="mt-0.5 text-[10px] font-semibold text-[#7541F5]">Submitted {fmtMoney(Number(pendingTxn.amount))}</div>
+                            )}
+                          </div>
+                        )}
                       </td>
 
-                      {/* Column 7: Actions */}
-                      <td
-                        className="px-4 py-3 align-middle text-right"
-                        onClick={(e) => e.stopPropagation()}
-                      >
+                      <td className="px-3 py-3 align-middle">
+                        <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${badgeClasses('booking', bookState)}`}>
+                          {statusLabel(bookState, 'booking')}
+                        </span>
+                        {hasReview && (
+                          <div className="mt-1.5 flex items-center gap-1 text-[11px] font-semibold text-amber-700">
+                            <AlertCircle className="h-3.5 w-3.5" /> Needs review
+                          </div>
+                        )}
+                      </td>
+
+                      <td className="px-4 py-3 text-right align-middle" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-end gap-1.5">
                           <button
                             type="button"
                             onClick={() => handlePrimaryAction(booking)}
-                            className={`h-8 px-2.5 rounded-lg text-xs font-semibold transition ${
+                            className={`h-8 rounded-lg px-3 text-xs font-semibold transition active:scale-95 ${
                               hasReview
-                                ? 'bg-[#7541F5] hover:bg-[#6332DE] text-white shadow-xs'
-                                : 'border border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                                ? 'bg-[#7541F5] text-white shadow-sm hover:bg-[#6332DE]'
+                                : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                             }`}
                           >
                             {compactActionLabel(booking)}
                           </button>
-                          {renderActionMenu(booking)}
+                          {renderActionMenu(booking, openUp)}
                         </div>
                       </td>
                     </tr>
@@ -1762,563 +1529,308 @@ export default function AdminBookingsPage() {
 
               {!loading && filteredBookings.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="px-4 py-12 text-center text-slate-500">
-                    <p className="font-medium">No bookings found.</p>
-                    {activeFilters.length > 0 && (
-                      <button
-                        onClick={clearFilters}
-                        className="mt-2 text-xs font-semibold text-[#7541F5] hover:underline"
-                      >
-                        Clear active filters
-                      </button>
-                    )}
-                  </td>
+                  <td colSpan={6} className="p-4">{emptyState}</td>
                 </tr>
               )}
             </tbody>
           </table>
         </div>
 
-        {/* Pagination Bar */}
         {!loading && filteredBookings.length > 0 && (
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-4 py-3 border-t border-slate-200/80 bg-slate-50/50 text-xs text-slate-600">
+          <div className="flex items-center justify-between gap-3 border-t border-slate-200/80 bg-slate-50/50 px-4 py-3 text-xs text-slate-600">
             <div className="flex items-center gap-3">
               <span>
-                Showing{' '}
-                <span className="font-semibold text-slate-900">
-                  {totalCount === 0 ? 0 : startIndex + 1}
-                </span>{' '}
-                to{' '}
-                <span className="font-semibold text-slate-900">
-                  {endIndex}
-                </span>{' '}
-                of{' '}
-                <span className="font-semibold text-slate-900">
-                  {totalCount}
-                </span>{' '}
-                bookings
+                <span className="font-semibold text-slate-900">{startIndex + 1}–{endIndex}</span> of{' '}
+                <span className="font-semibold text-slate-900">{totalCount}</span>
               </span>
-              <div className="flex items-center gap-1.5">
-                <span className="text-slate-400">Rows:</span>
+              <label className="flex items-center gap-1.5">
+                <span className="text-slate-400">Rows</span>
                 <select
                   value={pageSize}
-                  onChange={(e) => {
-                    setPageSize(Number(e.target.value));
-                    setCurrentPage(1);
-                  }}
-                  className="h-7 rounded border border-slate-200 bg-white px-2 text-xs font-medium text-slate-700 outline-none"
+                  onChange={(e) => { setPageSize(Number(e.target.value)); setCurrentPage(1); }}
+                  className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs font-medium text-slate-700 outline-none"
                 >
-                  <option value={10}>10</option>
-                  <option value={25}>25</option>
-                  <option value={50}>50</option>
-                  <option value={100}>100</option>
+                  {[10, 25, 50, 100].map((n) => <option key={n} value={n}>{n}</option>)}
                 </select>
-              </div>
+              </label>
             </div>
 
-            <div className="flex items-center gap-1 self-center sm:self-auto">
-              <button
-                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                disabled={currentPage <= 1}
-                className="inline-flex h-8 items-center gap-1 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none transition"
-              >
-                <ChevronLeft className="h-3.5 w-3.5" />
-                <span>Previous</span>
-              </button>
-
-              <div className="flex items-center gap-1">
-                {pageNumbers.map((page, i) =>
-                  typeof page === 'number' ? (
-                    <button
-                      key={i}
-                      onClick={() => setCurrentPage(page)}
-                      className={`h-8 w-8 rounded-lg text-xs font-semibold transition ${
-                        currentPage === page
-                          ? 'bg-[#7541F5] text-white shadow-xs'
-                          : 'border border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
-                      }`}
-                    >
-                      {page}
-                    </button>
-                  ) : (
-                    <span key={i} className="px-1 text-slate-400">
-                      ...
-                    </span>
-                  )
-                )}
-              </div>
-
-              <button
-                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                disabled={currentPage >= totalPages}
-                className="inline-flex h-8 items-center gap-1 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none transition"
-              >
-                <span>Next</span>
-                <ChevronRight className="h-3.5 w-3.5" />
-              </button>
+            <div className="flex items-center gap-1">
+              <PageArrow dir="prev" disabled={currentPage <= 1} onClick={() => setCurrentPage((p) => Math.max(1, p - 1))} />
+              {pageNumbers.map((page, i) =>
+                typeof page === 'number' ? (
+                  <button
+                    key={i}
+                    onClick={() => setCurrentPage(page)}
+                    aria-current={currentPage === page ? 'page' : undefined}
+                    className={`h-8 min-w-8 rounded-lg px-2 text-xs font-semibold transition ${
+                      currentPage === page ? 'bg-[#7541F5] text-white shadow-sm' : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    {page}
+                  </button>
+                ) : (
+                  <span key={i} className="px-1 text-slate-400">…</span>
+                )
+              )}
+              <PageArrow dir="next" disabled={currentPage >= totalPages} onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))} />
             </div>
           </div>
         )}
       </div>
 
-      {/* 5. Mobile & Tablet Card Layout (< 1024px) */}
-      <div className="space-y-3 lg:hidden">
+      {/* ── Phone & tablet cards ── */}
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:hidden">
         {loading &&
           Array.from({ length: 4 }).map((_, i) => (
-            <div
-              key={i}
-              className="h-56 animate-pulse rounded-xl border border-slate-200 bg-white"
-            />
+            <div key={i} className="space-y-3 rounded-2xl border border-slate-200/80 bg-white p-4">
+              <div className="flex animate-pulse items-center gap-3">
+                <div className="h-10 w-10 rounded-full bg-slate-200" />
+                <div className="flex-1 space-y-2"><div className="h-3.5 w-1/2 rounded bg-slate-200" /><div className="h-3 w-1/3 rounded bg-slate-100" /></div>
+              </div>
+              <div className="h-16 animate-pulse rounded-xl bg-slate-100" />
+            </div>
           ))}
 
         {!loading &&
-          paginatedBookings.map((booking) => {
+          paginatedBookings.map((booking, i) => {
             const money = moneyOf(booking);
             const payState = paymentState(booking);
             const bookState = bookingStatus(booking);
             const referral = isReferralBooking(booking);
             const amount = commissionAmount(booking);
             const hasReview = needsReview(booking);
+            const travellers = Number(booking.number_of_participants || 1);
 
             return (
               <article
                 key={booking.id}
-                className={`rounded-xl border bg-white shadow-xs overflow-hidden ${
-                  hasReview
-                    ? 'border-l-4 border-l-amber-400'
-                    : referral
-                    ? 'border-l-4 border-l-[#7541F5]'
-                    : 'border-slate-200/80'
+                style={{ animationDelay: `${Math.min(i, 6) * 35}ms` }}
+                className={`${styles.rise} relative flex flex-col overflow-hidden rounded-2xl border bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] ${
+                  hasReview ? 'border-amber-200' : 'border-slate-200/80'
                 }`}
               >
-                {/* Card Top: Customer & Status */}
-                <div
-                  onClick={() => router.push(actionHref(booking))}
-                  className="p-3.5 pb-2 cursor-pointer"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="h-8 w-8 rounded-full bg-[#F3EEFF] text-[#7541F5] font-bold text-xs flex items-center justify-center shrink-0 border border-[#DDD6FE]">
-                        {customerInitials(customerName(booking))}
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <h2 className="font-semibold text-sm text-slate-900 truncate">
-                            {customerName(booking)}
-                          </h2>
-                          {referral && (
-                            <span className="px-1.5 py-0.5 rounded bg-purple-50 text-[#7541F5] border border-purple-200 text-[10px] font-semibold shrink-0">
-                              Partner
-                            </span>
-                          )}
-                        </div>
-                        <p className="font-mono text-xs text-slate-400">
-                          #{booking.id.slice(0, 8)}
-                        </p>
-                      </div>
+                {(hasReview || referral) && (
+                  <span className={`absolute inset-y-0 left-0 w-1 ${hasReview ? 'bg-amber-400' : 'bg-[#7541F5]'}`} />
+                )}
+                <Link href={actionHref(booking)} className="block flex-1 p-4 pb-3 active:bg-slate-50/80">
+                  {/* Customer + status */}
+                  <div className="flex items-start gap-3">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#DDD6FE] bg-[#F3EEFF] text-xs font-bold text-[#7541F5]">
+                      {customerInitials(customerName(booking))}
                     </div>
-
-                    <span
-                      className={`inline-flex shrink-0 items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border ${badgeClasses(
-                        'booking',
-                        bookState
-                      )}`}
-                    >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <h2 className="truncate text-[15px] font-semibold text-slate-900">{customerName(booking)}</h2>
+                        {referral && <PartnerTag />}
+                      </div>
+                      <p className="mt-0.5 truncate text-xs text-slate-400">
+                        <span className="font-mono">#{booking.id.slice(0, 8)}</span> · {fmtDate(booking.created_at)}
+                      </p>
+                    </div>
+                    <span className={`inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${badgeClasses('booking', bookState)}`}>
                       {statusLabel(bookState, 'booking')}
                     </span>
                   </div>
 
-                  {/* Trip Details */}
-                  <div className="mt-2.5 pt-2 border-t border-slate-100">
-                    <p className="font-semibold text-xs text-slate-900 truncate">
-                      {booking.trips?.title || 'Trip not found'}
-                    </p>
-                    <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
-                      <span className="font-semibold text-[#7541F5] flex items-center gap-1">
-                        <Calendar className="h-3 w-3" />
-                        {fmtDate(departureDate(booking))}
+                  {/* Trip */}
+                  <p className="mt-3 truncate text-[13px] font-semibold text-slate-800">{booking.trips?.title || 'Trip not found'}</p>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                    <span className="inline-flex items-center gap-1 rounded-md bg-[#F3EEFF] px-1.5 py-0.5 font-semibold text-[#7541F5]">
+                      <Calendar className="h-3 w-3" /> {fmtDate(departureDate(booking))}
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 font-medium text-slate-600">
+                      <Users className="h-3 w-3" /> {travellers} traveller{travellers > 1 ? 's' : ''}
+                    </span>
+                    {(pickup(booking) || booking.trips?.destination) && (
+                      <span className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 font-medium text-slate-600">
+                        <MapPin className="h-3 w-3 shrink-0" /> <span className="truncate">{pickup(booking) || booking.trips?.destination}</span>
                       </span>
-                      <span>
-                        {pickup(booking) ||
-                          booking.trips?.destination ||
-                          'Pickup not recorded'}
-                      </span>
-                      <span className="flex items-center gap-1">
-                        <Users className="h-3 w-3" />
-                        {booking.number_of_participants || 1} traveller
-                        {Number(booking.number_of_participants || 1) > 1 ? 's' : ''}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Financials / Commission */}
-                  <div className="mt-2.5 rounded-lg bg-slate-50/70 p-2.5 border border-slate-100 text-xs">
-                    {referral ? (
-                      <div>
-                        <div className="flex items-center justify-between">
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-[#7541F5]">
-                            Our Margin
-                          </span>
-                          <span className="font-bold text-[#7541F5] tabular-nums">
-                            {amount == null ? 'Not set' : fmtMoney(amount)}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-slate-500 mt-0.5">
-                          Operated by {partnerLabel(booking)} ·{' '}
-                          <span className={`font-medium ${settlementLine(booking).tone}`}>{settlementLine(booking).text}</span>
-                        </p>
-                      </div>
-                    ) : (
-                      <div className="grid grid-cols-3 gap-2 tabular-nums text-center">
-                        <div>
-                          <span className="block text-[10px] font-medium text-slate-400 uppercase">
-                            Total
-                          </span>
-                          <span className="font-semibold text-slate-900">
-                            {fmtMoney(money.owed)}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="block text-[10px] font-medium text-slate-400 uppercase">
-                            Paid
-                          </span>
-                          <span
-                            className={`font-semibold ${
-                              money.paid > 0
-                                ? 'text-emerald-600'
-                                : 'text-slate-400'
-                            }`}
-                          >
-                            {fmtMoney(money.paid)}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="block text-[10px] font-medium text-slate-400 uppercase">
-                            Due
-                          </span>
-                          <span
-                            className={`font-semibold ${
-                              money.remaining > 0
-                                ? 'text-amber-600'
-                                : 'text-emerald-600'
-                            }`}
-                          >
-                            {money.remaining > 0
-                              ? fmtMoney(money.remaining)
-                              : 'Paid'}
-                          </span>
-                        </div>
-                      </div>
                     )}
                   </div>
 
-                  {/* Payment option & method */}
-                  <div className="mt-2 flex items-center justify-between text-xs text-slate-500">
-                    <span className="font-medium text-slate-700">
-                      {optionLabel(booking)} · {methodLabel(booking)}
-                    </span>
-                    <span
-                      className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border ${badgeClasses(
-                        'payment',
-                        payState
-                      )}`}
-                    >
-                      {statusLabel(payState)}
-                    </span>
-                  </div>
-                </div>
+                  {/* Money */}
+                  {referral ? (
+                    <div className="mt-3 rounded-xl border border-purple-100 bg-purple-50/60 p-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#7541F5]">Our margin</span>
+                        <span className="text-sm font-bold tabular-nums text-[#7541F5]">{amount == null ? 'Not set' : fmtMoney(amount)}</span>
+                      </div>
+                      <p className="mt-0.5 truncate text-[11px] text-slate-500">
+                        {partnerLabel(booking)} · <span className={`font-medium ${settlementLine(booking).tone}`}>{settlementLine(booking).text}</span>
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="mt-3 grid grid-cols-3 divide-x divide-slate-200/70 rounded-xl border border-slate-100 bg-slate-50/70 py-2.5 tabular-nums">
+                      <MoneyCell label="Total" value={fmtMoney(money.owed)} tone="text-slate-900" />
+                      <MoneyCell label="Paid" value={fmtMoney(money.paid)} tone={money.paid > 0 ? 'text-emerald-600' : 'text-slate-400'} />
+                      <MoneyCell label={money.remaining > 0 ? 'Due' : 'Status'} value={money.remaining > 0 ? fmtMoney(money.remaining) : 'Fully paid'} tone={money.remaining > 0 ? 'text-amber-600' : 'text-emerald-600'} />
+                    </div>
+                  )}
 
-                {/* Card Actions Bottom Bar */}
-                <div className="p-3 pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
-                  <span className="text-[11px] text-slate-400">
-                    {fmtDate(booking.created_at, true)}
-                  </span>
-                  <div className="flex items-center gap-1.5">
+                  {/* Payment */}
+                  {!referral && (
+                    <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px]">
+                      <span className="flex min-w-0 items-center gap-1 text-slate-500">
+                        <MethodIcon booking={booking} />
+                        <span className="truncate">{optionLabel(booking)} · {methodLabel(booking)}</span>
+                      </span>
+                      <span className={`inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold ${badgeClasses('payment', payState)}`}>
+                        {statusLabel(payState)}
+                      </span>
+                    </div>
+                  )}
+                </Link>
+
+                {/* Actions */}
+                <div className="flex items-center gap-2 border-t border-slate-100 p-2.5 pl-4">
+                  {hasReview ? (
                     <button
                       type="button"
                       onClick={() => handlePrimaryAction(booking)}
-                      className={`h-8 px-3 rounded-lg text-xs font-semibold transition ${
-                        hasReview
-                          ? 'bg-[#7541F5] hover:bg-[#6332DE] text-white shadow-xs'
-                          : 'border border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
-                      }`}
+                      className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#7541F5] text-[13px] font-semibold text-white shadow-sm shadow-[#7541F5]/25 transition active:scale-[0.98]"
                     >
-                      {actionLabel(booking)}
+                      <CheckCircle className="h-4 w-4" /> {isCashPending(booking) && !hasPendingTransaction(booking) ? 'Record cash' : 'Review payment'}
                     </button>
-                    {renderActionMenu(booking)}
-                  </div>
+                  ) : (
+                    <Link
+                      href={actionHref(booking)}
+                      className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white text-[13px] font-semibold text-slate-700 transition active:scale-[0.98] active:bg-slate-50"
+                    >
+                      Open booking <ChevronRight className="h-4 w-4 text-slate-400" />
+                    </Link>
+                  )}
+                  {phoneOf(booking) && (
+                    <a
+                      href={`tel:${phoneOf(booking)}`}
+                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition active:scale-95 active:bg-slate-50"
+                      aria-label={`Call ${customerName(booking)}`}
+                    >
+                      <Phone className="h-4 w-4" />
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setSheetBooking(booking)}
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition active:scale-95 active:bg-slate-50"
+                    aria-label={`More actions for ${customerName(booking)}`}
+                  >
+                    <MoreHorizontal className="h-4 w-4" />
+                  </button>
                 </div>
               </article>
             );
           })}
 
-        {!loading && filteredBookings.length === 0 && (
-          <div className="rounded-xl border border-slate-200/80 bg-white p-8 text-center text-xs text-slate-500">
-            <p className="font-medium">No bookings match the active filters.</p>
-            {activeFilters.length > 0 && (
-              <button
-                onClick={clearFilters}
-                className="mt-2 font-semibold text-[#7541F5] hover:underline"
-              >
-                Clear all filters
-              </button>
-            )}
-          </div>
-        )}
+        {!loading && filteredBookings.length === 0 && <div className="md:col-span-2">{emptyState}</div>}
 
-        {/* Mobile Pagination */}
-        {!loading && filteredBookings.length > 0 && (
-          <div className="flex items-center justify-between p-3 bg-white rounded-xl border border-slate-200/80 text-xs text-slate-600">
-            <span>
-              Page {currentPage} of {totalPages}
+        {!loading && filteredBookings.length > 0 && totalPages > 1 && (
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-2 md:col-span-2">
+            <button
+              onClick={() => { setCurrentPage((p) => Math.max(1, p - 1)); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+              disabled={currentPage <= 1}
+              className="inline-flex h-10 items-center gap-1 rounded-xl px-3 text-xs font-semibold text-slate-700 transition active:bg-slate-50 disabled:opacity-35"
+            >
+              <ChevronLeft className="h-4 w-4" /> Previous
+            </button>
+            <span className="text-xs text-slate-500">
+              Page <span className="font-semibold text-slate-900">{currentPage}</span> of {totalPages}
             </span>
-            <div className="flex items-center gap-1.5">
-              <button
-                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                disabled={currentPage <= 1}
-                className="h-8 px-3 rounded-lg border border-slate-200 bg-white font-medium hover:bg-slate-50 disabled:opacity-40"
-              >
-                Previous
-              </button>
-              <button
-                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                disabled={currentPage >= totalPages}
-                className="h-8 px-3 rounded-lg border border-slate-200 bg-white font-medium hover:bg-slate-50 disabled:opacity-40"
-              >
-                Next
-              </button>
-            </div>
+            <button
+              onClick={() => { setCurrentPage((p) => Math.min(totalPages, p + 1)); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+              disabled={currentPage >= totalPages}
+              className="inline-flex h-10 items-center gap-1 rounded-xl px-3 text-xs font-semibold text-slate-700 transition active:bg-slate-50 disabled:opacity-35"
+            >
+              Next <ChevronRight className="h-4 w-4" />
+            </button>
           </div>
         )}
       </div>
 
-      {/* 6. Mobile Filters Drawer Sheet */}
-      {mobileFiltersOpen && (
-        <div
-          className="fixed inset-0 z-50 overflow-hidden bg-slate-900/40 backdrop-blur-xs lg:hidden"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Booking filters"
+      {/* ── Phone: booking action sheet ── */}
+      {sheetBooking && (
+        <Sheet
+          variant="action"
+          title={customerName(sheetBooking)}
+          subtitle={`#${sheetBooking.id.slice(0, 8)} · ${sheetBooking.trips?.title || 'Trip'}`}
+          onClose={() => setSheetBooking(null)}
         >
-          <div className="absolute inset-x-0 bottom-0 flex max-h-[85vh] flex-col rounded-t-2xl bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-100 p-4">
-              <div>
-                <h2 className="text-base font-bold text-slate-900">Filters</h2>
-                <p className="text-xs text-slate-500">
-                  Refine bookings by trip, dates and statuses
-                </p>
-              </div>
-              <button
-                onClick={() => setMobileFiltersOpen(false)}
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100"
-                aria-label="Close filters"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="min-h-0 flex-1 overflow-y-auto p-4 space-y-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Trip
-                </label>
-                <select
-                  value={tripId}
-                  onChange={(e) => setTripId(e.target.value)}
-                  className={selectClass}
-                >
-                  <option value="all">All trips</option>
-                  {trips.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Departure From
-                  </label>
-                  <input
-                    type="date"
-                    value={dateFrom}
-                    onChange={(e) => setDateFrom(e.target.value)}
-                    className={selectClass}
-                  />
+          {(close) => {
+            const b = sheetBooking;
+            const phone = phoneOf(b);
+            const run = (fn: () => void) => { close(); window.setTimeout(fn, 210); };
+            return (
+              <div className="space-y-2">
+                <div className="overflow-hidden rounded-2xl bg-slate-50">
+                  <SheetAction icon={Eye} label="Open booking" onClick={() => run(() => router.push(actionHref(b)))} />
+                  {hasPendingTransaction(b) && <SheetAction icon={CheckCircle} label="Review payment" tone="violet" onClick={() => run(() => openPaymentModal(b))} />}
+                  {isCashPending(b) && <SheetAction icon={Banknote} label="Record cash payment" tone="amber" onClick={() => run(() => openCashPaymentModal(b))} />}
+                  {phone && <SheetAction icon={Phone} label="Call customer" sub={phone} href={`tel:${phone}`} />}
+                  {phone && <SheetAction icon={MessageCircle} label="WhatsApp" sub="Opens a chat" href={`https://wa.me/${phone.replace(/^\+/, '').replace(/^(\d{10})$/, '91$1')}`} external />}
+                  <SheetAction icon={Copy} label="Copy booking ID" onClick={() => run(() => copyId(b))} />
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Departure To
-                  </label>
-                  <input
-                    type="date"
-                    value={dateTo}
-                    onChange={(e) => setDateTo(e.target.value)}
-                    className={selectClass}
-                  />
+                <div className="overflow-hidden rounded-2xl bg-slate-50">
+                  <SheetAction icon={Trash2} label="Delete booking" tone="rose" onClick={() => run(() => requestDeleteBooking(b))} />
                 </div>
               </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Booking Status
-                </label>
-                <select
-                  value={bookingFilter}
-                  onChange={(e) => setBookingFilter(e.target.value)}
-                  className={selectClass}
-                >
-                  <option value="all">All statuses</option>
-                  {bookingStatuses.map((s) => (
-                    <option key={s} value={s}>
-                      {statusLabel(s, 'booking')}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Payment Status
-                </label>
-                <select
-                  value={paymentFilter}
-                  onChange={(e) => setPaymentFilter(e.target.value)}
-                  className={selectClass}
-                >
-                  <option value="all">All payment statuses</option>
-                  {paymentStates.map((s) => (
-                    <option key={s} value={s}>
-                      {statusLabel(s)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Payment Method
-                </label>
-                <select
-                  value={methodFilter}
-                  onChange={(e) => setMethodFilter(e.target.value)}
-                  className={selectClass}
-                >
-                  <option value="all">All methods</option>
-                  {visibleMethods.map((m) => (
-                    <option key={m} value={m}>
-                      {m === 'manual'
-                        ? 'Manual UPI / QR'
-                        : m === 'cash'
-                        ? 'Cash / Offline'
-                        : titleCase(m)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Sort
-                </label>
-                <select
-                  value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value)}
-                  className={selectClass}
-                >
-                  <option value="created_desc">Newest booked</option>
-                  <option value="departure_asc">Departure date</option>
-                  <option value="amount_desc">Highest total</option>
-                  <option value="due_desc">Highest due</option>
-                  <option value="status">Booking status</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="sticky bottom-0 flex gap-2 border-t border-slate-100 bg-white p-4">
-              <button
-                onClick={clearFilters}
-                className="h-10 flex-1 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-              >
-                Clear all
-              </button>
-              <button
-                onClick={() => setMobileFiltersOpen(false)}
-                className="h-10 flex-1 rounded-lg bg-[#7541F5] hover:bg-[#6332DE] text-xs font-bold text-white shadow-xs"
-              >
-                Apply filters
-              </button>
-            </div>
-          </div>
-        </div>
+            );
+          }}
+        </Sheet>
       )}
 
-      {/* 7. Delete Booking Confirmation Modal */}
-      {deleteBooking && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-900/40 backdrop-blur-xs p-3"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="delete-booking-title"
+      {/* ── Filters sheet (phones & tablets) ── */}
+      {mobileFiltersOpen && (
+        <Sheet
+          title="Filters"
+          subtitle={`${totalCount} booking${totalCount === 1 ? '' : 's'} match`}
+          onClose={() => setMobileFiltersOpen(false)}
+          footer={(close) => (
+            <>
+              <button
+                onClick={() => {
+                  setTripId('all'); setDateFrom(''); setDateTo(''); setBookingFilter('all');
+                  setPaymentFilter('all'); setMethodFilter('all'); setOptionFilter('all'); setSourceFilter('all');
+                }}
+                disabled={sheetFilterCount === 0}
+                className="h-12 flex-1 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-700 transition active:scale-[0.98] disabled:opacity-40"
+              >
+                Reset
+              </button>
+              <button onClick={close} className="h-12 flex-[2] rounded-xl bg-[#7541F5] text-sm font-semibold text-white shadow-sm shadow-[#7541F5]/25 transition active:scale-[0.98]">
+                Show {totalCount} booking{totalCount === 1 ? '' : 's'}
+              </button>
+            </>
+          )}
         >
-          <div className="w-full max-w-sm rounded-xl border border-slate-200 bg-white shadow-2xl p-4 sm:p-5">
-            <div className="flex items-start gap-3">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-rose-50 text-rose-600 border border-rose-100">
-                <Trash2 className="h-4 w-4" />
+          {() => (
+            <div className="space-y-4">
+              {sheetFields.trip}
+              {sheetFields.dates}
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                {sheetFields.booking}
+                {sheetFields.payment}
+                {sheetFields.method}
+                {sheetFields.option}
               </div>
-              <div className="min-w-0">
-                <h2
-                  id="delete-booking-title"
-                  className="text-base font-bold text-slate-900"
-                >
-                  Delete booking?
-                </h2>
-                <p className="mt-1 text-xs text-slate-500 leading-relaxed">
-                  Permanently delete booking #{deleteBooking.id.slice(0, 8)} for{' '}
-                  <span className="font-semibold text-slate-700">
-                    {customerName(deleteBooking)}
-                  </span>
-                  . This action cannot be undone.
-                </p>
-              </div>
+              {sheetFields.source}
             </div>
+          )}
+        </Sheet>
+      )}
 
-            {paidDelete && (
-              <div className="mt-4 rounded-lg border border-rose-200 bg-rose-50 p-3">
-                <p className="text-xs font-bold text-rose-800">
-                  This booking has ₹{paidDelete.held.toLocaleString('en-IN')} paid
-                </p>
-                <p className="mt-1 text-xs leading-relaxed text-rose-700">
-                  Deleting removes its payment records from the website. The money stays
-                  in Razorpay / your account; refund it there if it should go back. A copy
-                  is saved in the admin activity log. Usually it's better to cancel the
-                  booking instead.
-                </p>
-                <label className="mt-3 block">
-                  <span className="text-[11px] font-semibold text-rose-800">
-                    Type DELETE to confirm
-                  </span>
-                  <input
-                    autoFocus
-                    value={deleteTyped}
-                    onChange={(e) => setDeleteTyped(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === 'Enter') confirmDeleteBooking(); }}
-                    autoCapitalize="characters"
-                    autoComplete="off"
-                    className="mt-1 h-9 w-full rounded-lg border border-rose-200 bg-white px-3 text-sm text-slate-900 focus:border-rose-400 focus:outline-none focus:ring-4 focus:ring-rose-500/10"
-                  />
-                </label>
-              </div>
-            )}
-
-            <div className="mt-5 flex items-center justify-end gap-2">
+      {/* ── Delete booking ── */}
+      {deleteBooking && (
+        <Sheet
+          size="sm"
+          busy={Boolean(deletingBookingId)}
+          onClose={() => { setDeleteBooking(null); setPaidDelete(null); setDeleteTyped(''); }}
+          footer={(close) => (
+            <>
               <button
                 type="button"
                 disabled={Boolean(deletingBookingId)}
-                onClick={() => setDeleteBooking(null)}
-                className="h-9 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                onClick={close}
+                className="h-11 flex-1 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-700 transition hover:bg-slate-50 active:scale-[0.98] disabled:opacity-60"
               >
                 Cancel
               </button>
@@ -2326,270 +1838,493 @@ export default function AdminBookingsPage() {
                 type="button"
                 disabled={Boolean(deletingBookingId) || (!!paidDelete && deleteTyped.trim().toUpperCase() !== 'DELETE')}
                 onClick={confirmDeleteBooking}
-                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-rose-600 px-3.5 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-60 shadow-xs"
+                className="inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-rose-600 text-sm font-semibold text-white shadow-sm transition hover:bg-rose-700 active:scale-[0.98] disabled:opacity-50"
               >
-                <Trash2 className="h-3.5 w-3.5" />
-                {deletingBookingId ? 'Deleting...' : paidDelete ? 'Delete anyway' : 'Delete'}
+                {deletingBookingId ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+                {deletingBookingId ? 'Deleting…' : paidDelete ? 'Delete anyway' : 'Delete'}
               </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 8. Offline Booking Modal */}
-      {showOfflineModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-900/40 backdrop-blur-xs p-3"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="offline-booking-title"
+            </>
+          )}
         >
-          <div className="my-6 max-h-[92vh] w-full max-w-5xl overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-2xl">
-            <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-100 bg-white px-4 py-3 sm:px-5">
-              <div>
-                <h2
-                  id="offline-booking-title"
-                  className="text-base font-bold text-slate-900"
-                >
-                  Add offline booking
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Choose trip, batch, passenger details, add-ons and collected
-                  amount.
+          {() => (
+            <div>
+              <div className="flex flex-col items-center text-center">
+                <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-50 text-rose-600"><Trash2 className="h-5 w-5" /></span>
+                <h2 className="mt-3 text-base font-bold text-slate-900">Delete this booking?</h2>
+                <p className="mt-1 text-sm leading-relaxed text-slate-500">
+                  Booking <span className="font-mono text-slate-700">#{deleteBooking.id.slice(0, 8)}</span> for{' '}
+                  <span className="font-semibold text-slate-700">{customerName(deleteBooking)}</span> will be removed. This can&apos;t be undone.
                 </p>
               </div>
-              <button
-                onClick={() => setShowOfflineModal(false)}
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100"
-                aria-label="Close offline booking modal"
-              >
-                <X className="h-4 w-4" />
-              </button>
+              {paidDelete && (
+                <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-3.5">
+                  <p className="text-xs font-bold text-rose-800">This booking has ₹{paidDelete.held.toLocaleString('en-IN')} paid</p>
+                  <p className="mt-1 text-xs leading-relaxed text-rose-700">
+                    Deleting removes its payment records from the website. The money stays in Razorpay / your account; refund it there if it
+                    should go back. A copy is saved in the admin activity log. Usually it&apos;s better to cancel the booking instead.
+                  </p>
+                  <label className="mt-3 block">
+                    <span className="text-[11px] font-semibold text-rose-800">Type DELETE to confirm</span>
+                    <input
+                      autoFocus
+                      value={deleteTyped}
+                      onChange={(e) => setDeleteTyped(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter') confirmDeleteBooking(); }}
+                      autoCapitalize="characters"
+                      autoComplete="off"
+                      className="mt-1 h-11 w-full rounded-xl border border-rose-200 bg-white px-3 text-sm text-slate-900 focus:border-rose-400 focus:outline-none focus:ring-4 focus:ring-rose-500/10"
+                    />
+                  </label>
+                </div>
+              )}
             </div>
-            <div className="p-4 sm:p-5">
-              <OfflineBookingForm
-                onCreated={async () => {
-                  setShowOfflineModal(false);
-                  setToast({
-                    type: 'success',
-                    message: 'Offline booking added.',
-                  });
-                  await fetchBookings();
-                }}
-              />
-            </div>
-          </div>
-        </div>
+          )}
+        </Sheet>
       )}
 
-      {/* 9. Review Payment Modal */}
-      {showPaymentModal && selectedBooking && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
-          <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-xl bg-white shadow-2xl border border-slate-200">
-            <div className="sticky top-0 flex items-center justify-between border-b border-slate-100 bg-white p-4">
-              <div>
-                <h2 className="text-base font-bold text-slate-900">
-                  Review Payment
-                </h2>
-                <p className="text-xs text-slate-500">
-                  {customerName(selectedBooking)} · #{selectedBooking.id.slice(0, 8)}
-                </p>
-              </div>
-              <button
-                onClick={() => setShowPaymentModal(false)}
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+      {/* ── Offline booking ── */}
+      {showOfflineModal && (
+        <Sheet
+          size="xl"
+          title="Add offline booking"
+          subtitle="Trip, batch, passengers, add-ons and the amount collected."
+          onClose={() => setShowOfflineModal(false)}
+        >
+          {() => (
+            <OfflineBookingForm
+              onCreated={async () => {
+                setShowOfflineModal(false);
+                setToast({ type: 'success', message: 'Offline booking added.' });
+                await fetchBookings();
+              }}
+            />
+          )}
+        </Sheet>
+      )}
 
-            <div className="space-y-3.5 p-4">
-              {(selectedBooking.payment_transactions || []).map(
-                (transaction: any) => (
-                  <button
-                    key={transaction.id}
-                    onClick={() => setSelectedTransaction(transaction)}
-                    className={`w-full rounded-lg border p-3 text-left transition ${
-                      selectedTransaction?.id === transaction.id
-                        ? 'border-purple-300 bg-purple-50/50'
-                        : 'border-slate-200 bg-white hover:bg-slate-50'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <p className="font-semibold text-xs text-slate-900">
-                          {transaction.transaction_id || 'No transaction ID'}
-                        </p>
-                        <p className="mt-0.5 text-xs text-slate-500">
-                          {methodLabel({
-                            payment_mode: transaction.payment_mode,
-                          })}{' '}
-                          · {titleCase(transaction.payment_type || 'payment')}
-                        </p>
-                        {transaction.rejection_reason && (
-                          <p className="mt-1 text-xs text-rose-600">
-                            {transaction.rejection_reason}
-                          </p>
-                        )}
-                      </div>
-                      <div className="text-right">
-                        <p className="font-bold tabular-nums text-xs text-slate-900">
-                          {fmtMoney(Number(transaction.amount || 0))}
-                        </p>
-                        <span
-                          className={`mt-1 inline-flex rounded-full border px-2 py-0.5 text-[10px] font-bold ${badgeClasses(
-                            'payment',
-                            transaction.payment_status
-                          )}`}
-                        >
-                          {statusLabel(transaction.payment_status)}
-                        </span>
-                      </div>
-                    </div>
-                  </button>
+      {/* ── Review payment ── */}
+      {showPaymentModal && selectedBooking && (
+        <Sheet
+          size="md"
+          busy={reviewing}
+          title="Review payment"
+          subtitle={`${customerName(selectedBooking)} · #${selectedBooking.id.slice(0, 8)}`}
+          onClose={() => setShowPaymentModal(false)}
+          footer={
+            selectedTransaction?.payment_status === 'pending'
+              ? () => (
+                  <>
+                    <button
+                      disabled={reviewing}
+                      onClick={() => handleReviewPayment(selectedTransaction, 'rejected')}
+                      className="inline-flex h-12 flex-1 items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-white text-sm font-semibold text-rose-600 transition hover:bg-rose-50 active:scale-[0.98] disabled:opacity-50"
+                    >
+                      <XCircle className="h-4 w-4" /> Reject
+                    </button>
+                    <button
+                      disabled={reviewing}
+                      onClick={() => handleReviewPayment(selectedTransaction, 'verified')}
+                      className="inline-flex h-12 flex-[2] items-center justify-center gap-1.5 rounded-xl bg-emerald-600 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 active:scale-[0.98] disabled:opacity-50"
+                    >
+                      {reviewing ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle className="h-4 w-4" />} Verify payment
+                    </button>
+                  </>
                 )
-              )}
+              : undefined
+          }
+        >
+          {() => (
+            <div className="space-y-4">
+              <div className="grid grid-cols-3 divide-x divide-slate-200/70 rounded-xl border border-slate-100 bg-slate-50/70 py-2.5 tabular-nums">
+                <MoneyCell label="Total" value={fmtMoney(moneyOf(selectedBooking).owed)} tone="text-slate-900" />
+                <MoneyCell label="Paid" value={fmtMoney(moneyOf(selectedBooking).paid)} tone="text-emerald-600" />
+                <MoneyCell label="Due" value={fmtMoney(moneyOf(selectedBooking).remaining)} tone="text-amber-600" />
+              </div>
+
+              <div>
+                <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Payments</p>
+                <div className="space-y-2">
+                  {(selectedBooking.payment_transactions || []).map((transaction: any) => {
+                    const on = selectedTransaction?.id === transaction.id;
+                    return (
+                      <button
+                        key={transaction.id}
+                        onClick={() => setSelectedTransaction(transaction)}
+                        className={`w-full rounded-xl border p-3 text-left transition active:scale-[0.99] ${
+                          on ? 'border-[#7541F5] bg-[#F3EEFF]/60 ring-1 ring-[#7541F5]/20' : 'border-slate-200 bg-white hover:bg-slate-50'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="truncate font-mono text-xs font-semibold text-slate-900">{transaction.transaction_id || 'No transaction ID'}</p>
+                            <p className="mt-0.5 text-xs text-slate-500">
+                              {methodLabel({ payment_mode: transaction.payment_mode })} · {titleCase(transaction.payment_type || 'payment')}
+                              {transaction.created_at && <> · {fmtDate(transaction.created_at, true)}</>}
+                            </p>
+                            {transaction.rejection_reason && <p className="mt-1 text-xs text-rose-600">{transaction.rejection_reason}</p>}
+                          </div>
+                          <div className="shrink-0 text-right">
+                            <p className="text-sm font-bold tabular-nums text-slate-900">{fmtMoney(Number(transaction.amount || 0))}</p>
+                            <span className={`mt-1 inline-flex rounded-full border px-2 py-0.5 text-[10px] font-bold ${badgeClasses('payment', transaction.payment_status)}`}>
+                              {statusLabel(transaction.payment_status)}
+                            </span>
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                  {!(selectedBooking.payment_transactions || []).length && (
+                    <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-500">No payments recorded on this booking.</p>
+                  )}
+                </div>
+              </div>
 
               {selectedTransaction?.payment_status === 'pending' ? (
-                <div className="rounded-lg border border-purple-200 bg-purple-50/50 p-3.5 space-y-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Review notes (optional)
-                    </label>
+                <div className="space-y-3">
+                  <Field label="Note (optional)">
                     <textarea
                       value={reviewNotes}
                       onChange={(e) => setReviewNotes(e.target.value)}
                       rows={2}
-                      className="w-full rounded-lg border border-slate-200 bg-white p-2.5 text-xs outline-none focus:border-[#7541F5]"
-                      placeholder="Add an internal note..."
+                      className="w-full rounded-xl border border-slate-200 bg-white p-3 text-sm outline-none transition focus:border-[#7541F5] focus:ring-4 focus:ring-[#7541F5]/10"
+                      placeholder="Add an internal note…"
                     />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Rejection reason (if rejecting)
-                    </label>
-                    <select
-                      value={rejectionReason}
-                      onChange={(e) => setRejectionReason(e.target.value)}
-                      className={selectClass}
-                    >
-                      {rejectionReasons.map((reason) => (
-                        <option key={reason.value} value={reason.value}>
-                          {reason.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="flex items-center gap-2 pt-1">
-                    <button
-                      disabled={reviewing}
-                      onClick={() =>
-                        handleReviewPayment(selectedTransaction, 'verified')
-                      }
-                      className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-xs font-bold text-white disabled:opacity-60 shadow-xs"
-                    >
-                      <CheckCircle className="h-3.5 w-3.5" />
-                      Verify Payment
-                    </button>
-                    <button
-                      disabled={reviewing}
-                      onClick={() =>
-                        handleReviewPayment(selectedTransaction, 'rejected')
-                      }
-                      className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-xs font-bold text-white disabled:opacity-60 shadow-xs"
-                    >
-                      <XCircle className="h-3.5 w-3.5" />
-                      Reject Payment
-                    </button>
-                  </div>
+                  </Field>
+                  <Field label="Reason, if you reject">
+                    <div className="relative">
+                      <select value={rejectionReason} onChange={(e) => setRejectionReason(e.target.value)} className={`${selectClass} appearance-none !h-11 !rounded-xl !text-sm pr-8`}>
+                        {rejectionReasons.map((reason) => <option key={reason.value} value={reason.value}>{reason.label}</option>)}
+                      </select>
+                      <SortIcon />
+                    </div>
+                  </Field>
                 </div>
               ) : (
-                <p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-500">
-                  {selectedTransaction
-                    ? 'This transaction is not pending review.'
-                    : 'Select a pending transaction to review.'}
+                <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-500">
+                  {selectedTransaction ? 'This payment is not waiting for review.' : 'Pick a pending payment above to review it.'}
                 </p>
               )}
             </div>
-          </div>
-        </div>
+          )}
+        </Sheet>
       )}
 
-      {/* 10. Review Cash Payment Modal */}
+      {/* ── Record cash payment ── */}
       {showCashPaymentModal && selectedBooking && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
-          <div className="w-full max-w-sm rounded-xl bg-white shadow-2xl border border-slate-200">
-            <div className="flex items-center justify-between border-b border-slate-100 p-4">
-              <h2 className="text-base font-bold text-slate-900">
-                Review Cash Payment
-              </h2>
-              <button
-                onClick={() => setShowCashPaymentModal(false)}
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="space-y-3 p-4">
-              <div className="rounded-lg bg-slate-50 p-2.5 text-xs">
-                <p className="font-semibold text-slate-900">
-                  {customerName(selectedBooking)}
-                </p>
-                <p className="mt-0.5 text-slate-500">
-                  Outstanding: {fmtMoney(moneyOf(selectedBooking).remaining)}
-                </p>
+        <Sheet
+          size="sm"
+          busy={approvingCash}
+          title="Record cash payment"
+          subtitle={`${customerName(selectedBooking)} · #${selectedBooking.id.slice(0, 8)}`}
+          onClose={() => setShowCashPaymentModal(false)}
+          footer={() => (
+            <button
+              disabled={approvingCash}
+              onClick={handleApproveCashPayment}
+              className="inline-flex h-12 flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 active:scale-[0.98] disabled:opacity-50"
+            >
+              {approvingCash ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle className="h-4 w-4" />} Approve payment
+            </button>
+          )}
+        >
+          {() => (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between rounded-2xl bg-amber-50 p-3.5">
+                <span className="text-xs font-medium text-amber-800">Still due</span>
+                <span className="text-lg font-bold tabular-nums text-amber-700">{fmtMoney(moneyOf(selectedBooking).remaining)}</span>
               </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Amount received (₹)
-                </label>
-                <input
-                  type="number"
-                  value={cashAmountPaid}
-                  onChange={(e) => setCashAmountPaid(e.target.value)}
-                  className={selectClass}
-                  placeholder="Enter collected amount"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Notes
-                </label>
+              <Field label="Amount received">
+                <div className="relative">
+                  <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-semibold text-slate-400">₹</span>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    value={cashAmountPaid}
+                    onChange={(e) => setCashAmountPaid(e.target.value)}
+                    className="h-12 w-full rounded-xl border border-slate-200 bg-white pl-8 pr-3 text-base font-semibold tabular-nums text-slate-900 outline-none transition focus:border-[#7541F5] focus:ring-4 focus:ring-[#7541F5]/10"
+                    placeholder="0"
+                  />
+                </div>
+              </Field>
+              <Field label="Note (optional)">
                 <textarea
                   value={cashNotes}
                   onChange={(e) => setCashNotes(e.target.value)}
                   rows={2}
-                  className="w-full rounded-lg border border-slate-200 p-2.5 text-xs outline-none focus:border-[#7541F5]"
-                  placeholder="Collected in cash by..."
+                  className="w-full rounded-xl border border-slate-200 bg-white p-3 text-sm outline-none transition focus:border-[#7541F5] focus:ring-4 focus:ring-[#7541F5]/10"
+                  placeholder="Collected in cash by…"
                 />
-              </div>
-
-              <button
-                disabled={approvingCash}
-                onClick={handleApproveCashPayment}
-                className="h-9 w-full rounded-lg bg-emerald-600 hover:bg-emerald-700 text-xs font-bold text-white disabled:opacity-60 shadow-xs"
-              >
-                Approve Payment
-              </button>
+              </Field>
             </div>
+          )}
+        </Sheet>
+      )}
+
+      {/* ── Toast: above the bottom nav on phones, top-right on desktop ── */}
+      {toast && (
+        <div className="pointer-events-none fixed inset-x-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-[60] flex justify-center sm:inset-x-auto sm:bottom-auto sm:right-5 sm:top-20">
+          <div
+            role="status"
+            className={`${styles.toast} pointer-events-auto flex w-full max-w-sm items-center gap-2.5 rounded-2xl border bg-white px-4 py-3 text-sm font-medium shadow-[0_12px_32px_-8px_rgba(15,23,42,0.25)] ${
+              toast.type === 'success' ? 'border-emerald-200 text-emerald-800' : 'border-rose-200 text-rose-800'
+            }`}
+          >
+            {toast.type === 'success' ? <CheckCircle className="h-4 w-4 shrink-0 text-emerald-600" /> : <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />}
+            <span className="min-w-0 flex-1">{toast.message}</span>
+            <button onClick={() => setToast(null)} className="shrink-0 rounded-md p-0.5 text-slate-400 hover:text-slate-600" aria-label="Dismiss">
+              <X className="h-3.5 w-3.5" />
+            </button>
           </div>
         </div>
       )}
-
-      {/* 11. Toast Notifications */}
-      {toast && (
-        <div
-          className={`fixed right-4 top-16 z-50 w-full max-w-sm rounded-xl border bg-white p-3.5 text-xs font-semibold shadow-xl transition-all ${
-            toast.type === 'success'
-              ? 'border-emerald-200 text-emerald-800'
-              : 'border-rose-200 text-rose-800'
-          }`}
-        >
-          {toast.message}
-        </div>
-      )}
     </div>
+  );
+}
+
+/* ───────────────────────── Small building blocks ───────────────────────── */
+
+const SORT_OPTIONS = [
+  { value: 'created_desc', label: 'Newest booked' },
+  { value: 'departure_asc', label: 'Departure date' },
+  { value: 'amount_desc', label: 'Highest total' },
+  { value: 'due_desc', label: 'Highest due' },
+  { value: 'status', label: 'Booking status' },
+];
+
+let scrollLocks = 0;
+let scrollPrev = '';
+function lockScroll() {
+  if (scrollLocks++ === 0) {
+    scrollPrev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+  }
+  return () => {
+    if (--scrollLocks === 0) document.body.style.overflow = scrollPrev;
+  };
+}
+
+/**
+ * One popup shell for the whole page: a bottom sheet on phones and a centred
+ * dialog from 640px up (action sheets stay bottom sheets below desktop).
+ * Closing animates out first, then calls onClose.
+ */
+function Sheet({
+  title,
+  subtitle,
+  onClose,
+  children,
+  footer,
+  size = 'md',
+  variant = 'dialog',
+  busy = false,
+}: {
+  title?: string;
+  subtitle?: string;
+  onClose: () => void;
+  children: (close: () => void) => ReactNode;
+  footer?: (close: () => void) => ReactNode;
+  size?: 'sm' | 'md' | 'xl';
+  variant?: 'dialog' | 'action';
+  busy?: boolean;
+}) {
+  const [closing, setClosing] = useState(false);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+
+  useEffect(() => lockScroll(), []);
+
+  const close = useCallback(() => {
+    if (busyRef.current) return;
+    setClosing((was) => {
+      if (!was) window.setTimeout(() => closeRef.current(), 190);
+      return true;
+    });
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [close]);
+
+  const action = variant === 'action';
+  const width = size === 'sm' ? 'sm:max-w-sm' : size === 'xl' ? 'sm:max-w-5xl' : 'sm:max-w-xl';
+  const height = size === 'xl' ? 'max-h-[94dvh] sm:max-h-[90vh]' : 'max-h-[88dvh] sm:max-h-[85vh]';
+
+  return (
+    <div
+      className={`${styles.backdrop} fixed inset-0 z-50 flex items-end justify-center bg-[#0F1020]/45 backdrop-blur-[3px] ${action ? '' : 'sm:items-center sm:p-4'}`}
+      data-closing={closing ? '' : undefined}
+      onMouseDown={close}
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+    >
+      <div
+        className={
+          action
+            ? `${styles.actionSheet} w-full max-w-md px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]`
+            : `${styles.sheet} flex w-full ${height} ${width} flex-col overflow-hidden rounded-t-[28px] bg-white shadow-2xl sm:rounded-2xl`
+        }
+        data-closing={closing ? '' : undefined}
+        onMouseDown={(e) => e.stopPropagation()}
+      >
+        {action ? (
+          <div className="rounded-[28px] bg-white p-2 shadow-2xl">
+            <div className="mx-auto mb-1 mt-1 h-1 w-10 rounded-full bg-slate-200" />
+            {title && (
+              <div className="px-3 pb-3 pt-2 text-center">
+                <p className="truncate text-sm font-semibold text-slate-900">{title}</p>
+                {subtitle && <p className="mt-0.5 truncate text-xs text-slate-500">{subtitle}</p>}
+              </div>
+            )}
+            {children(close)}
+            <button
+              onClick={close}
+              className="mt-2 h-12 w-full rounded-2xl text-sm font-semibold text-slate-600 transition active:bg-slate-100"
+            >
+              Cancel
+            </button>
+          </div>
+        ) : (
+          <>
+            <div className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-slate-200 sm:hidden" />
+            {title && (
+              <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-5 pb-3.5 pt-3 sm:pt-4">
+                <div className="min-w-0">
+                  <h2 className="truncate text-base font-bold text-slate-900">{title}</h2>
+                  {subtitle && <p className="mt-0.5 truncate text-xs text-slate-500">{subtitle}</p>}
+                </div>
+                <button
+                  onClick={close}
+                  disabled={busy}
+                  className="-mr-1.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 disabled:opacity-40"
+                  aria-label="Close"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            )}
+            <div className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 ${title ? 'py-4' : 'pb-2 pt-5'}`}>{children(close)}</div>
+            {footer && (
+              <div className="flex shrink-0 gap-2 border-t border-slate-100 bg-white px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 sm:pb-4">
+                {footer(close)}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div>
+      <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">{label}</p>
+      {children}
+    </div>
+  );
+}
+
+const TONES = {
+  slate: 'text-slate-700',
+  violet: 'text-[#7541F5]',
+  amber: 'text-amber-700',
+  rose: 'text-rose-600',
+} as const;
+
+function MenuItem({ icon: Icon, label, onClick, tone = 'slate' }: { icon: LucideIcon; label: string; onClick: () => void; tone?: keyof typeof TONES }) {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      onClick={onClick}
+      className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left font-medium transition ${TONES[tone]} ${tone === 'rose' ? 'hover:bg-rose-50' : 'hover:bg-slate-50'}`}
+    >
+      <Icon className="h-3.5 w-3.5 opacity-80" />
+      {label}
+    </button>
+  );
+}
+
+function SheetAction({
+  icon: Icon,
+  label,
+  sub,
+  onClick,
+  href,
+  external,
+  tone = 'slate',
+}: {
+  icon: LucideIcon;
+  label: string;
+  sub?: string;
+  onClick?: () => void;
+  href?: string;
+  external?: boolean;
+  tone?: keyof typeof TONES;
+}) {
+  const body = (
+    <>
+      <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white shadow-sm ${TONES[tone]}`}>
+        <Icon className="h-4 w-4" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className={`block text-sm font-semibold ${tone === 'slate' ? 'text-slate-800' : TONES[tone]}`}>{label}</span>
+        {sub && <span className="block truncate text-xs text-slate-500">{sub}</span>}
+      </span>
+      <ChevronRight className="h-4 w-4 shrink-0 text-slate-300" />
+    </>
+  );
+  const cls = 'flex w-full items-center gap-3 border-b border-white px-3 py-2.5 text-left transition last:border-b-0 active:bg-slate-100';
+  if (href)
+    return (
+      <a href={href} className={cls} {...(external ? { target: '_blank', rel: 'noreferrer' } : {})}>
+        {body}
+      </a>
+    );
+  return (
+    <button type="button" onClick={onClick} className={cls}>
+      {body}
+    </button>
+  );
+}
+
+function MoneyCell({ label, value, tone }: { label: string; value: string; tone: string }) {
+  return (
+    <div className="min-w-0 px-3">
+      <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">{label}</span>
+      <span className={`mt-0.5 block truncate text-sm font-bold ${tone}`}>{value}</span>
+    </div>
+  );
+}
+
+function PartnerTag() {
+  return (
+    <span className="shrink-0 rounded-md border border-purple-200 bg-purple-50 px-1.5 py-0.5 text-[10px] font-semibold text-[#7541F5]">Partner</span>
+  );
+}
+
+function MethodIcon({ booking }: { booking: Booking }) {
+  const key = methodKey(booking);
+  if (key === 'razorpay') return <CreditCard className="h-3 w-3 shrink-0" />;
+  if (key === 'cash') return <Banknote className="h-3 w-3 shrink-0" />;
+  return <Smartphone className="h-3 w-3 shrink-0" />;
+}
+
+function PageArrow({ dir, disabled, onClick }: { dir: 'prev' | 'next'; disabled: boolean; onClick: () => void }) {
+  const Icon = dir === 'prev' ? ChevronLeft : ChevronRight;
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={dir === 'prev' ? 'Previous page' : 'Next page'}
+      className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 disabled:pointer-events-none disabled:opacity-40"
+    >
+      <Icon className="h-4 w-4" />
+    </button>
   );
 }
