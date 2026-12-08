@@ -5,7 +5,6 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { createClient, getSessionUser } from '@/lib/supabase/client';
 import { IMG } from '@/lib/image';
-import { getSiteUrl } from '@/lib/site-url';
 import { scheduleLabel } from '@/lib/recurrence';
 import TripCard, { type Trip as CardTrip } from '@/components/trips/TripCard';
 import { MapPin, Clock, Users, IndianRupee, Tag, ArrowLeft, Calendar, Check, AlertCircle, Star, Shield, Heart, Sparkles, Plane, Hotel, UtensilsCrossed, X, CheckCircle, Lock, Share2, ChevronDown, ChevronUp, MessageCircle, Copy, Image as ImageIcon, Phone } from 'lucide-react';
@@ -120,7 +119,6 @@ export default function TripDetailClient({ trip, nearby = [] }: { trip: Trip; ne
   const isPostponed = trip.status === 'postponed';
   const isPastTrip = isCompleted || isCancelled || isPostponed;
 
-  const siteUrl = getSiteUrl();
   const handleShare = async () => {
     const url = `${typeof window !== 'undefined' ? window.location.origin : ''}/trips/${trip.id}`;
     const text = `Check out this trip: ${trip.title} (${trip.destination}) — ₹${trip.discounted_price.toLocaleString()}`;
@@ -225,39 +223,8 @@ export default function TripDetailClient({ trip, nearby = [] }: { trip: Trip; ne
   const pickupDay = formatDate(trip.start_date, { day: 'numeric', month: 'short' });
   const returnDay = trip.end_date ? formatDate(trip.end_date, { day: 'numeric', month: 'short' }) : null;
 
-  const tripJsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'TouristTrip',
-    name: trip.title,
-    description: trip.short_description || trip.description,
-    touristType: 'Budget Travellers',
-    offers: {
-      '@type': 'Offer',
-      price: trip.discounted_price,
-      priceCurrency: 'INR',
-      availability: availableSpots > 0 ? 'https://schema.org/InStock' : 'https://schema.org/SoldOut',
-      validFrom: trip.start_date,
-      url: `${siteUrl}/trips/${trip.id}`,
-    },
-    itinerary: {
-      '@type': 'ItemList',
-      numberOfItems: trip.duration_days,
-      itemListElement: trip.highlights?.map((h: string, i: number) => ({
-        '@type': 'ListItem',
-        position: i + 1,
-        name: h,
-      })) || [],
-    },
-    provider: {
-      '@type': 'TravelAgency',
-      name: 'Ghumakkars',
-      url: siteUrl,
-    },
-  };
-
   return (
     <div className="min-h-screen pt-14 sm:pt-16 md:pt-20 pb-24 lg:pb-0 bg-gray-50/30">
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(tripJsonLd) }} />
       {/* Hero — Swipeable Carousel (Amazon style, infinite loop) */}
       <div className="relative mt-3 mx-4 sm:mx-6 lg:mx-auto max-w-[1320px] h-[240px] sm:h-[320px] md:h-[400px] overflow-hidden bg-gray-200 rounded-[24px] border border-gray-200 shadow-sm">
         {heroImages.length > 0 ? (

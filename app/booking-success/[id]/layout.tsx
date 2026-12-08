@@ -1,4 +1,8 @@
-import type { Viewport } from 'next';
+import type { Metadata, Viewport } from 'next';
+import { NO_INDEX } from '@/lib/seo';
+
+// Signed-in / transactional screen: keep it out of search results.
+export const metadata: Metadata = NO_INDEX;
 
 // The booking status screen runs full-screen like an app. viewport-fit=cover
 // lets its top bar and bottom action bar use the safe-area insets (notch /

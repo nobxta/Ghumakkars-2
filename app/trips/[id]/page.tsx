@@ -2,6 +2,7 @@ import { cache } from 'react';
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { createPublicClient } from '@/lib/supabase/public';
+import { ORG_ID, absoluteUrl, breadcrumbJsonLd, jsonLdString, pageMetadata } from '@/lib/seo';
 import { regionOf, neighboursOf } from '@/lib/regions';
 import { upcomingDepartures, todayInIndia } from '@/lib/trip-dates';
 import TripDetailClient, { type NearbyGroup } from './TripDetailClient';
@@ -67,21 +68,89 @@ async function getNearby(trip: any): Promise<NearbyGroup[]> {
 
 export async function generateMetadata({ params }: { params: { id: string } }): Promise<Metadata> {
   const trip = await getTrip(String(params.id));
-  if (!trip) return {};
-  const title = `${trip.title} — ${trip.destination}`;
-  const description =
-    trip.short_description || trip.description || `Join our ${trip.destination} group trip with Ghumakkars.`;
-  const image = trip.cover_image_url || trip.image_url;
-  return {
-    title,
-    description,
-    alternates: { canonical: `/trips/${trip.slug || trip.id}` },
-    openGraph: {
-      title,
-      description,
-      images: image ? [{ url: image }] : undefined,
+  if (!trip) return { title: 'Trip not found', robots: { index: false, follow: true } };
+  const price = trip.discounted_price ? `₹${Number(trip.discounted_price).toLocaleString('en-IN')}` : '';
+  const days = trip.duration_text?.trim() || (trip.duration_days ? `${trip.duration_days} days` : '');
+  const facts = [days, price && `from ${price}`].filter(Boolean).join(' · ');
+  const base =
+    trip.short_description ||
+    trip.description ||
+    `Join our ${trip.destination} group trip with Ghumakkars — stays, travel and plans sorted.`;
+  return pageMetadata({
+    title: `${trip.title}${facts ? ` — ${facts}` : ''}`,
+    description: facts ? `${facts}. ${base}` : base,
+    path: `/trips/${trip.slug || trip.id}`,
+    image: trip.cover_image_url || trip.image_url,
+    imageAlt: `${trip.title} — ${trip.destination} group trip`,
+    keywords: [
+      `${trip.destination} trip`,
+      `${trip.destination} group trip`,
+      `${trip.destination} tour package`,
+      `${trip.destination} budget trip`,
+      trip.title,
+      'group trips India',
+    ],
+  });
+}
+
+/** schema.org TouristTrip + breadcrumbs, rendered into the server HTML. */
+function tripJsonLd(trip: any) {
+  const url = absoluteUrl(`/trips/${trip.slug || trip.id}`);
+  const gallery: string[] = Array.isArray(trip.gallery_images) ? trip.gallery_images.filter(Boolean) : [];
+  const images = [trip.cover_image_url || trip.image_url, ...gallery].filter(Boolean).slice(0, 6);
+  const past = PAST_STATUSES.includes(trip.status || '');
+  const full = trip.max_participants > 0 && trip.current_participants >= trip.max_participants;
+  const availability = past
+    ? 'https://schema.org/Discontinued'
+    : full || trip.booking_disabled
+      ? 'https://schema.org/SoldOut'
+      : 'https://schema.org/InStock';
+  const highlights: string[] = Array.isArray(trip.highlights) ? trip.highlights.filter(Boolean) : [];
+
+  return [
+    {
+      '@context': 'https://schema.org',
+      '@type': 'TouristTrip',
+      '@id': `${url}#trip`,
+      name: trip.title,
+      description: trip.short_description || trip.description || undefined,
+      url,
+      image: images.length ? images : undefined,
+      touristType: ['Group travellers', 'Budget travellers', 'Backpackers'],
+      ...(trip.start_date ? { startDate: trip.start_date } : {}),
+      ...(trip.end_date ? { endDate: trip.end_date } : {}),
+      ...(trip.duration_days ? { duration: `P${trip.duration_days}D` } : {}),
+      ...(trip.destination
+        ? { itinerary: { '@type': 'Place', name: trip.destination, address: { '@type': 'PostalAddress', addressCountry: 'IN' } } }
+        : {}),
+      ...(highlights.length
+        ? {
+            subjectOf: {
+              '@type': 'ItemList',
+              name: 'Trip highlights',
+              itemListElement: highlights.map((h, i) => ({ '@type': 'ListItem', position: i + 1, name: h })),
+            },
+          }
+        : {}),
+      ...(trip.discounted_price
+        ? {
+            offers: {
+              '@type': 'Offer',
+              price: Number(trip.discounted_price),
+              priceCurrency: 'INR',
+              availability,
+              url,
+              seller: { '@id': ORG_ID },
+            },
+          }
+        : {}),
+      provider: { '@id': ORG_ID },
     },
-  };
+    breadcrumbJsonLd([
+      { name: 'Trips', path: '/trips' },
+      { name: trip.title, path: `/trips/${trip.slug || trip.id}` },
+    ]),
+  ];
 }
 
 export default async function TripDetailPage({ params }: { params: { id: string } }) {
@@ -89,5 +158,10 @@ export default async function TripDetailPage({ params }: { params: { id: string 
   // Preserve the previous behaviour: a missing trip redirects to the list.
   if (!trip) redirect('/trips');
   const nearby = await getNearby(trip).catch(() => [] as NearbyGroup[]);
-  return <TripDetailClient trip={trip} nearby={nearby} />;
+  return (
+    <>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdString(tripJsonLd(trip)) }} />
+      <TripDetailClient trip={trip} nearby={nearby} />
+    </>
+  );
 }

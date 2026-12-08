@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { absoluteUrl, breadcrumbJsonLd, jsonLdString, pageMetadata } from '@/lib/seo';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft, MapPin, Mountain, Calendar, Users, Star, ArrowRight, Plane, TrendingUp, Clock, Check, Snowflake, Sun, CloudRain, ChevronDown, Utensils } from 'lucide-react';
@@ -10,6 +11,44 @@ import { photoCredits } from '@/lib/photo-credits';
 // Pre-render every destination page at build time (SSG). The content is 100%
 // static hardcoded data, so there is no reason to render it on the client —
 // the HTML now ships fully built, which is instant and ideal for SEO.
+function destinationJsonLd(d: NonNullable<ReturnType<typeof getDestination>>) {
+  const url = absoluteUrl(`/destinations/${d.slug}`);
+  const graph: Record<string, unknown>[] = [
+    {
+      '@context': 'https://schema.org',
+      '@type': 'TouristDestination',
+      '@id': `${url}#place`,
+      name: d.name,
+      description: d.description,
+      url,
+      image: absoluteUrl(d.image),
+      address: { '@type': 'PostalAddress', addressRegion: d.location, addressCountry: 'IN' },
+      ...(d.topPlaces?.length
+        ? {
+            includesAttraction: d.topPlaces.map((p) => ({
+              '@type': 'TouristAttraction',
+              name: p.name,
+              description: p.description,
+            })),
+          }
+        : {}),
+    },
+    breadcrumbJsonLd([{ name: d.name, path: `/destinations/${d.slug}` }]),
+  ];
+  if (d.faqs?.length) {
+    graph.push({
+      '@context': 'https://schema.org',
+      '@type': 'FAQPage',
+      mainEntity: d.faqs.map((f) => ({
+        '@type': 'Question',
+        name: f.q,
+        acceptedAnswer: { '@type': 'Answer', text: f.a },
+      })),
+    });
+  }
+  return graph;
+}
+
 export function generateStaticParams() {
   return Object.keys(destinationsData).map((slug) => ({ slug }));
 }
@@ -17,16 +56,22 @@ export function generateStaticParams() {
 export async function generateMetadata({ params }: { params: { slug: string } }): Promise<Metadata> {
   const dest = getDestination(params.slug);
   if (!dest) return {};
-  return {
-    title: `${dest.name} Travel Guide — Best Things to Do, Culture & Tips`,
-    description: dest.description,
-    alternates: { canonical: `/destinations/${dest.slug}` },
-    openGraph: {
-      title: `${dest.name} Travel Guide`,
-      description: dest.description,
-      images: dest.image ? [{ url: dest.image }] : undefined,
-    },
-  };
+  return pageMetadata({
+    title: `${dest.name} Travel Guide — Best Time, Places to Visit & Tips`,
+    description: `${dest.name} travel guide: best time to visit (${dest.bestTime}), top places, food, culture and tips. ${dest.description}`,
+    path: `/destinations/${dest.slug}`,
+    image: dest.image,
+    imageAlt: `${dest.name}, ${dest.location}`,
+    type: 'article',
+    keywords: [
+      `${dest.name} travel guide`,
+      `${dest.name} tourist places`,
+      `best time to visit ${dest.name}`,
+      `things to do in ${dest.name}`,
+      `${dest.name} group trip`,
+      `${dest.name} trip package`,
+    ],
+  });
 }
 
 export default function DestinationDetailPage({ params }: { params: { slug: string } }) {
@@ -48,23 +93,8 @@ export default function DestinationDetailPage({ params }: { params: { slug: stri
 
   return (
     <div className="min-h-screen pt-16 md:pt-20 bg-gradient-to-b from-purple-50/30 via-white to-purple-50/30">
-      {/* FAQ structured data for Google rich results */}
-      {destination.faqs && destination.faqs.length > 0 && (
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{
-            __html: JSON.stringify({
-              '@context': 'https://schema.org',
-              '@type': 'FAQPage',
-              mainEntity: destination.faqs.map((f) => ({
-                '@type': 'Question',
-                name: f.q,
-                acceptedAnswer: { '@type': 'Answer', text: f.a },
-              })),
-            }),
-          }}
-        />
-      )}
+      {/* Structured data: the place itself, breadcrumbs and FAQ rich results */}
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdString(destinationJsonLd(destination)) }} />
       {/* Hero Section */}
       <div className="relative h-96 md:h-[500px] lg:h-[600px] overflow-hidden bg-purple-950">
         <div

@@ -1,17 +1,32 @@
 import type { Metadata } from 'next';
+import { ORG_ID, WEBSITE_ID, absoluteUrl, breadcrumbJsonLd, jsonLdString, pageMetadata } from '@/lib/seo';
 import Link from 'next/link';
 import { ArrowLeft, Mail, MessageCircle, Phone, MapPin, Clock, Instagram } from 'lucide-react';
 import { CONTACT } from '@/lib/contact';
 
-export const metadata: Metadata = {
-  title: 'Contact Us | Ghumakkars',
-  description: 'Get in touch with the Ghumakkars team for bookings, support, partnerships or any travel-related queries.',
-  alternates: { canonical: '/contact' },
-};
+export const metadata: Metadata = pageMetadata({
+  title: 'Contact Us — Bookings, Support & Partnerships',
+  description: `Talk to the Ghumakkars team about trips, bookings, refunds or partnerships. Call or WhatsApp ${CONTACT.phoneDisplay}, or email ${CONTACT.supportEmail}.`,
+  path: '/contact',
+  ogHeadline: 'Questions about a trip? Talk to us.',
+});
+
+const contactJsonLd = [
+  {
+    '@context': 'https://schema.org',
+    '@type': 'ContactPage',
+    name: 'Contact Ghumakkars',
+    url: absoluteUrl('/contact'),
+    about: { '@id': ORG_ID },
+    isPartOf: { '@id': WEBSITE_ID },
+  },
+  breadcrumbJsonLd([{ name: 'Contact', path: '/contact' }]),
+];
 
 export default function ContactPage() {
   return (
     <div className="min-h-screen bg-gradient-to-b from-purple-50/40 via-white to-white">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdString(contactJsonLd) }} />
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10 sm:py-16">
         <Link href="/" className="inline-flex items-center gap-2 text-sm text-purple-700 hover:text-purple-900 font-semibold mb-6">
           <ArrowLeft className="h-4 w-4" /> Back to home

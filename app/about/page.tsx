@@ -1,17 +1,33 @@
 import type { Metadata } from 'next';
+import { ORG_ID, WEBSITE_ID, absoluteUrl, breadcrumbJsonLd, jsonLdString, pageMetadata } from '@/lib/seo';
 import Link from 'next/link';
 import { ArrowLeft, Mountain, Heart, Users, Shield, Sparkles } from 'lucide-react';
 import { CONTACT } from '@/lib/contact';
 
-export const metadata: Metadata = {
-  title: 'About Ghumakkars | Group Trips Across India',
-  description: 'Ghumakkars is a community of travelers running curated, safe and budget-friendly group trips across India.',
-  alternates: { canonical: '/about' },
-};
+export const metadata: Metadata = pageMetadata({
+  title: 'About Us — The Team Behind Ghumakkars Group Trips',
+  description:
+    'Ghumakkars is a community of travellers running curated, safe and budget-friendly group trips across India. Meet the team, our values and how we plan every trip.',
+  path: '/about',
+  ogHeadline: 'Travel that feels like family',
+});
+
+const aboutJsonLd = [
+  {
+    '@context': 'https://schema.org',
+    '@type': 'AboutPage',
+    name: 'About Ghumakkars',
+    url: absoluteUrl('/about'),
+    about: { '@id': ORG_ID },
+    isPartOf: { '@id': WEBSITE_ID },
+  },
+  breadcrumbJsonLd([{ name: 'About', path: '/about' }]),
+];
 
 export default function AboutPage() {
   return (
     <div className="min-h-screen bg-gradient-to-b from-purple-50/40 via-white to-white">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdString(aboutJsonLd) }} />
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10 sm:py-16">
         <Link href="/" className="inline-flex items-center gap-2 text-sm text-purple-700 hover:text-purple-900 font-semibold mb-6">
           <ArrowLeft className="h-4 w-4" /> Back to home

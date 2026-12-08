@@ -6,6 +6,8 @@ import ScrollToTop from "@/components/ScrollToTop";
 import ConditionalFooter from "@/components/ConditionalFooter";
 import ProfileCompletionGuard from "@/components/auth/ProfileCompletionGuard";
 import { getSiteUrl } from "@/lib/site-url";
+import { CONTACT } from "@/lib/contact";
+import { DEFAULT_DESCRIPTION, ORG_ID, SITE_NAME, WEBSITE_ID, jsonLdString, ogImageUrl } from "@/lib/seo";
 
 // Fonts live in app/fonts (Latin, variable weight) so builds never depend on Google Fonts being reachable.
 const inter = localFont({
@@ -26,57 +28,43 @@ const siteUrl = getSiteUrl();
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
+  applicationName: SITE_NAME,
   title: {
-    default: "Ghumakkars - Budget Group Travel Across India | Explore India",
+    default: "Ghumakkars — Budget Group Trips Across India",
     template: "%s | Ghumakkars",
   },
-  description:
-    "Curated budget-friendly group trips across India — Manali, Goa, Rishikesh, Kashmir & more. Book with seat-lock, earn referral rewards, and travel with a crew that gets it.",
+  description: DEFAULT_DESCRIPTION,
   keywords: [
-    "budget travel India",
     "group trips India",
-    "cheap trips Manali",
+    "budget travel India",
+    "group tour packages India",
+    "Manali group trip",
     "Goa group trip",
-    "Rishikesh adventure trip",
+    "Rishikesh trip",
     "Kashmir budget tour",
-    "affordable travel packages India",
+    "weekend trips from Delhi",
     "backpacking India",
+    "travel with strangers India",
     "Ghumakkars",
-    "seat lock booking",
-    "group adventure India",
-    "budget adventure trips",
-    "best group travel company India",
-    "weekend getaway India",
-    "travel with friends India",
   ],
-  authors: [{ name: "Ghumakkars", url: siteUrl }],
-  creator: "Ghumakkars",
-  publisher: "Ghumakkars",
+  authors: [{ name: SITE_NAME, url: siteUrl }],
+  creator: SITE_NAME,
+  publisher: SITE_NAME,
   formatDetection: { telephone: true, email: true, address: false },
   openGraph: {
     type: "website",
     locale: "en_IN",
     url: siteUrl,
-    siteName: "Ghumakkars",
-    title: "Ghumakkars - Budget Group Travel Across India",
-    description:
-      "Curated budget-friendly group trips across India. Manali, Goa, Rishikesh, Kashmir & more. Book now with seat-lock option!",
-    images: [
-      {
-        url: `${siteUrl}/og-image.png`,
-        width: 1200,
-        height: 630,
-        alt: "Ghumakkars - Budget Group Travel India",
-      },
-    ],
+    siteName: SITE_NAME,
+    title: "Ghumakkars — Budget Group Trips Across India",
+    description: DEFAULT_DESCRIPTION,
+    images: [{ url: ogImageUrl(), width: 1200, height: 630, alt: "Ghumakkars — group trips across India" }],
   },
   twitter: {
     card: "summary_large_image",
-    title: "Ghumakkars - Budget Group Travel Across India",
-    description:
-      "Budget group trips to Manali, Goa, Rishikesh & more. Book with seat-lock!",
-    images: [`${siteUrl}/og-image.png`],
-    creator: "@ghumakkars",
+    title: "Ghumakkars — Budget Group Trips Across India",
+    description: DEFAULT_DESCRIPTION,
+    images: [ogImageUrl()],
   },
   robots: {
     index: true,
@@ -89,8 +77,18 @@ export const metadata: Metadata = {
       "max-snippet": -1,
     },
   },
-  alternates: { canonical: siteUrl },
+  // No site-wide canonical: each public page sets its own via pageMetadata(),
+  // so pages that forget one never get canonicalised to the home page.
   category: "travel",
+  // Search Console / Bing ownership tags — set the env vars to turn them on.
+  verification: {
+    ...(process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION
+      ? { google: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION }
+      : {}),
+    ...(process.env.NEXT_PUBLIC_BING_SITE_VERIFICATION
+      ? { other: { "msvalidate.01": process.env.NEXT_PUBLIC_BING_SITE_VERIFICATION } }
+      : {}),
+  },
 };
 
 export const viewport = {
@@ -105,27 +103,62 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  // One site-wide graph: the business (with contact details Google shows in
+  // the knowledge panel) and the website it publishes. Page-level schema
+  // (trips, FAQs, breadcrumbs) points back at these via @id.
   const jsonLd = {
     "@context": "https://schema.org",
-    "@type": "TravelAgency",
-    name: "Ghumakkars",
-    url: siteUrl,
-    logo: `${siteUrl}/logo.png`,
-    description:
-      "Curated budget-friendly group trips across India. Real adventures, honest prices, unforgettable experiences.",
-    address: {
-      "@type": "PostalAddress",
-      addressCountry: "IN",
-    },
-    sameAs: [
-      "https://www.instagram.com/ghumakkars_in",
+    "@graph": [
+      {
+        "@type": "TravelAgency",
+        "@id": ORG_ID,
+        name: SITE_NAME,
+        alternateName: "Ghumakkars India",
+        url: siteUrl,
+        logo: { "@type": "ImageObject", url: `${siteUrl}/icon-512.png`, width: 512, height: 512 },
+        image: `${siteUrl}/icon-512.png`,
+        description:
+          "Curated budget-friendly group trips across India. Real adventures, honest prices, unforgettable experiences.",
+        email: CONTACT.supportEmail,
+        telephone: `+${CONTACT.phoneDigits}`,
+        address: {
+          "@type": "PostalAddress",
+          addressLocality: "Mathura",
+          addressRegion: "Uttar Pradesh",
+          addressCountry: "IN",
+        },
+        contactPoint: [
+          {
+            "@type": "ContactPoint",
+            telephone: `+${CONTACT.phoneDigits}`,
+            email: CONTACT.supportEmail,
+            contactType: "customer support",
+            areaServed: "IN",
+            availableLanguage: ["en", "hi"],
+          },
+          {
+            "@type": "ContactPoint",
+            email: CONTACT.bookingsEmail,
+            contactType: "reservations",
+            areaServed: "IN",
+            availableLanguage: ["en", "hi"],
+          },
+        ],
+        sameAs: [CONTACT.instagram],
+        priceRange: "₹₹",
+        currenciesAccepted: "INR",
+        paymentAccepted: "UPI, Credit Card, Debit Card, Net Banking",
+        areaServed: { "@type": "Country", name: "India" },
+      },
+      {
+        "@type": "WebSite",
+        "@id": WEBSITE_ID,
+        url: siteUrl,
+        name: SITE_NAME,
+        inLanguage: "en-IN",
+        publisher: { "@id": ORG_ID },
+      },
     ],
-    priceRange: "₹₹",
-    areaServed: { "@type": "Country", name: "India" },
-    audience: {
-      "@type": "Audience",
-      audienceType: "Budget Travellers",
-    },
   };
 
   return (
@@ -138,7 +171,7 @@ export default function RootLayout({
         <link rel="manifest" href="/manifest.json" />
         <script
           type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+          dangerouslySetInnerHTML={{ __html: jsonLdString(jsonLd) }}
         />
       </head>
       <body className={`${inter.className} ${playfair.variable} antialiased`}>

@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { jsonLdString, pageMetadata } from '@/lib/seo';
 import Hero from '@/components/Hero';
 import Trips from '@/components/Trips';
 import Features from '@/components/Features';
@@ -10,12 +11,14 @@ import Newsletter from '@/components/Newsletter';
 import CTA from '@/components/CTA';
 import { getSiteUrl } from '@/lib/site-url';
 
-export const metadata: Metadata = {
-  title: 'Ghumakkars — Group Trips Across India | From ₹2,999',
+export const metadata: Metadata = pageMetadata({
+  title: 'Ghumakkars — Budget Group Trips Across India | From ₹2,999',
+  absoluteTitle: true,
   description:
-    'We organise group trips to Manali, Goa, Rishikesh, Kashmir and 50+ places across India. Small groups, honest prices, everything planned. Just show up.',
-  alternates: { canonical: '/' },
-};
+    'Group trips to Manali, Goa, Rishikesh, Kashmir and 50+ places across India. Small groups, honest prices, stays, travel and plans sorted — just show up.',
+  path: '/',
+  ogHeadline: 'Group trips across India, done right',
+});
 
 export default function Home() {
   const siteUrl = getSiteUrl();
@@ -75,26 +78,10 @@ export default function Home() {
     ],
   };
 
-  const orgJsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'Organization',
-    name: 'Ghumakkars',
-    url: siteUrl,
-    logo: `${siteUrl}/logo.png`,
-    contactPoint: {
-      '@type': 'ContactPoint',
-      telephone: '+918218020972',
-      email: 'support@ghumakkars.in',
-      contactType: 'customer support',
-      areaServed: 'IN',
-      availableLanguage: ['en', 'hi'],
-    },
-  };
 
   return (
     <div className="pt-16">
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd) }} />
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(orgJsonLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdString(faqJsonLd) }} />
       <Hero />
       <Stats />
       <Trips />

@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { createPublicClient } from '@/lib/supabase/public';
+import { absoluteUrl, breadcrumbJsonLd, jsonLdString, pageMetadata } from '@/lib/seo';
 import TripsBrowser from './TripsBrowser';
 
 // ISR: the public trips list is the same for everyone, so render it on the
@@ -8,12 +9,22 @@ import TripsBrowser from './TripsBrowser';
 // trips already in it) and makes the page feel instant.
 export const revalidate = 600;
 
-export const metadata: Metadata = {
-  title: 'Upcoming Group Trips Across India',
+export const metadata: Metadata = pageMetadata({
+  title: 'Upcoming Group Trips Across India — Manali, Goa, Rishikesh & More',
   description:
-    'Browse upcoming budget group trips across India — Manali, Goa, Rishikesh, Kashmir and more. Lock your seat with a small deposit and pay the rest before departure.',
-  alternates: { canonical: '/trips' },
-};
+    'Browse upcoming budget group trips across India — Manali, Goa, Rishikesh, Kashmir and more. Compare dates and prices, lock your seat with a small deposit, pay the rest later.',
+  path: '/trips',
+  ogHeadline: 'Upcoming group trips across India',
+  keywords: [
+    'group trips India',
+    'upcoming group trips',
+    'budget tour packages India',
+    'Manali group trip',
+    'Goa group trip',
+    'Rishikesh trip package',
+    'Kashmir group tour',
+  ],
+});
 
 const TRIP_COLUMNS =
   'id,slug,title,short_description,description,destination,original_price,discounted_price,discount_percentage,duration_days,duration_text,max_participants,current_participants,start_date,end_date,image_url,cover_image_url,included_features,highlights,is_active,status,completed_at,postponed_to_date,booking_deadline_date,seat_lock_price,early_bird_price,booking_disabled,is_recurring,recurrence_day,recurrence_weeks_ahead,custom_dates,is_featured,created_at,updated_at';
@@ -47,8 +58,28 @@ export default async function TripsPage() {
     (t) => !PAST_STATUSES.includes(t.status || '') && !pastIds.has(t.id)
   );
 
+  // ItemList of the open trips so search engines discover every trip page
+  // from the listing, plus a breadcrumb trail.
+  const listJsonLd = [
+    {
+      '@context': 'https://schema.org',
+      '@type': 'ItemList',
+      name: 'Upcoming group trips by Ghumakkars',
+      url: absoluteUrl('/trips'),
+      numberOfItems: availableOnly.length,
+      itemListElement: availableOnly.map((t, i) => ({
+        '@type': 'ListItem',
+        position: i + 1,
+        url: absoluteUrl(`/trips/${t.slug || t.id}`),
+        name: t.title,
+      })),
+    },
+    breadcrumbJsonLd([{ name: 'Trips', path: '/trips' }]),
+  ];
+
   return (
     <div className="min-h-screen bg-gray-50 pt-16 pb-24 md:pb-12">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdString(listJsonLd) }} />
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 sm:pt-8">
         <div className="mb-4 sm:mb-6">
           <h1 className="text-2xl sm:text-[32px] font-bold text-slate-900 tracking-tight leading-tight">

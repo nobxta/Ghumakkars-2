@@ -1,4 +1,8 @@
-import type { Viewport } from 'next';
+import type { Metadata, Viewport } from 'next';
+import { NO_INDEX } from '@/lib/seo';
+
+// Signed-in / transactional screen: keep it out of search results.
+export const metadata: Metadata = NO_INDEX;
 
 // The checkout runs as a full-screen, app-style flow. viewport-fit=cover lets
 // the app bar and bottom action bar use the safe-area insets (notch / home
