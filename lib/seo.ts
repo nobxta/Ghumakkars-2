@@ -28,7 +28,7 @@ export function ogImageUrl(title?: string, subtitle?: string) {
   if (title) params.set('title', title.slice(0, 120));
   if (subtitle) params.set('subtitle', subtitle.slice(0, 140));
   // Card design version: bump after changing the card so cached previews refresh.
-  params.set('c', '2');
+  params.set('c', '3');
   return absoluteUrl(`/og?${params}`);
 }
 
@@ -61,6 +61,9 @@ type PageSeo = {
 
 export function pageMetadata(seo: PageSeo): Metadata {
   const description = clampDescription(seo.description);
+  // Social cards (WhatsApp, X, Facebook) cut off around 125 characters on
+  // phones, so they get a shorter cut than Google's ~160.
+  const socialDescription = clampDescription(seo.description, 125);
   const url = absoluteUrl(seo.path);
   const fullTitle = seo.absoluteTitle ? seo.title : `${seo.title} | ${SITE_NAME}`;
   const image = seo.image
@@ -79,14 +82,14 @@ export function pageMetadata(seo: PageSeo): Metadata {
       siteName: SITE_NAME,
       url,
       title: fullTitle,
-      description,
+      description: socialDescription,
       images,
       ...(seo.type === 'article' && seo.modifiedTime ? { modifiedTime: seo.modifiedTime } : {}),
     },
     twitter: {
       card: 'summary_large_image',
       title: fullTitle,
-      description,
+      description: socialDescription,
       images: [image],
     },
     ...(seo.noIndex ? { robots: { index: false, follow: false } } : {}),

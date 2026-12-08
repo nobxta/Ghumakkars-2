@@ -72,6 +72,8 @@ type Card = {
   chip?: string;
   price?: { now: string; was?: string; note: string } | null;
   status?: string;
+  /** Call-to-action button text (none for past trips). */
+  cta?: string;
   credit?: string;
 };
 
@@ -97,6 +99,7 @@ async function tripCard(idOrSlug: string): Promise<Omit<Card, 'photo'> | null> {
     subtitle: past ? undefined : lock > 0 ? `Lock your seat for just ${inr(lock)}` : 'Small group · stays, travel & plans sorted',
     chip: duration || undefined,
     price: !past && now > 0 ? { now: inr(now), was: was > now ? inr(was) : undefined, note: 'per person' } : null,
+    cta: past ? undefined : 'Book now',
     status: past ? (trip.status === 'completed' ? 'Trip completed' : trip.status === 'postponed' ? 'Postponed' : 'Cancelled') : undefined,
   };
 }
@@ -120,12 +123,13 @@ export async function GET(req: Request) {
         title: (url.searchParams.get('title') || 'Group trips across India, done right').slice(0, 110),
         subtitle: (url.searchParams.get('subtitle') || 'Manali · Goa · Rishikesh · Kashmir & more').slice(0, 120),
         chip: 'www.ghumakkars.in',
+        cta: 'Explore trips',
         credit,
       };
 
   const allText = [
     'Ghumakkars', card.eyebrow.toUpperCase(), card.title, card.subtitle, card.chip,
-    card.price?.now, card.price?.was, card.price?.note, 'from', card.status, card.credit,
+    card.price?.now, card.price?.was, card.price?.note, 'from', card.status, card.cta, card.credit,
   ].filter(Boolean).join(' ');
   const [bold, medium] = await Promise.all([poppins(700, allText), poppins(500, allText)]);
   const fonts = [
@@ -188,6 +192,18 @@ export async function GET(req: Request) {
             {card.subtitle ? (
               <div style={{ marginTop: 14, fontSize: 26, fontWeight: 500, color: '#ddd6fe' }}>{t(card.subtitle)}</div>
             ) : null}
+            {card.cta && !card.price ? (
+              <div style={{ display: 'flex', marginTop: 22 }}>
+                <div
+                  style={{
+                    display: 'flex', background: '#ffffff', color: '#5b21b6', borderRadius: 999,
+                    padding: '12px 30px', fontSize: 24, fontWeight: 700, boxShadow: '0 10px 30px rgba(0,0,0,0.3)',
+                  }}
+                >
+                  {card.cta}
+                </div>
+              </div>
+            ) : null}
           </div>
 
           {card.price ? (
@@ -205,6 +221,17 @@ export async function GET(req: Request) {
               </div>
               <div style={{ fontSize: 54, fontWeight: 700, color: '#5b21b6', lineHeight: 1.05, letterSpacing: -1 }}>{t(card.price.now)}</div>
               <div style={{ fontSize: 18, fontWeight: 500, color: '#6b7280' }}>{card.price.note}</div>
+              {card.cta ? (
+                <div
+                  style={{
+                    display: 'flex', alignSelf: 'stretch', justifyContent: 'center', marginTop: 14,
+                    background: '#6d28d9', color: '#ffffff', borderRadius: 999, padding: '10px 26px',
+                    fontSize: 22, fontWeight: 700,
+                  }}
+                >
+                  {card.cta}
+                </div>
+              ) : null}
             </div>
           ) : null}
         </div>
