@@ -1,6 +1,9 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import sharp from 'sharp';
 import { createPublicClient } from '@/lib/supabase/public';
 import { cldOptimize } from '@/lib/image';
+import { fetchSelf } from '@/lib/self-fetch';
 
 /**
  * Share card for link previews (WhatsApp, Instagram DMs, X, LinkedIn,
@@ -49,10 +52,25 @@ async function fetchBuffer(url: string, ms: number): Promise<Buffer | null> {
   }
 }
 
+/**
+ * Raw bytes of a photo. Site images (paths like /images/…) are read from
+ * public/ on disk first: the server often can't reach its own public URL
+ * from behind the proxy.
+ */
+async function loadPhoto(src: string, origin: string): Promise<Buffer | null> {
+  if (/^https?:\/\//i.test(src)) return fetchBuffer(cldOptimize(src, 1600), 6000);
+  const local = path.join(process.cwd(), 'public', path.normalize(src).replace(/^[/\\]+/, ''));
+  if (local.startsWith(path.join(process.cwd(), 'public'))) {
+    const fromDisk = await readFile(local).catch(() => null);
+    if (fromDisk) return fromDisk;
+  }
+  const res = await fetchSelf(src, origin, 6000);
+  return res ? Buffer.from(await res.arrayBuffer()) : null;
+}
+
 /** A photo decoded and cropped to 1200×630, or null if it can't be loaded. */
 async function cropped(src: string, origin: string): Promise<Buffer | null> {
-  const url = /^https?:\/\//i.test(src) ? cldOptimize(src, 1600) : new URL(src, origin).toString();
-  const raw = await fetchBuffer(url, 6000);
+  const raw = await loadPhoto(src, origin);
   if (!raw) return null;
   try {
     return await sharp(raw).rotate().resize(W, H, { fit: 'cover', position: 'attention' }).toBuffer();
@@ -77,7 +95,8 @@ export async function GET(req: Request) {
     if (v && !trip) overlayParams.set(key, v.slice(0, 160));
   }
   if (!own && photo) overlayParams.set('credit', '1');
-  const overlay = await fetchBuffer(new URL(`/og/overlay?${overlayParams}`, url.origin).toString(), 9000);
+  const overlayRes = await fetchSelf(`/og/overlay?${overlayParams}`, url.origin, 9000);
+  const overlay = overlayRes ? Buffer.from(await overlayRes.arrayBuffer()) : null;
 
   const base = photo
     ? sharp(photo)

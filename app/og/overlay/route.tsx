@@ -1,5 +1,6 @@
 import { ImageResponse } from 'next/og';
 import { createPublicClient } from '@/lib/supabase/public';
+import { fetchSelf } from '@/lib/self-fetch';
 
 /**
  * Text layer of the share card: logo, destination, title, duration and price
@@ -37,9 +38,8 @@ function toBase64(buf: ArrayBuffer) {
 
 async function logoDataUrl(origin: string): Promise<string | null> {
   try {
-    const res = await fetch(new URL('/icon-192.png', origin), { signal: AbortSignal.timeout(4000) });
-    if (!res.ok) return null;
-    return `data:image/png;base64,${toBase64(await res.arrayBuffer())}`;
+    const res = await fetchSelf('/icon-192.png', origin, 4000);
+    return res ? `data:image/png;base64,${toBase64(await res.arrayBuffer())}` : null;
   } catch {
     return null;
   }

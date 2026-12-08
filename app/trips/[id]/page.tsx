@@ -82,7 +82,9 @@ export async function generateMetadata({ params }: { params: { id: string } }): 
     path: `/trips/${trip.slug || trip.id}`,
     // Branded share card: the trip's cover photo with name, duration and price
     // on it. v= changes when the trip is edited so WhatsApp/Facebook re-fetch.
-    image: `/og?trip=${encodeURIComponent(trip.slug || trip.id)}&v=${
+    // c= is the card design version: bump it after changing the card so
+    // previews that were already cached get fetched again.
+    image: `/og?trip=${encodeURIComponent(trip.slug || trip.id)}&c=2&v=${
       trip.updated_at ? new Date(trip.updated_at).getTime().toString(36) : '1'
     }`,
     imageAlt: `${trip.title} — ${trip.destination} group trip with Ghumakkars`,

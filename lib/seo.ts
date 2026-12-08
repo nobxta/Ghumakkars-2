@@ -27,8 +27,9 @@ export function ogImageUrl(title?: string, subtitle?: string) {
   const params = new URLSearchParams();
   if (title) params.set('title', title.slice(0, 120));
   if (subtitle) params.set('subtitle', subtitle.slice(0, 140));
-  const qs = params.toString();
-  return absoluteUrl(`/og${qs ? `?${qs}` : ''}`);
+  // Card design version: bump after changing the card so cached previews refresh.
+  params.set('c', '2');
+  return absoluteUrl(`/og?${params}`);
 }
 
 /** Search snippets get cut around 160 characters; trim on a word boundary. */
