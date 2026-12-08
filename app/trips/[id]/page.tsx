@@ -80,8 +80,12 @@ export async function generateMetadata({ params }: { params: { id: string } }): 
     title: `${trip.title}${facts ? ` — ${facts}` : ''}`,
     description: facts ? `${facts}. ${base}` : base,
     path: `/trips/${trip.slug || trip.id}`,
-    image: trip.cover_image_url || trip.image_url,
-    imageAlt: `${trip.title} — ${trip.destination} group trip`,
+    // Branded share card: the trip's cover photo with name, duration and price
+    // on it. v= changes when the trip is edited so WhatsApp/Facebook re-fetch.
+    image: `/og?trip=${encodeURIComponent(trip.slug || trip.id)}&v=${
+      trip.updated_at ? new Date(trip.updated_at).getTime().toString(36) : '1'
+    }`,
+    imageAlt: `${trip.title} — ${trip.destination} group trip with Ghumakkars`,
     keywords: [
       `${trip.destination} trip`,
       `${trip.destination} group trip`,
