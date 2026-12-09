@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { LayoutDashboard, MapPin, Calendar, Users, Settings, Tag, MoreHorizontal, CreditCard, BookUser, Gift, BarChart3, Bug, Sparkles, Handshake } from 'lucide-react';
+import { LayoutDashboard, MapPin, Calendar, Users, Settings, Tag, MoreHorizontal, CreditCard, BookUser, Gift, BarChart3, Bug, Sparkles, Handshake, Mail } from 'lucide-react';
 import { useState } from 'react';
 
 export default function AdminBottomNav() {
@@ -23,6 +23,7 @@ export default function AdminBottomNav() {
     { href: '/admin/contacts', icon: BookUser, label: 'Contacts' },
     { href: '/admin/coupons', icon: Tag, label: 'Coupons' },
     { href: '/admin/referrals', icon: Gift, label: 'Referrals' },
+    { href: '/admin/newsletter', icon: Mail, label: 'Newsletter' },
     { href: '/admin/analytics', icon: BarChart3, label: 'Analytics' },
     { href: '/admin/error-logs', icon: Bug, label: 'Errors' },
     { href: '/admin/settings', icon: Settings, label: 'Settings' },
