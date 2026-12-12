@@ -868,7 +868,7 @@ export default function TripDetailClient({ trip, nearby = [] }: { trip: Trip; ne
 
       {/* Sticky Book Now bar — mobile only */}
       {!isPastTrip && (
-        <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-purple-200 shadow-[0_-4px_20px_rgba(168,85,247,0.15)]">
+        <div data-trip-booking-bar className="bk-safe-bottom lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-purple-200 shadow-[0_-4px_20px_rgba(168,85,247,0.15)]">
           {earlyBird && (
             <div className="bg-gradient-to-r from-amber-400 to-orange-400 text-white text-xs font-bold px-3 py-1 text-center">
               <Sparkles className="h-3 w-3 inline mr-1" />

@@ -1,103 +1,78 @@
 import Link from 'next/link';
+import { ArrowRight, ArrowUpRight, MapPin, MessageCircle } from 'lucide-react';
 import BrandWordmark from '@/components/BrandWordmark';
-import { MapPin, Mail, Phone, Instagram, MessageCircle } from 'lucide-react';
+import { CONTACT } from '@/lib/contact';
+import styles from './Footer.module.css';
+
+const destinationGuides = [
+  { slug: 'manali', name: 'Manali' },
+  { slug: 'kasol', name: 'Kasol' },
+  { slug: 'rishikesh', name: 'Rishikesh' },
+];
 
 export default function Footer() {
   return (
-    <footer className="bg-gradient-to-b from-white to-purple-50/50 border-t border-purple-200 relative overflow-hidden">
-      <div className="absolute inset-0 opacity-5 pointer-events-none">
-        <div className="absolute top-0 left-0 w-96 h-96 bg-purple-200 rounded-full blur-3xl"></div>
-        <div className="absolute bottom-0 right-0 w-96 h-96 bg-purple-300 rounded-full blur-3xl"></div>
-      </div>
-
-      <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 md:py-16">
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-8 md:gap-10">
-          {/* Brand */}
-          <div className="col-span-2">
-            <Link href="/" aria-label="Ghumakkars home" className="inline-block mb-4">
+    <footer className={styles.footer}>
+      <div className={`bk-safe-x mx-auto max-w-7xl lg:px-8 ${styles.inner}`}>
+        <div className={styles.grid}>
+          <div className={styles.brand}>
+            <Link href="/" aria-label="Ghumakkars home" className={styles.wordmark}>
               <BrandWordmark className="h-7 md:h-8" />
             </Link>
-            <p className="text-sm md:text-base text-gray-600 mb-5 max-w-md font-light leading-relaxed">
-              Making India&apos;s most breathtaking destinations accessible to everyone through
-              thoughtfully curated, budget-friendly group trips.
+            <p className={styles.tagline}>Budget-friendly group trips across India.</p>
+            <p className={styles.location}>
+              <MapPin size={15} aria-hidden="true" />
+              <span>{CONTACT.address}</span>
             </p>
-            <div className="flex space-x-3">
-              <a href="https://www.instagram.com/ghumakkars_in" target="_blank" rel="noopener noreferrer"
-                 className="w-9 h-9 rounded-full bg-purple-100 hover:bg-purple-600 hover:text-white text-purple-700 flex items-center justify-center transition-colors" aria-label="Instagram">
-                <Instagram className="h-4 w-4" />
-              </a>
-              <a href="https://wa.me/918218020972" target="_blank" rel="noopener noreferrer"
-                 className="w-9 h-9 rounded-full bg-green-100 hover:bg-green-600 hover:text-white text-green-700 flex items-center justify-center transition-colors" aria-label="WhatsApp">
-                <MessageCircle className="h-4 w-4" />
-              </a>
-              <a href="mailto:Contact@ghumakkars.in"
-                 className="w-9 h-9 rounded-full bg-purple-100 hover:bg-purple-600 hover:text-white text-purple-700 flex items-center justify-center transition-colors" aria-label="Email">
-                <Mail className="h-4 w-4" />
-              </a>
-            </div>
+            <Link href="/trips" className={styles.primary}>
+              Browse trips <ArrowRight size={17} aria-hidden="true" />
+            </Link>
           </div>
 
-          {/* Company */}
-          <div>
-            <h4 className="text-xs md:text-sm font-bold text-gray-900 mb-4 tracking-wider uppercase">Company</h4>
-            <ul className="space-y-2.5 text-sm">
-              <li><Link href="/" className="text-gray-600 hover:text-purple-600 transition-colors">Home</Link></li>
-              <li><Link href="/trips" className="text-gray-600 hover:text-purple-600 transition-colors">All Trips</Link></li>
-              <li><Link href="/about" className="text-gray-600 hover:text-purple-600 transition-colors">About Us</Link></li>
-              <li><Link href="/contact" className="text-gray-600 hover:text-purple-600 transition-colors">Contact</Link></li>
-              <li><Link href="/referral" className="text-gray-600 hover:text-purple-600 transition-colors">Refer &amp; Earn</Link></li>
+          <nav aria-labelledby="footer-support" className={styles.support}>
+            <h2 id="footer-support">Trip support</h2>
+            <a className={styles.secondary} href={CONTACT.whatsappLink} target="_blank" rel="noopener noreferrer">
+              <MessageCircle size={17} aria-hidden="true" /> Chat on WhatsApp
+            </a>
+            <ul className={styles.links}>
+              <li><a href={CONTACT.phoneLink}>Call {CONTACT.phoneDisplay}</a></li>
+              <li><Link href="/contact#support-hours">Contact &amp; support hours</Link></li>
+              <li><Link href="/#faq">Trip FAQs</Link></li>
             </ul>
-          </div>
+          </nav>
 
-          {/* Legal */}
-          <div>
-            <h4 className="text-xs md:text-sm font-bold text-gray-900 mb-4 tracking-wider uppercase">Legal</h4>
-            <ul className="space-y-2.5 text-sm">
-              <li><Link href="/terms" className="text-gray-600 hover:text-purple-600 transition-colors">Terms &amp; Conditions</Link></li>
-              <li><Link href="/privacy-policy" className="text-gray-600 hover:text-purple-600 transition-colors">Privacy Policy</Link></li>
-              <li><Link href="/refund-policy" className="text-gray-600 hover:text-purple-600 transition-colors">Refund &amp; Cancellation</Link></li>
-              <li><Link href="/contact" className="text-gray-600 hover:text-purple-600 transition-colors">Support</Link></li>
+          <nav aria-labelledby="footer-explore">
+            <h2 id="footer-explore">Explore</h2>
+            <ul className={styles.links}>
+              <li><Link href="/about">About us</Link></li>
+              <li><Link href="/referral">Refer &amp; earn</Link></li>
+              <li>
+                <a href={CONTACT.instagram} target="_blank" rel="noopener noreferrer">
+                  Instagram <ArrowUpRight size={14} aria-hidden="true" />
+                </a>
+              </li>
             </ul>
-          </div>
+          </nav>
 
-          {/* Get in touch */}
-          <div>
-            <h4 className="text-xs md:text-sm font-bold text-gray-900 mb-4 tracking-wider uppercase">Get In Touch</h4>
-            <ul className="space-y-2.5 text-sm text-gray-600">
-              <li className="text-gray-700">
-                <span className="font-semibold">Travel bookings and group trips</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <Mail className="h-4 w-4 mt-0.5 text-purple-500 flex-shrink-0" />
-                <a href="mailto:Contact@ghumakkars.in" className="hover:text-purple-600 break-all">Contact@ghumakkars.in</a>
-              </li>
-              <li className="flex items-center gap-2">
-                <MessageCircle className="h-4 w-4 text-green-600 flex-shrink-0" />
-                <a href="https://wa.me/918218020972" target="_blank" rel="noopener noreferrer" className="hover:text-purple-600">+91 82180 20972</a>
-              </li>
-              <li className="flex items-center gap-2">
-                <Phone className="h-4 w-4 text-purple-500 flex-shrink-0" />
-                <a href="tel:+918218020972" className="hover:text-purple-600">+91 82180 20972</a>
-              </li>
-              <li className="flex items-start gap-2">
-                <MapPin className="h-4 w-4 mt-0.5 text-purple-500 flex-shrink-0" />
-                <span>Mathura, Uttar Pradesh, India</span>
-              </li>
+          <nav aria-labelledby="footer-destinations">
+            <h2 id="footer-destinations">Destination guides</h2>
+            <ul className={styles.links}>
+              {destinationGuides.map(({ slug, name }) => (
+                <li key={slug}><Link href={`/destinations/${slug}`}>{name}</Link></li>
+              ))}
             </ul>
-          </div>
+          </nav>
         </div>
 
-        <div className="mt-10 pt-6 border-t border-purple-200 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs md:text-sm text-gray-500">
-          <p>&copy; 2026 Ghumakkars. All rights reserved.</p>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <Link href="/terms" className="hover:text-purple-600">Terms</Link>
-            <span aria-hidden>·</span>
-            <Link href="/privacy-policy" className="hover:text-purple-600">Privacy</Link>
-            <span aria-hidden>·</span>
-            <Link href="/refund-policy" className="hover:text-purple-600">Refunds</Link>
-            <span aria-hidden>·</span>
-            <Link href="/contact" className="hover:text-purple-600">Contact</Link>
-          </div>
+        <div className={styles.legal}>
+          <p>&copy; {new Date().getFullYear()} {CONTACT.brandName}</p>
+          <nav aria-label="Policies">
+            <ul className={styles.links}>
+              <li><Link href="/terms">Terms</Link></li>
+              <li><Link href="/privacy-policy">Privacy</Link></li>
+              <li><Link href="/refund-policy">Refunds &amp; cancellations</Link></li>
+            </ul>
+          </nav>
         </div>
       </div>
     </footer>

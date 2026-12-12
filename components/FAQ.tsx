@@ -79,7 +79,7 @@ export default function FAQ() {
   };
 
   return (
-    <section className="py-16 md:py-24 lg:py-32 bg-white border-t border-purple-100 relative overflow-hidden">
+    <section id="faq" className="scroll-mt-20 py-16 md:py-24 lg:py-32 bg-white border-t border-purple-100 relative overflow-hidden">
       {/* Decorative background elements */}
       <div className="absolute inset-0 opacity-5 pointer-events-none">
         <div className="absolute top-0 right-1/4 w-96 h-96 bg-purple-200 rounded-full blur-3xl"></div>

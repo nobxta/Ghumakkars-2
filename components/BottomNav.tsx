@@ -44,6 +44,7 @@ export default function BottomNav() {
   return (
     <nav
       aria-label="Main"
+      data-mobile-tab-bar
       className="bk-safe-bottom fixed inset-x-0 bottom-0 z-50 border-t border-black/[0.06] bg-white/95 backdrop-blur-xl md:hidden"
       style={{ boxShadow: '0 -6px 20px rgba(15,23,42,0.05)' }}
     >

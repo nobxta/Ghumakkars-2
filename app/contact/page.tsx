@@ -102,7 +102,7 @@ export default function ContactPage() {
           </dl>
         </section>
 
-        <section className="bg-white border border-gray-200 rounded-2xl shadow-sm p-5 sm:p-6 mb-8">
+        <section id="support-hours" className="scroll-mt-20 bg-white border border-gray-200 rounded-2xl shadow-sm p-5 sm:p-6 mb-8">
           <div className="flex items-center gap-3 mb-3">
             <div className="w-9 h-9 rounded-full bg-purple-100 flex items-center justify-center flex-shrink-0">
               <Clock className="h-5 w-5 text-purple-700" />
