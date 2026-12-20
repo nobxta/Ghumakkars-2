@@ -1,6 +1,1 @@
-import { AdminDashboardSkeleton } from '@/components/ui/Skeleton';
-
-// Shown instantly on navigation while this route's code/data loads.
-export default function Loading() {
-  return <AdminDashboardSkeleton />;
-}
+export { DashboardSkeleton as default } from '@/components/admin/PageSkeletons';

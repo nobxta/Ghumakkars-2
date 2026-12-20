@@ -1,5 +1,8 @@
 'use client';
 
+import { ValuePlaceholder } from '@/components/admin/SkeletonParts';
+import { UsersSkeleton } from '@/components/admin/PageSkeletons';
+import { AdminPageReveal } from '@/components/admin/AdminPageReveal';
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -29,7 +32,6 @@ import {
   UserRound,
 } from 'lucide-react';
 import styles from './users-page.module.css';
-import { AdminListSkeleton } from '@/components/ui/Skeleton';
 
 const PAGE_SIZE = 20;
 
@@ -457,9 +459,6 @@ export default function AdminUsersPage() {
   const advancedCount = (dateFilter !== 'all' ? 1 : 0) + (bookingFilter !== 'all' && chipFilter !== 'with_bookings' && chipFilter !== 'no_bookings' ? 1 : 0);
 
   // Loading view
-  if (loading) {
-    return <div className="-m-4 sm:-m-6 min-h-[calc(100vh-3.5rem)] bg-[#F7F8FC] p-3 sm:p-6 lg:p-8"><AdminListSkeleton label="Loading users" /></div>;
-  }
 
   // Error state
   if (error && users.length === 0) {
@@ -588,6 +587,7 @@ export default function AdminUsersPage() {
     <div
       className={`admin-users-page ${styles.pageRoot} -m-4 sm:-m-6 min-h-[calc(100vh-3.5rem)] bg-[#F7F8FC] px-3 pb-24 pt-3 sm:p-6 md:pb-8 lg:p-8 font-sans text-[#171923]`}
     >
+      {!loading && <AdminPageReveal />}
       {/* Toast */}
       {toastMessage && (
         <div
@@ -613,7 +613,7 @@ export default function AdminUsersPage() {
           <div className="min-w-0">
             <h1 className="text-[24px] font-bold leading-tight tracking-[-0.02em] text-[#171923] sm:text-[26px]">Users</h1>
             <p className="mt-0.5 text-[13px] text-[#6B6F7D] sm:text-[14px]">
-              <span className="font-semibold tabular-nums text-[#171923]">{users.length.toLocaleString('en-IN')}</span> registered
+              <span className="font-semibold tabular-nums text-[#171923]">{loading ? <ValuePlaceholder /> : users.length.toLocaleString('en-IN')}</span> registered
               {stats.new7 > 0 && (
                 <>
                   {' · '}
@@ -625,7 +625,7 @@ export default function AdminUsersPage() {
           <button
             type="button"
             onClick={() => fetchData(true)}
-            disabled={refreshing}
+            disabled={loading || refreshing}
             className={`inline-flex h-10 w-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#E5E7EE] bg-white text-[13px] font-medium text-[#4B5060] shadow-sm transition hover:border-[#CBD5E1] hover:text-[#171923] active:scale-95 sm:w-auto sm:px-3.5 ${styles.focusable}`}
             aria-label="Refresh user list"
             title="Refresh"
@@ -641,10 +641,10 @@ export default function AdminUsersPage() {
           className={`${styles.rise} ${styles.noScrollbar} -mx-3 mb-4 flex snap-x gap-2.5 overflow-x-auto px-3 pb-1 sm:mx-0 sm:mb-5 sm:grid sm:grid-cols-2 sm:gap-3 sm:overflow-visible sm:px-0 lg:grid-cols-4`}
           style={{ animationDelay: '50ms' }}
         >
-          <StatCard icon={<UserIcon />} tone="violet" label="Total users" value={users.length.toLocaleString('en-IN')} sub={`${stats.new30} joined in 30 days`} />
-          <StatCard icon={<Ticket />} tone="emerald" label="Have booked" value={dynamicCounts.withBookings.toLocaleString('en-IN')} sub={`${users.length ? Math.round((dynamicCounts.withBookings / users.length) * 100) : 0}% of all users`} />
-          <StatCard icon={<IndianRupee />} tone="amber" label="Total paid" value={formatCurrency(stats.totalSpent)} sub="Across all bookings" />
-          <StatCard icon={<GoogleG className="h-4 w-4" />} tone="blue" label="Google sign-in" value={dynamicCounts.google.toLocaleString('en-IN')} sub={`${users.length ? Math.round((dynamicCounts.google / users.length) * 100) : 0}% of all users`} />
+          <StatCard loading={loading} icon={<UserIcon />} tone="violet" label="Total users" value={users.length.toLocaleString('en-IN')} sub={`${stats.new30} joined in 30 days`} />
+          <StatCard loading={loading} icon={<Ticket />} tone="emerald" label="Have booked" value={dynamicCounts.withBookings.toLocaleString('en-IN')} sub={`${users.length ? Math.round((dynamicCounts.withBookings / users.length) * 100) : 0}% of all users`} />
+          <StatCard loading={loading} icon={<IndianRupee />} tone="amber" label="Total paid" value={formatCurrency(stats.totalSpent)} sub="Across all bookings" />
+          <StatCard loading={loading} icon={<GoogleG className="h-4 w-4" />} tone="blue" label="Google sign-in" value={dynamicCounts.google.toLocaleString('en-IN')} sub={`${users.length ? Math.round((dynamicCounts.google / users.length) * 100) : 0}% of all users`} />
         </section>
 
         {/* ── Search + filters (sticky on phones) ─── */}
@@ -765,7 +765,7 @@ export default function AdminUsersPage() {
                     {chip.icon && <span className={`flex h-4 w-4 items-center justify-center rounded-full ${active ? 'bg-white md:bg-transparent' : ''}`}>{chip.icon}</span>}
                     {chip.label}
                     <span className={`rounded-full px-1.5 text-[11px] font-semibold tabular-nums leading-[18px] ${active ? 'bg-white/25 text-white md:bg-[#F1EAFF] md:text-[#6D28D9]' : 'bg-[#F1F3F7] text-[#6B6F7D]'}`}>
-                      {chip.count.toLocaleString('en-IN')}
+                      {loading ? <ValuePlaceholder /> : chip.count.toLocaleString('en-IN')}
                     </span>
                   </button>
                 );
@@ -784,7 +784,7 @@ export default function AdminUsersPage() {
           </section>
         </div>
 
-        {/* ── Phone: app-style list ────────────────── */}
+        {loading ? <UsersSkeleton dataOnly /> : <>
         <div className="md:hidden">
           {sortedUsers.length > 0 && (
             <p className="mb-2 px-1 text-[12px] font-medium text-[#8A8D99]">
@@ -986,6 +986,7 @@ export default function AdminUsersPage() {
             <EmptyUsers filtered={anyFilter} onReset={resetAllFilters} />
           </div>
         )}
+        </>}
       </div>
 
       {/* ── Phone: filter & sort sheet ─────────────── */}
@@ -1128,15 +1129,15 @@ const STAT_TONES = {
   blue: 'bg-sky-50 text-sky-600',
 } as const;
 
-function StatCard({ icon, tone, label, value, sub }: { icon: React.ReactNode; tone: keyof typeof STAT_TONES; label: string; value: string; sub: string }) {
+function StatCard({ loading, icon, tone, label, value, sub }: { loading: boolean; icon: React.ReactNode; tone: keyof typeof STAT_TONES; label: string; value: string; sub: string }) {
   return (
-    <div className="min-w-[156px] shrink-0 snap-start rounded-2xl border border-[#E8EAF0] bg-white p-3.5 shadow-[0_8px_24px_rgba(23,23,28,0.04)] sm:min-w-0 sm:p-4">
+    <div data-static className="min-w-[156px] shrink-0 snap-start rounded-2xl border border-[#E8EAF0] bg-white p-3.5 shadow-[0_8px_24px_rgba(23,23,28,0.04)] sm:min-w-0 sm:p-4">
       <div className="flex items-center gap-2">
         <span className={`flex h-8 w-8 items-center justify-center rounded-[10px] [&>svg]:h-4 [&>svg]:w-4 ${STAT_TONES[tone]}`}>{icon}</span>
         <span className="truncate text-[12px] font-medium text-[#6B6F7D]">{label}</span>
       </div>
-      <p className="mt-2.5 truncate text-[22px] font-bold leading-none tracking-[-0.02em] tabular-nums text-[#171923]">{value}</p>
-      <p className="mt-1.5 truncate text-[11.5px] text-[#8A8D99]">{sub}</p>
+      <p className="mt-2.5 truncate text-[22px] font-bold leading-none tracking-[-0.02em] tabular-nums text-[#171923]">{loading ? <ValuePlaceholder /> : value}</p>
+      <p className="mt-1.5 truncate text-[11.5px] text-[#8A8D99]">{loading && label !== 'Total paid' ? <ValuePlaceholder /> : sub}</p>
     </div>
   );
 }

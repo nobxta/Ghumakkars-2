@@ -68,7 +68,7 @@ export default function PaymentReviewDialog({
   useEffect(() => {
     if (!item) return;
     const onKey = (e: KeyboardEvent) => {
-      if (busy) return;
+      if (busy || e.repeat) return;
       if (e.key === 'Escape') { onClose(); return; }
       const el = e.target as HTMLElement | null;
       if (e.metaKey || e.ctrlKey || e.altKey || (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
@@ -89,6 +89,8 @@ export default function PaymentReviewDialog({
       setError('Add a note explaining the rejection.');
       return;
     }
+    if (busy) return;
+    if (status === 'verified' && !window.confirm('Approve ' + inr(item.amount) + ' from ' + item.name + ' for ' + item.trip + '?')) return;
     setBusy(status);
     setError('');
     try {
@@ -131,14 +133,14 @@ export default function PaymentReviewDialog({
 
   return (
     <div
-      className="fixed inset-0 z-[80] flex items-end justify-center bg-slate-900/40 backdrop-blur-[2px] sm:items-center sm:p-4"
+      className="admin-popover fixed inset-0 z-[80] flex items-end justify-center bg-slate-900/40 backdrop-blur-[2px] sm:items-center sm:p-4"
       onClick={() => !busy && onClose()}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Review payment"
-        className="w-full max-w-md overflow-hidden rounded-t-2xl bg-white shadow-2xl animate-slide-up sm:rounded-2xl"
+        className="w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header: amount first — it's what you're verifying */}
@@ -228,7 +230,7 @@ export default function PaymentReviewDialog({
         </div>
 
         {/* Actions */}
-        <div className="flex items-center gap-2 border-t border-slate-100 bg-slate-50/60 px-5 py-3">
+        <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 bg-slate-50/60 px-4 py-3">
           <Link href={`/admin/bookings/${item.bookingId}`} className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-slate-800">
             Open booking <ExternalLink className="h-3 w-3" />
           </Link>

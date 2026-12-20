@@ -68,29 +68,29 @@ export function OverviewTab({ d, r, prevR, g, compare, cur, prev }: Ctx) {
   const grid = useMemo(() => heatmap(d, r, heat), [d, r, heat]);
   const outstanding = d.bookings.filter(isLive).reduce((s, b) => s + b.remaining, 0);
 
-  const tiles: { m?: Metric; label: string; value: string; delta: number | null; sub: string; color: string; icon: JSX.Element; invert?: boolean; hint?: string }[] = [
-    { m: 'revenue', label: 'Revenue', value: inr(cur.revenue), delta: delta(cur.revenue, prev.revenue), sub: `${cur.payments} payments · prev ${inrShort(prev.revenue)}`, color: SERIES[0], icon: <IndianRupee />, hint: 'Verified payments minus refunds on your own (non-partner) bookings, by payment date.' },
-    { m: 'bookings', label: 'Bookings', value: num(cur.bookings), delta: delta(cur.bookings, prev.bookings), sub: `${cur.cancelled} cancelled · prev ${prev.bookings}`, color: SERIES[1], icon: <Package /> },
-    { m: 'travellers', label: 'Travellers', value: num(cur.travellers), delta: delta(cur.travellers, prev.travellers), sub: `${cur.bookings ? (cur.travellers / cur.bookings).toFixed(1) : '0'} per booking`, color: SERIES[2], icon: <Users /> },
-    { m: 'users', label: 'New sign-ups', value: num(cur.newUsers), delta: delta(cur.newUsers, prev.newUsers), sub: `prev ${prev.newUsers}`, color: SERIES[6], icon: <UserCheck /> },
-    { m: 'aov', label: 'Avg. booking value', value: inr(cur.aov), delta: delta(cur.aov, prev.aov), sub: 'Owed per own booking', color: SERIES[4], icon: <Target /> },
-    { label: 'Sign-up → booking', value: pct(cur.conversion, 1), delta: delta(cur.conversion, prev.conversion), sub: 'New users who booked', color: SERIES[5], icon: <Filter /> },
-    { label: 'Partner margin', value: inr(cur.commission), delta: delta(cur.commission, prev.commission), sub: 'Customer price minus partner price', color: SERIES[6], icon: <Handshake /> },
-    { label: 'Outstanding now', value: inr(outstanding), delta: undefined as unknown as null, sub: 'Balance due, all live bookings', color: SERIES[7], icon: <Clock /> },
+  const tiles: { m?: Metric; label: string; value: number; unit: 'money' | 'count' | 'percent'; delta: number | null; sub: string; color: string; icon: JSX.Element; invert?: boolean; hint?: string }[] = [
+    { m: 'revenue', label: 'Revenue', value: cur.revenue, unit: 'money', delta: delta(cur.revenue, prev.revenue), sub: `${cur.payments} payments · prev ${inrShort(prev.revenue)}`, color: SERIES[0], icon: <IndianRupee />, hint: 'Verified payments minus refunds on your own (non-partner) bookings, by payment date.' },
+    { m: 'bookings', label: 'Bookings', value: cur.bookings, unit: 'count', delta: delta(cur.bookings, prev.bookings), sub: `${cur.cancelled} cancelled · prev ${prev.bookings}`, color: SERIES[1], icon: <Package /> },
+    { m: 'travellers', label: 'Travellers', value: cur.travellers, unit: 'count', delta: delta(cur.travellers, prev.travellers), sub: `${cur.bookings ? (cur.travellers / cur.bookings).toFixed(1) : '0'} per booking`, color: SERIES[2], icon: <Users /> },
+    { m: 'users', label: 'New sign-ups', value: cur.newUsers, unit: 'count', delta: delta(cur.newUsers, prev.newUsers), sub: `prev ${prev.newUsers}`, color: SERIES[6], icon: <UserCheck /> },
+    { m: 'aov', label: 'Avg. booking value', value: cur.aov, unit: 'money', delta: delta(cur.aov, prev.aov), sub: 'Owed per own booking', color: SERIES[4], icon: <Target /> },
+    { label: 'Sign-up → booking', value: cur.conversion, unit: 'percent', delta: delta(cur.conversion, prev.conversion), sub: 'New users who booked', color: SERIES[5], icon: <Filter /> },
+    { label: 'Partner margin', value: cur.commission, unit: 'money', delta: delta(cur.commission, prev.commission), sub: 'Price less partner cost', color: SERIES[6], icon: <Handshake /> },
+    { label: 'Outstanding now', value: outstanding, unit: 'money', delta: undefined as unknown as null, sub: 'Balance due, all live bookings', color: SERIES[7], icon: <Clock /> },
   ];
 
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
         {tiles.map((t) => (
-          <KpiTile key={t.label} compare={compare} label={t.label} value={t.value} delta={t.delta} invert={t.invert} sub={t.sub} icon={t.icon} hint={t.hint}
+          <KpiTile key={t.label} compare={compare} label={t.label} value={t.value} unit={t.unit} delta={t.delta} invert={t.invert} sub={t.sub} icon={t.icon} hint={t.hint}
             spark={t.m ? sparks[t.m] : undefined} color={t.color} active={t.m === metric} onClick={t.m ? () => setMetric(t.m as Metric) : undefined} />
         ))}
       </div>
 
       <Card
         title={METRIC_LABEL[metric]} icon={<LineChart />}
-        subtitle={<>Total <b className="text-slate-800">{fmtFull(metric)(metric === 'aov' ? cur.aov : curSeries.reduce((a, b) => a + b, 0))}</b>{compare && <> · previous period <b className="text-slate-800">{fmtFull(metric)(metric === 'aov' ? prev.aov : prevSeries.reduce((a, b) => a + b, 0))}</b></>} · click a KPI tile above to switch metric</>}
+        subtitle={<>Total <b className="text-slate-800">{fmtFull(metric)(metric === 'aov' ? cur.aov : curSeries.reduce((a, b) => a + b, 0))}</b>{compare && <> · previous <b className="text-slate-800">{fmtFull(metric)(metric === 'aov' ? prev.aov : prevSeries.reduce((a, b) => a + b, 0))}</b></>}</>}
         actions={<>
           <Segmented ariaLabel="Metric" size="xs" value={metric} onChange={setMetric} options={(['revenue', 'bookings', 'travellers', 'users', 'aov'] as Metric[]).map((m) => ({ value: m, label: METRIC_LABEL[m].replace('Revenue collected', 'Revenue').replace('Avg. booking value', 'AOV').replace('New sign-ups', 'Sign-ups') }))} />
           <Segmented ariaLabel="Chart style" size="xs" value={view} onChange={setView} options={[
@@ -101,8 +101,8 @@ export function OverviewTab({ d, r, prevR, g, compare, cur, prev }: Ctx) {
         </>}
       >
         {view === 'bar'
-          ? <BarChart labels={short} longLabels={long} stacks={[{ name: METRIC_LABEL[metric], color: SERIES[0], values: shown }]} format={fmtFor(metric)} height={280} highlightMax />
-          : <TimeChart labels={short} longLabels={long} format={fmtFull(metric)} yFormat={fmtFor(metric)} height={280}
+          ? <BarChart labels={short} longLabels={long} stacks={[{ name: METRIC_LABEL[metric], color: SERIES[0], values: shown }]} format={fmtFor(metric)} height={210} highlightMax />
+          : <TimeChart labels={short} longLabels={long} format={fmtFull(metric)} yFormat={fmtFor(metric)} height={210}
             series={[
               { name: 'This period', color: SERIES[0], values: view === 'cumulative' && metric === 'aov' ? curSeries : shown, area: true },
               ...(compare ? [{ name: 'Previous period', color: '#94a3b8', values: view === 'cumulative' && metric === 'aov' ? prevSeries : shownPrev, dashed: true }] : []),
@@ -110,7 +110,7 @@ export function OverviewTab({ d, r, prevR, g, compare, cur, prev }: Ctx) {
         {compare && view !== 'bar' && <div className="mt-2"><Legend items={[{ label: 'This period', color: SERIES[0] }, { label: 'Previous period', color: '#94a3b8', dashed: true }]} /></div>}
       </Card>
 
-      <div className="grid gap-4 lg:grid-cols-5">
+      <div className="grid gap-3 lg:grid-cols-5">
         <Card className="lg:col-span-2" title="Booking status mix" icon={<PieChart />} subtitle="Bookings created in range, by live status">
           <Donut slices={statusSlices} format={num} centerLabel="Bookings" colors={statusSlices.map((s) => STATUS_COLOR[s.key] || MUTED)} />
         </Card>
@@ -175,12 +175,12 @@ export function RevenueTab({ d, r, prevR, g, compare, cur, prev, onTrip }: Ctx) 
   const partners = useMemo(() => groupSum(inRangeBookings.filter((b) => b.partner), (b) => b.partner, (b) => b.commission, (k) => k), [inRangeBookings]);
 
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <KpiTile compare={compare} label="Net revenue" value={inr(cur.revenue)} delta={delta(cur.revenue, prev.revenue)} sub="After refunds" icon={<IndianRupee />} />
-        <KpiTile compare={compare} label="Refunds" value={inr(cur.refunds)} delta={delta(cur.refunds, prev.refunds)} invert sub="Netted out above" icon={<Repeat />} />
-        <KpiTile compare={compare} label="Discounts given" value={inr(cur.discounts)} delta={delta(cur.discounts, prev.discounts)} invert sub="Coupon · wallet · waiver" icon={<Ticket />} />
-        <KpiTile compare={compare} label="Add-on sales" value={inr(cur.addons)} delta={delta(cur.addons, prev.addons)} sub="On bookings in range" icon={<Gift />} />
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+        <KpiTile compare={compare} label="Net revenue" value={cur.revenue} unit="money" delta={delta(cur.revenue, prev.revenue)} sub="After refunds" icon={<IndianRupee />} />
+        <KpiTile compare={compare} label="Refunds" value={cur.refunds} unit="money" delta={delta(cur.refunds, prev.refunds)} invert sub="Netted out above" icon={<Repeat />} />
+        <KpiTile compare={compare} label="Discounts given" value={cur.discounts} unit="money" delta={delta(cur.discounts, prev.discounts)} invert sub="Coupon · wallet · waiver" icon={<Ticket />} />
+        <KpiTile compare={compare} label="Add-on sales" value={cur.addons} unit="money" delta={delta(cur.addons, prev.addons)} sub="On bookings in range" icon={<Gift />} />
       </div>
 
       <Card title="Revenue by channel" icon={<BarChart3 />} subtitle="Net money received each period, split by how it reached you">
@@ -193,7 +193,7 @@ export function RevenueTab({ d, r, prevR, g, compare, cur, prev, onTrip }: Ctx) 
         </div>
       </Card>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-3 lg:grid-cols-2">
         <Card title="How customers pay" icon={<Wallet />} subtitle="Share of net revenue in range"
           actions={<Segmented ariaLabel="Split by" size="xs" value={split} onChange={setSplit} options={[{ value: 'method', label: 'Instrument' }, { value: 'channel', label: 'Channel' }]} />}>
           <Donut slices={methodSlices} format={inrShort} centerLabel="Revenue" colors={methodColors} />
@@ -209,11 +209,11 @@ export function RevenueTab({ d, r, prevR, g, compare, cur, prev, onTrip }: Ctx) 
       </div>
 
       <Card title="Running total" icon={<TrendingUp />} subtitle={compare ? 'Cumulative net revenue, this period vs the previous one, aligned day-for-day' : 'Cumulative net revenue across the range'}>
-        <TimeChart labels={short} longLabels={long} format={inr} yFormat={inrShort} height={240}
+        <TimeChart labels={short} longLabels={long} format={inr} yFormat={inrShort} height={200}
           series={[{ name: 'This period', color: SERIES[0], values: cumCur, area: true }, ...(compare ? [{ name: 'Previous period', color: '#94a3b8', values: cumPrev, dashed: true }] : [])]} />
       </Card>
 
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid gap-3 lg:grid-cols-3">
         <Card title="Discount breakdown" icon={<Ticket />} subtitle="On bookings made in range">
           {coupons + wallet + waived > 0 ? (
             <Donut size={150} slices={[{ key: 'c', label: 'Coupons', value: coupons }, { key: 'w', label: 'Wallet credit', value: wallet }, { key: 'v', label: 'Waived balance', value: waived }].filter((x) => x.value > 0)}
@@ -293,7 +293,7 @@ export function TripsTab({ d, r, onTrip }: Ctx) {
   );
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       <Card title="Trip performance" icon={<MapPin />} subtitle={scope === 'lifetime' ? 'All-time numbers per trip' : 'Bookings and payments made inside the selected range'} bodyClass="!px-0 !pb-1"
         actions={<>
           <label className="relative">
@@ -354,7 +354,7 @@ export function TripsTab({ d, r, onTrip }: Ctx) {
         </div>
       </Card>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-3 lg:grid-cols-2">
         <Card title="Revenue by destination" icon={<MapPin />} subtitle="Net revenue received in range">
           <HBarList rows={dest} format={inr} color={SERIES[0]} />
         </Card>
@@ -363,7 +363,7 @@ export function TripsTab({ d, r, onTrip }: Ctx) {
         </Card>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-3 lg:grid-cols-2">
         <Card title="Booking lead time" icon={<CalendarClock />} subtitle="How far ahead of departure people book">
           {lead.some((x) => x.value) ? <BarChart labels={lead.map((x) => x.label)} stacks={[{ name: 'Bookings', color: SERIES[0], values: lead.map((x) => x.value) }]} format={num} height={220} highlightMax /> : <Empty height={220} />}
         </Card>
@@ -411,15 +411,15 @@ export function CustomersTab({ d, r, prevR, g, compare, cur, prev }: Ctx) {
   }, [d]);
 
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <KpiTile compare={compare} label="Paying customers" value={num(cs.buyers)} delta={delta(cs.buyers, csPrev.buyers)} sub={`${cs.firstTime} first-time · ${cs.returning} returning`} icon={<Users />} />
-        <KpiTile compare={compare} label="New sign-ups" value={num(cur.newUsers)} delta={delta(cur.newUsers, prev.newUsers)} sub={`${num(d.users.length)} users total`} icon={<UserCheck />} />
-        <KpiTile compare={compare} label="Repeat rate" value={pct(repeatRate, 1)} delta={delta(repeatRate, csPrev.buyers ? csPrev.repeat / csPrev.buyers : 0)} sub="Buyers with 2+ bookings" icon={<Repeat />} />
-        <KpiTile compare={compare} label="Lifetime value" value={inr(cs.ltv)} sub={`Avg paid per customer · ${num(cs.lifetimeBuyers)} ever`} icon={<IndianRupee />} />
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+        <KpiTile compare={compare} label="Paying customers" value={cs.buyers} unit="count" delta={delta(cs.buyers, csPrev.buyers)} sub={`${cs.firstTime} first-time · ${cs.returning} returning`} icon={<Users />} />
+        <KpiTile compare={compare} label="New sign-ups" value={cur.newUsers} unit="count" delta={delta(cur.newUsers, prev.newUsers)} sub={`${num(d.users.length)} users total`} icon={<UserCheck />} />
+        <KpiTile compare={compare} label="Repeat rate" value={repeatRate} unit="percent" delta={delta(repeatRate, csPrev.buyers ? csPrev.repeat / csPrev.buyers : 0)} sub="Buyers with 2+ bookings" icon={<Repeat />} />
+        <KpiTile compare={compare} label="Lifetime value" value={cs.ltv} unit="money" sub={`Avg paid per customer · ${num(cs.lifetimeBuyers)} ever`} icon={<IndianRupee />} />
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid gap-3 lg:grid-cols-3">
         <Card className="lg:col-span-2" title="User growth" icon={<TrendingUp />} subtitle="Sign-ups per period (bars) · total users (line)">
           <BarChart labels={short} longLabels={long} stacks={[{ name: 'New sign-ups', color: SERIES[6], values: signups }]} format={num} height={180} />
           <div className="mt-2 border-t border-slate-100 pt-2">
@@ -436,7 +436,7 @@ export function CustomersTab({ d, r, prevR, g, compare, cur, prev }: Ctx) {
         </Card>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid gap-3 lg:grid-cols-3">
         <Card className="lg:col-span-2" title="Top colleges" icon={<GraduationCap />} subtitle={src === 'travellers' ? 'Travellers booked in range' : collegeSrc === 'travellers' ? 'Sign-ups in range (bookings have no college recorded)' : 'Sign-ups in range'}
           actions={<Segmented ariaLabel="College source" size="xs" value={src} onChange={setCollegeSrc} options={[{ value: 'travellers', label: 'Travellers', disabled: !travellerColleges.length }, { value: 'signups', label: 'Sign-ups' }]} />}>
           {!travellerColleges.length && !signupColleges.length ? <Empty height={160} text="No college recorded on any profile or booking yet" /> : <HBarList rows={colleges} format={num} color={SERIES[6]} max={8} subFormat={(x) => { const tot = colleges.reduce((s, c) => s + c.value, 0); return tot ? pct(x.value / tot) : ''; }} />}
@@ -446,7 +446,7 @@ export function CustomersTab({ d, r, prevR, g, compare, cur, prev }: Ctx) {
         </Card>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-3 lg:grid-cols-2">
         <Card title="Customer segments" icon={<Layers />} subtitle="By recency & frequency of bookings (all time)">
           {segs.some((s) => s.value) ? <BarChart labels={segs.map((s) => s.label)} stacks={[{ name: 'Customers', color: SERIES[0], values: segs.map((s) => s.value) }]} format={num} height={220} highlightMax /> : <Empty height={220} />}
           <p className="mt-2 text-[11px] leading-relaxed text-slate-500"><b>Champions</b> 3+ bookings, active ≤4 mo · <b>Loyal</b> 2+, ≤6 mo · <b>New</b> first booking ≤60 days · <b>At risk</b> quiet 2–6 mo · <b>Dormant</b> 6 mo+.</p>
@@ -480,7 +480,7 @@ export function InsightsTab({ d, r, prevR, cur, prev }: Ctx) {
   } as const;
 
   return (
-    <div className="grid gap-4 lg:grid-cols-3">
+    <div className="grid gap-3 lg:grid-cols-3">
       <div className="space-y-3 lg:col-span-2">
         {list.length === 0 && <Empty height={160} text="Not enough activity in this range for insights yet." />}
         {list.map((x, i) => {
@@ -496,7 +496,7 @@ export function InsightsTab({ d, r, prevR, cur, prev }: Ctx) {
           );
         })}
       </div>
-      <div className="space-y-4">
+      <div className="space-y-3">
         <Card title="Action items" icon={<Lightbulb />} subtitle="Live, all-time">
           <ul className="space-y-2 text-sm">
             <ActionRow href="/admin/bookings" label="Seat-locks with balance due" value={pendingSeat.length} money={pendingSeat.reduce((s, b) => s + b.remaining, 0)} />

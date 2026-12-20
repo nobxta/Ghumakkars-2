@@ -1,12 +1,13 @@
 'use client';
 
+import { TripCards, TripsHeader } from '@/components/admin/BookingTripSkeletons';
+import { AdminPageReveal } from '@/components/admin/AdminPageReveal';
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { Plus, Edit, Trash2, MapPin, Calendar, Users, IndianRupee, Link as LinkIcon, CheckCircle, XCircle, Clock, Send, Ban, DollarSign, MoreVertical, X, Eye, EyeOff, Star } from 'lucide-react';
 import Link from 'next/link';
 import { moneyOf } from '@/lib/booking-money';
-import { AdminListSkeleton } from '@/components/ui/Skeleton';
 
 interface Trip {
   id: string;
@@ -262,7 +263,7 @@ export default function AdminTripsPage() {
     };
     
     return (
-      <div className={`bg-white rounded-xl border-2 ${statusColors[status as keyof typeof statusColors] || 'border-gray-200'} p-4 shadow-md hover:shadow-lg transition-all`}>
+      <div data-mosaic-card className={`bg-white rounded-xl border-2 ${statusColors[status as keyof typeof statusColors] || 'border-gray-200'} p-4 shadow-md hover:shadow-lg transition-all`}>
         <div className="flex items-start justify-between mb-3">
           <Link href={`/admin/trips/${trip.id}`} className="flex-1 min-w-0">
             <h3 className="font-bold text-gray-900 text-lg mb-1 truncate group-hover:text-purple-600 transition-colors">
@@ -470,63 +471,13 @@ export default function AdminTripsPage() {
     );
   };
 
-  if (loading) {
-    return <AdminListSkeleton label="Loading trips" stats={4} rows={6} />;
-  }
 
   return (
-    <div className="space-y-6 animate-fade-in-up">
-      <div className="flex justify-between items-center gap-3">
-        <div>
-          <h1 className="text-xl sm:text-2xl md:text-3xl font-bold text-gray-900 tracking-tight">Trips</h1>
-          <p className="text-[11px] sm:text-xs text-gray-500">{trips.length} total</p>
-        </div>
-        <Link
-          href="/admin/trips/create"
-          className="neon-button px-3 sm:px-5 py-2 sm:py-2.5 rounded-lg sm:rounded-xl text-xs sm:text-sm font-semibold flex items-center space-x-1.5 shadow-md whitespace-nowrap"
-        >
-          <Plus className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-          <span>New Trip</span>
-        </Link>
-      </div>
+    <div className="space-y-6">
+      {!loading && <AdminPageReveal />}
+      <TripsHeader stats={loading ? undefined : stats} />
 
-      {/* Stats - Compact */}
-      <div className="grid grid-cols-4 md:grid-cols-4 lg:grid-cols-8 gap-2 sm:gap-3">
-        <div className="bg-white rounded-lg sm:rounded-xl border-2 border-purple-200 p-2 sm:p-3 shadow-md">
-          <p className="text-xs text-gray-600 mb-1">Total</p>
-          <p className="text-lg sm:text-xl font-bold text-gray-900">{stats.total}</p>
-        </div>
-        <div className="bg-white rounded-lg sm:rounded-xl border-2 border-emerald-200 p-2 sm:p-3 shadow-md">
-          <p className="text-xs text-gray-600 mb-1">Ongoing</p>
-          <p className="text-xl font-bold text-emerald-600">{stats.ongoing}</p>
-        </div>
-        <div className="bg-white rounded-lg sm:rounded-xl border-2 border-green-200 p-2 sm:p-3 shadow-md">
-          <p className="text-xs text-gray-600 mb-1">Active</p>
-          <p className="text-xl font-bold text-green-600">{stats.active}</p>
-        </div>
-        <div className="bg-white rounded-lg sm:rounded-xl border-2 border-yellow-200 p-2 sm:p-3 shadow-md">
-          <p className="text-xs text-gray-600 mb-1">Scheduled</p>
-          <p className="text-xl font-bold text-yellow-600">{stats.scheduled}</p>
-        </div>
-        <div className="bg-white rounded-lg sm:rounded-xl border-2 border-gray-200 p-2 sm:p-3 shadow-md">
-          <p className="text-xs text-gray-600 mb-1">Drafts</p>
-          <p className="text-xl font-bold text-gray-600">{stats.draft}</p>
-        </div>
-        <div className="bg-white rounded-lg sm:rounded-xl border-2 border-blue-200 p-2 sm:p-3 shadow-md">
-          <p className="text-xs text-gray-600 mb-1">Completed</p>
-          <p className="text-xl font-bold text-blue-600">{stats.completed}</p>
-        </div>
-        <div className="bg-white rounded-lg sm:rounded-xl border-2 border-red-200 p-2 sm:p-3 shadow-md">
-          <p className="text-xs text-gray-600 mb-1">Cancelled</p>
-          <p className="text-xl font-bold text-red-600">{stats.cancelled}</p>
-        </div>
-        <div className="bg-white rounded-lg sm:rounded-xl border-2 border-orange-200 p-2 sm:p-3 shadow-md">
-          <p className="text-xs text-gray-600 mb-1">Postponed</p>
-          <p className="text-xl font-bold text-orange-600">{stats.postponed}</p>
-        </div>
-      </div>
-
-      {/* Trips Sections */}
+      {loading ? <TripCards /> : (
       <div className="space-y-6">
             {/* Ongoing Trips (within trip dates) */}
             {ongoingTrips.length > 0 && (
@@ -638,7 +589,7 @@ export default function AdminTripsPage() {
             </Link>
           </div>
         )}
-      </div>
+      </div>)}
 
       {/* Complete Trip Modal */}
       {showCompleteModal && selectedTrip && (

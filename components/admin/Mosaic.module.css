@@ -1,0 +1,42 @@
+.mosaic {
+  position: absolute;
+  inset: 0;
+  margin: 0 !important;
+  z-index: 12;
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  grid-template-rows: repeat(6, 1fr);
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.mosaic > span {
+  /* Cover subpixel seams until the tiles separate. */
+  margin: -0.5px;
+  background: #f3f3f8;
+  animation: evaporate 340ms cubic-bezier(.32, 0, .25, 1) both;
+}
+
+@keyframes evaporate {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(-9px) scale(.78); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mosaic { display: none; }
+  .mosaic > span { animation: none; }
+}
+
+/* Zero specificity preserves existing sticky, absolute and fixed panels. */
+:where(:has(> .mosaic)) {
+  position: relative;
+}
+
+:global(html[data-admin-theme="dark"]) .mosaic > span {
+  background: #202733;
+}
+
+@media print {
+  .mosaic { display: none; }
+}

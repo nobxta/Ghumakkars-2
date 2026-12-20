@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requireAdmin } from '@/lib/auth-helpers';
-import { paidOf, owedOf as fullOf } from '@/lib/booking-money';
+import { paidOf, refundedOf, owedOf as fullOf } from '@/lib/booking-money';
 import { countOpenProblems } from '@/lib/log-explain';
 import { isPartnerBooking, partnerMoneyOf, partnerAccountOf } from '@/lib/partner-money';
 
@@ -54,13 +54,14 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   const fromParam = url.searchParams.get('from');
   const toParam = url.searchParams.get('to');
-  const rangeStart = fromParam ? new Date(fromParam) : new Date(today.getTime() - 30 * DAY);
-  if (Number.isNaN(rangeStart.getTime())) rangeStart.setTime(today.getTime() - 30 * DAY);
+  const rangeStart = fromParam ? new Date(fromParam) : new Date(today.getTime() - 29 * DAY);
+  if (Number.isNaN(rangeStart.getTime())) rangeStart.setTime(today.getTime() - 29 * DAY);
   // The client sends exact instants (start of its first day, end of its last day).
-  const rangeEnd = toParam ? new Date(toParam) : new Date();
+  const rangeEnd = toParam ? new Date(toParam) : new Date(today.getTime() + DAY - 1);
   if (Number.isNaN(rangeEnd.getTime())) rangeEnd.setTime(Date.now());
   // The equally long window right before it, for "▲ 12% vs previous" deltas.
-  const span = Math.max(DAY / 24, rangeEnd.getTime() - rangeStart.getTime());
+  if (rangeEnd < rangeStart) return NextResponse.json({ error: 'Invalid date range' }, { status: 400 });
+  const span = rangeEnd.getTime() - rangeStart.getTime() + 1;
   const prevStart = new Date(rangeStart.getTime() - span);
   const prevEnd = new Date(rangeStart.getTime() - 1);
   const within = (iso: string | undefined | null, a: Date, b: Date) => {
@@ -73,7 +74,7 @@ export async function GET(req: Request) {
 
   const [
     usersCountRes, verifiedCountRes, usersTodayRes, usersRangeRes, usersPrevRes,
-    adminProfileRes, tripsRes, bookingsRes, errorsRes, usersSeriesRes, settlementsRes,
+    adminProfileRes, tripsRes, bookingsRes, errorsRes, usersSeriesRes, settlementsRes, reminderLog,
   ] = await Promise.all([
     admin.from('profiles').select('*', { count: 'exact', head: true }),
     admin.from('profiles').select('*', { count: 'exact', head: true }).eq('email_verified', true),
@@ -85,14 +86,19 @@ export async function GET(req: Request) {
       .select('id, title, destination, discounted_price, max_participants, start_date, end_date, is_recurring, recurrence_day, recurrence_weeks_ahead, custom_dates, duration_days, is_active, status, cover_image_url, image_url')
       .order('start_date', { ascending: true }),
     admin.from('bookings')
-      .select('id, trip_id, booking_status, number_of_participants, departure_date, payment_method, payment_mode, payment_status, total_price, final_amount, coupon_discount, wallet_amount_used, waived_amount, addons_total, amount_paid, referral_commission, partner_id, partner_price, is_offline_booking, user_id, created_at, primary_passenger_name, primary_passenger_phone, primary_passenger_email, trips(title, discounted_price, start_date), payment_transactions(id, amount, payment_status, amount_refunded, created_at, transaction_id, payment_mode, payment_method, payment_type, collected_by)')
+      .select('id, trip_id, booking_status, number_of_participants, departure_date, payment_method, payment_mode, payment_status, total_price, final_amount, coupon_discount, wallet_amount_used, waived_amount, addons_total, amount_paid, referral_commission, partner_id, partner_price, is_offline_booking, user_id, created_at, primary_passenger_name, primary_passenger_phone, primary_passenger_email, trips(title, discounted_price, start_date), payment_transactions(id, amount, payment_status, amount_refunded, created_at, transaction_id, payment_mode, payment_method, payment_type, collected_by)', { count: 'exact' })
       .order('created_at', { ascending: false })
       .limit(10000),
     admin.from('error_logs').select('level, category, process, message, code, status, resolved').eq('resolved', false).limit(2000),
     admin.from('profiles').select('created_at').gte('created_at', rangeStart.toISOString()).lte('created_at', rangeEnd.toISOString()).limit(20000),
-    admin.from('partner_settlements').select('partner_id, booking_id, direction, amount').limit(20000),
+    admin.from('partner_settlements').select('partner_id, booking_id, direction, amount', { count: 'exact' }).limit(20000),
+    admin.from('admin_activity_log').select('metadata, created_at').eq('action_type', 'reminder_sent')
+      .order('created_at', { ascending: false }).limit(500),
   ]);
 
+  if ([bookingsRes, tripsRes, usersCountRes, verifiedCountRes, usersRangeRes, usersPrevRes, usersSeriesRes, settlementsRes, errorsRes].some(result => result.error)) {
+    return NextResponse.json({ error: 'Dashboard data unavailable' }, { status: 503 });
+  }
   const tripsData = tripsRes.data || [];
   const tripById = new Map<string, any>(tripsData.map((t: any) => [t.id, t]));
   const bookings = bookingsRes.data || [];
@@ -120,13 +126,16 @@ export async function GET(req: Request) {
     youOwePartners += acc.weOwe;
   });
   const outstanding = active.reduce((s, b) => s + dueOf(b), 0);
-  const outstandingBookings = active.filter((b) => dueOf(b) > 1).length;
+  const outstandingBookings = active.filter((b) => dueOf(b) > 0).length;
 
   // ── Verified money, bucketed ──
+  // Net of known refunds, attributed to the original payment date.
+  const settled = (t: any) => ['verified', 'partially_refunded', 'refunded'].includes(t.payment_status);
+  const net = (t: any) => Math.max(0, num(t.amount) - num(t.amount_refunded));
   const verifiedTxns = own.flatMap((b: any) =>
-    (b.payment_transactions || []).filter((t: any) => t.payment_status === 'verified' && t.created_at),
+    (b.payment_transactions || []).filter((t: any) => settled(t) && t.created_at && net(t) > 0),
   );
-  const sumTxns = (pred: (iso: string) => boolean) => verifiedTxns.filter((t: any) => pred(t.created_at)).reduce((x: number, t: any) => x + num(t.amount), 0);
+  const sumTxns = (pred: (iso: string) => boolean) => verifiedTxns.filter((t: any) => pred(t.created_at)).reduce((x: number, t: any) => x + net(t), 0);
   const collectedToday = sumTxns((iso) => iso >= todayIso);
   const collectedThisWeek = sumTxns((iso) => iso >= weekAgoIso);
 
@@ -150,19 +159,32 @@ export async function GET(req: Request) {
   const prev = { from: prevStart.toISOString(), to: prevEnd.toISOString(), ...periodOf(inPrev, usersPrevRes.count || 0) };
 
   // ── Daily series for sparklines (IST days, capped at 120 points) ──
-  const series: { day: string; collected: number; bookings: number; users: number }[] = [];
+  const dayCount = 1 + Math.round((dayStart(istDay(rangeEnd)) - dayStart(istDay(rangeStart))) / DAY);
+  const bucketDays = Math.ceil(dayCount / 120);
+  const series: { day: string; end: string; collected: number; bookings: number; travellers: number; users: number }[] = [];
   {
     const firstDay = istDay(rangeStart);
     const lastDay = istDay(rangeEnd);
-    const idx = new Map<string, number>();
-    for (let t = dayStart(firstDay); istDay(t) <= lastDay && series.length < 120; t += DAY) {
-      const day = istDay(t);
-      idx.set(day, series.length);
-      series.push({ day, collected: 0, bookings: 0, users: 0 });
+    const base = dayStart(firstDay);
+    const bucket = (iso: string) => Math.floor((Date.parse(iso) - base) / (DAY * bucketDays));
+    for (let offset = 0; offset < dayCount; offset += bucketDays) {
+      const day = istDay(base + offset * DAY);
+      const end = istDay(Math.min(dayStart(lastDay), base + (offset + bucketDays - 1) * DAY));
+      series.push({ day, end, collected: 0, bookings: 0, travellers: 0, users: 0 });
     }
-    verifiedTxns.forEach((t: any) => { if (inRange(t.created_at)) { const i = idx.get(istDay(t.created_at)); if (i != null) series[i].collected += num(t.amount); } });
-    active.forEach((b: any) => { if (inRange(b.created_at)) { const i = idx.get(istDay(b.created_at)); if (i != null) series[i].bookings += 1; } });
-    (usersSeriesRes.data || []).forEach((u: any) => { const i = idx.get(istDay(u.created_at)); if (i != null) series[i].users += 1; });
+    verifiedTxns.forEach((t: any) => {
+      if (inRange(t.created_at)) series[bucket(t.created_at)].collected += net(t);
+    });
+    active.forEach((b: any) => {
+      if (!inRange(b.created_at)) return;
+      const i = bucket(b.created_at);
+      series[i].bookings += 1;
+      if (SEATED.includes(b.booking_status)) series[i].travellers += Number(b.number_of_participants) || 1;
+    });
+    (usersSeriesRes.data || []).forEach((u: any) => {
+      const point = series[bucket(u.created_at)];
+      if (point) point.users += 1;
+    });
   }
 
   // ── Departures board: seated bookings grouped by (trip, departure day) ──
@@ -185,7 +207,7 @@ export async function GET(req: Request) {
     g.collected += revenueOf(b);
     const d = dueOf(b);
     g.due += d;
-    if (d > 1 && b.booking_status !== 'pending') g.dueBookingIds.push(b.id);
+    if (d > 1 && b.primary_passenger_phone && b.booking_status !== 'pending') g.dueBookingIds.push(b.id);
     if ((b.payment_transactions || []).some((t: any) => t.payment_status === 'pending')) g.pendingReview += 1;
     depMap.set(key, g);
   });
@@ -252,6 +274,14 @@ export async function GET(req: Request) {
     }))
     .sort((a, b) => a.daysAway - b.daysAway || b.amount - a.amount);
 
+  // Optional audit history. Guest bookings may have no activity log.
+  const lastReminder: Record<string, string> = {};
+  const relevant = new Set([...dueSoon.map(item => item.bookingId), ...departures.flatMap(dep => dep.dueBookingIds)]);
+  for (const entry of reminderLog.data || []) {
+    const id = entry.metadata?.booking_id;
+    if (relevant.has(id) && !lastReminder[id]) lastReminder[id] = entry.created_at;
+  }
+
   // Departures within a week that are less than 40% full.
   const lowFill = departures
     .filter((d) => d.daysAway <= 7 && d.capacity > 0 && d.pax / d.capacity < 0.4)
@@ -271,7 +301,7 @@ export async function GET(req: Request) {
   own.forEach((b: any) => {
     if (!b.trip_id) return;
     (b.payment_transactions || []).forEach((t: any) => {
-      if (t.payment_status === 'verified' && inRange(t.created_at)) tripRow(b.trip_id, b).collected += num(t.amount);
+      if (settled(t) && inRange(t.created_at)) tripRow(b.trip_id, b).collected += net(t);
     });
   });
   active.forEach((b: any) => {
@@ -314,7 +344,7 @@ export async function GET(req: Request) {
     if (!inRange(t.created_at)) return;
     const k = methodLabel(t);
     const g = mix.get(k) || { method: k, amount: 0, count: 0 };
-    g.amount += num(t.amount);
+    g.amount += net(t);
     g.count += 1;
     mix.set(k, g);
   });
@@ -340,8 +370,8 @@ export async function GET(req: Request) {
     const base = dayStart(istDay(prevStart));
     verifiedTxns.forEach((t: any) => {
       if (!inPrev(t.created_at)) return;
-      const i = Math.round((dayStart(istDay(t.created_at)) - base) / DAY);
-      if (i >= 0 && i < prevSeries.length) prevSeries[i] += num(t.amount);
+      const i = Math.floor((Date.parse(t.created_at) - base) / (DAY * bucketDays));
+      if (i >= 0 && i < prevSeries.length) prevSeries[i] += net(t);
     });
   }
 
@@ -360,7 +390,10 @@ export async function GET(req: Request) {
 
   return NextResponse.json({
     generatedAt: new Date().toISOString(),
-    period, prev, series,
+    limited: (bookingsRes.count != null ? bookings.length < bookingsRes.count : bookings.length >= 10000) || (usersSeriesRes.data || []).length < (usersRangeRes.count || 0) || (settlementsRes.data || []).length < (settlementsRes.count || 0),
+    period, prev, series, dayCount, bucketDays,
+    refunded: own.reduce((sum, booking) => sum + refundedOf(booking), 0),
+    pendingBalance: own.filter(b => b.booking_status === 'pending').reduce((sum, b) => sum + dueOf(b), 0),
     adminName: adminProfileRes.data?.first_name || null,
     totalUsers: usersCountRes.count || 0,
     verifiedUsers: verifiedCountRes.count || 0,
@@ -372,6 +405,7 @@ export async function GET(req: Request) {
     pendingApproval, seatLockWithBalance,
     nextTripDays: nextDep ? nextDep.daysAway : null,
     unresolvedErrors: countOpenProblems((errorsRes.data || []) as any),
+    lastReminder,
     inbox: { approvals, cashPending, dueSoon, lowFill },
     departures,
     topTrips, pipeline, paymentMix, recentBookings, avgBookingValue, prevSeries, bookingHeat,

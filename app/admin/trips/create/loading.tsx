@@ -1,6 +1,3 @@
-import { AdminFormSkeleton } from '@/components/ui/Skeleton';
-
-// Shown instantly on navigation while this route's code/data loads.
 export default function Loading() {
-  return <AdminFormSkeleton label="Loading trip form" />;
+  return <h1 className="mx-auto max-w-4xl text-2xl font-bold text-gray-900 sm:text-3xl">New trip</h1>;
 }

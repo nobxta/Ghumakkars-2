@@ -70,11 +70,11 @@ export default function QuickAddDialog({
 
   if (mode === 'offline') {
     return (
-      <div className="fixed inset-0 z-[80] flex items-end justify-center bg-slate-900/40 backdrop-blur-[2px] sm:items-start sm:p-4 sm:pt-[6vh]" onClick={onClose}>
+      <div className="admin-popover fixed inset-0 z-[80] flex items-end justify-center bg-slate-900/40 backdrop-blur-[2px] sm:items-start sm:p-4 sm:pt-[6vh]" onClick={onClose}>
         <div
           role="dialog"
           aria-label="Offline booking"
-          className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl animate-slide-up sm:rounded-2xl"
+          className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl"
           onClick={(e) => e.stopPropagation()}
         >
           <div className="flex items-center gap-2 border-b border-slate-100 px-4 py-3">
@@ -94,7 +94,7 @@ export default function QuickAddDialog({
   }
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-start justify-center bg-slate-900/40 px-4 pt-[14vh] backdrop-blur-[2px]" onClick={onClose}>
+    <div className="admin-popover fixed inset-0 z-[80] flex items-start justify-center bg-slate-900/40 px-4 pt-[14vh] backdrop-blur-[2px]" onClick={onClose}>
       <div role="dialog" aria-label="Create new" className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
           <p className="text-[13px] font-semibold text-slate-900">Create new</p>

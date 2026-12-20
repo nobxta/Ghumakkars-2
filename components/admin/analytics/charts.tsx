@@ -6,7 +6,8 @@
  * between fills, recessive grid, hover tooltip on every plot. Categorical hues
  * are assigned in fixed slot order (validated palette) and follow the entity.
  */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCurvePath } from '../dashboard/Motion';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 export const SERIES = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#6250d6', '#e34948'];
 export const SEQ = ['#cde2fb', '#b7d3f6', '#9ec5f4', '#86b6ef', '#6da7ec', '#5598e7', '#3987e5', '#2a78d6', '#256abf', '#1c5cab', '#184f95', '#104281', '#0d366b'];
@@ -90,8 +91,20 @@ export function Empty({ height = 200, text = 'No data in this range' }: { height
 // ───────────────────────── Time series (line / area) ─────────────────────────
 export type LineSeries = { name: string; color: string; values: number[]; dashed?: boolean; area?: boolean };
 
+function Curve({ series, heights, width, baseline, fill }: {
+  series: LineSeries; heights: number[]; width: number; baseline: number; fill?: string;
+}) {
+  const { d } = useCurvePath(heights, width, baseline);
+  if (heights.length === 1) return <circle cx={width / 2} cy={heights[0]} r={3} fill={series.color} />;
+  return <>
+    {fill && <path d={d + 'L' + width + ',' + baseline + 'L0,' + baseline + 'Z'} fill={fill} />}
+    <path d={d} fill="none" stroke={series.color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round"
+      strokeDasharray={series.dashed ? '5 5' : undefined} opacity={series.dashed ? 0.8 : 1} />
+  </>;
+}
+
 export function TimeChart({
-  labels, longLabels, series, format, height = 260, yFormat,
+  labels, longLabels, series, format, height = 210, yFormat,
 }: {
   labels: string[]; longLabels?: string[]; series: LineSeries[]; format: (v: number) => string; height?: number; yFormat?: (v: number) => string;
 }) {
@@ -108,14 +121,6 @@ export function TimeChart({
   const y = (v: number) => padT + ih - (v / top) * ih;
   const every = labelEvery(n, iw);
   const allZero = series.every((s) => s.values.every((v) => !v));
-
-  const paths = useMemo(() => series.map((s) => {
-    const pts = s.values.map((v, i) => [x(i), y(v)] as const);
-    const line = pts.map(([a, b], i) => `${i ? 'L' : 'M'}${a.toFixed(1)},${b.toFixed(1)}`).join('');
-    const area = `${line}L${x(n - 1).toFixed(1)},${y(0)}L${x(0).toFixed(1)},${y(0)}Z`;
-    return { line, area };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [series, width, height, top, n]);
 
   const onMove = (e: React.PointerEvent<SVGRectElement>) => {
     const rect = (e.currentTarget as SVGRectElement).getBoundingClientRect();
@@ -145,10 +150,10 @@ export function TimeChart({
           {labels.map((l, i) => (i % every === 0 || i === n - 1) && (n - 1 - i >= every / 2 || i === n - 1) ? (
             <text key={i} x={x(i)} y={height - 8} textAnchor={i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'} fontSize={11} fill={AXIS_TEXT}>{l}</text>
           ) : null)}
-          {!allZero && series.map((s, si) => s.area && <path key={`a${si}`} d={paths[si].area} fill={`url(#ag-${si}-${s.color.slice(1)})`} />)}
-          {series.map((s, si) => (
-            <path key={`l${si}`} d={paths[si].line} fill="none" stroke={s.color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" strokeDasharray={s.dashed ? '5 5' : undefined} opacity={s.dashed ? 0.8 : 1} />
-          ))}
+          <g transform={`translate(${padL},0)`}>
+            {series.map((s, si) => <Curve key={si} series={s} heights={s.values.map(y)} width={iw} baseline={y(0)}
+              fill={!allZero && s.area ? `url(#ag-${si}-${s.color.slice(1)})` : undefined} />)}
+          </g>
           {n <= 40 && series.filter((s) => !s.dashed).map((s, si) => s.values.map((v, i) => (
             <circle key={`${si}-${i}`} cx={x(i)} cy={y(v)} r={hover === i ? 4.5 : 0} fill={s.color} stroke={SURFACE} strokeWidth={2} />
           )))}
@@ -180,7 +185,7 @@ export function TimeChart({
 export type BarStack = { name: string; color: string; values: number[] };
 
 export function BarChart({
-  labels, longLabels, stacks, format, height = 240, highlightMax = false,
+  labels, longLabels, stacks, format, height = 200, highlightMax = false,
 }: {
   labels: string[]; longLabels?: string[]; stacks: BarStack[]; format: (v: number) => string; height?: number; highlightMax?: boolean;
 }) {
@@ -228,7 +233,7 @@ export function BarChart({
                   const d = r > 0
                     ? `M${x0},${yBot}V${yTop + r}Q${x0},${yTop} ${x0 + r},${yTop}H${x0 + bw - r}Q${x0 + bw},${yTop} ${x0 + bw},${yTop + r}V${yBot}Z`
                     : `M${x0},${yBot}V${yTop}H${x0 + bw}V${yBot}Z`;
-                  return <path key={si} d={d} fill={s.color} />;
+                  return <path className="an-bar" key={si} d={d} fill={s.color} />;
                 })}
                 {highlightMax && i === maxIdx && totals[i] > 0 && (
                   <text x={cx} y={y(totals[i]) - 6} textAnchor="middle" fontSize={11} fontWeight={600} fill="#334155">{format(totals[i])}</text>
@@ -442,7 +447,7 @@ export function Sparkline({ values, color = SERIES[0], height = 36 }: { values: 
   const n = values.length;
   const max = Math.max(1, ...values);
   const pts = values.map((v, i) => [n <= 1 ? width / 2 : (i / (n - 1)) * width, height - 3 - (v / max) * (height - 6)]);
-  const line = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`).join('');
+  const { d: line, moving } = useCurvePath(pts.map(p => p[1]), width, height - 3);
   const id = `sp-${color.slice(1)}`;
   return (
     <div ref={ref} className="w-full" style={{ height }}>
@@ -456,7 +461,7 @@ export function Sparkline({ values, color = SERIES[0], height = 36 }: { values: 
           </defs>
           <path d={`${line}L${width},${height}L0,${height}Z`} fill={`url(#${id})`} />
           <path d={line} fill="none" stroke={color} strokeWidth={1.75} strokeLinejoin="round" strokeLinecap="round" />
-          <circle cx={pts[n - 1][0]} cy={pts[n - 1][1]} r={2.5} fill={color} />
+          {!moving && <circle cx={pts[n - 1][0]} cy={pts[n - 1][1]} r={2.5} fill={color} />}
         </svg>
       )}
     </div>

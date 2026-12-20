@@ -1,5 +1,8 @@
 'use client';
 
+import { ValuePlaceholder } from '@/components/admin/SkeletonParts';
+import { ErrorLogsSkeleton } from '@/components/admin/PageSkeletons';
+import { AdminPageReveal } from '@/components/admin/AdminPageReveal';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
@@ -254,16 +257,6 @@ export default function ErrorLogsView({
   const filtersActive = area !== 'all' || search.trim() !== '' || range !== '7';
   const clearFilters = () => { setArea('all'); setSearch(''); setRange('7'); };
 
-  if (loading) {
-    return (
-      <div className="mx-auto w-full max-w-[1200px] space-y-5" aria-busy="true">
-        <div className="h-9 w-40 animate-pulse rounded-lg bg-[#ECEDF2]" />
-        <div className="h-24 animate-pulse rounded-2xl bg-[#ECEDF2]" />
-        <div className="h-11 animate-pulse rounded-xl bg-[#ECEDF2]" />
-        {[0, 1, 2].map((i) => <div key={i} className="h-28 animate-pulse rounded-2xl bg-[#ECEDF2]" />)}
-      </div>
-    );
-  }
 
   const tabs: { key: Tab; label: string; count: number }[] = [
     { key: 'problem', label: 'Needs attention', count: openProblemCount },
@@ -273,7 +266,8 @@ export default function ErrorLogsView({
   ];
 
   return (
-    <div className="mx-auto w-full max-w-[1200px] animate-fade-in-up">
+    <div className="mx-auto w-full max-w-[1200px]">
+      {!loading && <AdminPageReveal />}
       {/* ---------- Header ---------- */}
       <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
         <div className="min-w-0">
@@ -306,13 +300,13 @@ export default function ErrorLogsView({
       </header>
 
       {/* ---------- Health ---------- */}
-      <HealthBanner
+      {loading ? <div className="sk sk-soft mt-4 h-24 rounded-2xl" /> : <HealthBanner
         openProblems={health.openProblems}
         customer={health.customer}
         routine={health.routine}
         onOpen={(key) => setSelectedKey(key)}
         onShowTab={(t) => setTab(t)}
-      />
+      />}
 
       {/* ---------- Tabs ---------- */}
       <nav
@@ -340,7 +334,7 @@ export default function ErrorLogsView({
                 tab === t.key
                   ? t.key === 'problem' && t.count > 0 ? 'bg-[#FFF0F0] text-[#C62A2F]' : 'bg-[#F1EBFF] text-[#6D3FE0]'
                   : 'bg-[#F1F2F5] text-[#666873]'
-              }`}>{t.count}</span>
+              }`}>{loading ? <ValuePlaceholder /> : t.count}</span>
             </button>
           ))}
         </div>
@@ -385,7 +379,7 @@ export default function ErrorLogsView({
 
       {/* ---------- Content ---------- */}
       <section className="mt-4">
-        {tab === 'timeline' ? (
+        {loading ? <ErrorLogsSkeleton dataOnly /> : tab === 'timeline' ? (
           <Timeline logs={filtered} onOpen={(key) => setSelectedKey(key)} emptyNode={
             <EmptyState filtersActive={filtersActive} onClear={clearFilters} kind="timeline" />
           } />

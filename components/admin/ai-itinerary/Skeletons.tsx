@@ -8,10 +8,7 @@ export function StudioSkeleton() {
   return (
     <div role="status" aria-busy="true" className="flex flex-col gap-4">
       <span className="sr-only">Loading AI Itinerary Studio</span>
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2.5"><Bone className="h-8 w-8 rounded-lg" /><Bone className="h-5 w-44 rounded" /></div>
-        <Bone className="hidden h-9 w-[420px] rounded-xl sm:block" />
-      </div>
+      <h1 className="text-[17px] font-semibold text-slate-950">AI Itinerary Studio</h1>
       <div className={`grid gap-3 lg:grid-cols-[260px_minmax(0,1fr)_minmax(0,1fr)] ${STUDIO_H}`}>
         <div className="hidden rounded-2xl border border-slate-200/80 bg-white p-3 lg:block">
           <Bone className="h-9 w-full rounded-lg" />

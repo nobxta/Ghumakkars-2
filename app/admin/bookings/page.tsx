@@ -1,5 +1,8 @@
 'use client';
 
+import { ValuePlaceholder } from '@/components/admin/SkeletonParts';
+import { BookingRows, BookingCards } from '@/components/admin/BookingTripSkeletons';
+import { AdminPageReveal } from '@/components/admin/AdminPageReveal';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -355,6 +358,13 @@ export default function AdminBookingsPage() {
   const [search, setSearch] = useState(initial('q'));
   const [debouncedSearch, setDebouncedSearch] = useState(search);
   const [tripId, setTripId] = useState(initial('trip', 'all'));
+  // Dashboard counts are based on creation in IST, independent of departure filters.
+  const [cohort, setCohort] = useState(() => {
+    const from = initial('createdFrom'), to = initial('createdTo');
+    const start = Date.parse(from + 'T00:00:00+05:30');
+    const end = Date.parse(to + 'T23:59:59.999+05:30');
+    return start <= end ? { from, to, start, end, seated: initial('seated') === '1' } : null;
+  });
   const [dateFrom, setDateFrom] = useState(initial('from'));
   const [dateTo, setDateTo] = useState(initial('to'));
   const [bookingFilter, setBookingFilter] = useState(initial('bookingStatus', 'all'));
@@ -418,6 +428,11 @@ export default function AdminBookingsPage() {
     const params = new URLSearchParams();
     if (debouncedSearch) params.set('q', debouncedSearch);
     if (tripId !== 'all') params.set('trip', tripId);
+    if (cohort) {
+      params.set('createdFrom', cohort.from);
+      params.set('createdTo', cohort.to);
+      if (cohort.seated) params.set('seated', '1');
+    }
     if (dateFrom) params.set('from', dateFrom);
     if (dateTo) params.set('to', dateTo);
     if (bookingFilter !== 'all') params.set('bookingStatus', bookingFilter);
@@ -434,6 +449,7 @@ export default function AdminBookingsPage() {
   }, [
     debouncedSearch,
     tripId,
+    cohort,
     dateFrom,
     dateTo,
     bookingFilter,
@@ -452,6 +468,7 @@ export default function AdminBookingsPage() {
   }, [
     debouncedSearch,
     tripId,
+    cohort,
     dateFrom,
     dateTo,
     bookingFilter,
@@ -482,6 +499,12 @@ export default function AdminBookingsPage() {
     weekEnd.setDate(today.getDate() + 7);
 
     let rows = bookings.filter((booking) => {
+      if (cohort) {
+        const created = Date.parse(booking.created_at);
+        if (!(created >= cohort.start && created <= cohort.end)) return false;
+        if (['cancelled', 'rejected'].includes(booking.booking_status)) return false;
+        if (cohort.seated && !['confirmed', 'seat_locked', 'remaining_submitted', 'on_trip', 'completed'].includes(booking.booking_status)) return false;
+      }
       const haystack = [
         booking.id,
         customerName(booking),
@@ -557,6 +580,7 @@ export default function AdminBookingsPage() {
     bookings,
     debouncedSearch,
     tripId,
+    cohort,
     dateFrom,
     dateTo,
     bookingFilter,
@@ -578,6 +602,7 @@ export default function AdminBookingsPage() {
   // Every active filter as a removable chip. Quick chips show their own state,
   // so they are not repeated here.
   const activeFilters = [
+    cohort && { label: (cohort.seated ? 'Seated' : 'Active') + ' · created ' + cohort.from + ' – ' + cohort.to + ' IST', clear: () => setCohort(null) },
     debouncedSearch && { label: `“${debouncedSearch}”`, clear: () => { setSearch(''); setDebouncedSearch(''); } },
     tripId !== 'all' && { label: trips.find((t) => t.id === tripId)?.label || 'Trip', clear: () => setTripId('all') },
     dateFrom && { label: `From ${fmtDate(dateFrom)}`, clear: () => setDateFrom('') },
@@ -602,6 +627,7 @@ export default function AdminBookingsPage() {
   ].filter(Boolean).length;
 
   const clearFilters = () => {
+    setCohort(null);
     setSearch('');
     setDebouncedSearch('');
     setTripId('all');
@@ -1118,6 +1144,7 @@ export default function AdminBookingsPage() {
 
   return (
     <div className="w-full space-y-3 sm:space-y-4">
+      {(!loading) && <AdminPageReveal />}
       {/* ── Header ── */}
       <header className="flex items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
@@ -1162,7 +1189,7 @@ export default function AdminBookingsPage() {
           const Icon = k.icon;
           return (
             <button
-              key={k.key}
+              data-static key={k.key}
               type="button"
               onClick={k.onClick}
               aria-pressed={k.active}
@@ -1176,10 +1203,10 @@ export default function AdminBookingsPage() {
                 <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${k.tone}`}><Icon className="h-3.5 w-3.5" /></span>
               </div>
               <p className={`mt-1.5 truncate text-lg font-bold tabular-nums tracking-tight sm:text-xl ${k.valueTone}`}>
-                {k.value}
-                {k.suffix && <span className="text-sm font-semibold text-slate-400">{k.suffix}</span>}
+                {loading && !bookings.length ? <ValuePlaceholder /> : k.value}
+                {(!loading || bookings.length > 0) && k.suffix && <span className="text-sm font-semibold text-slate-400">{k.suffix}</span>}
               </p>
-              <p className="mt-0.5 truncate text-[11px] text-slate-500">{k.sub}</p>
+              <p className="mt-0.5 truncate text-[11px] text-slate-500">{loading && !bookings.length ? <ValuePlaceholder /> : k.sub}</p>
             </button>
           );
         })}
@@ -1371,20 +1398,7 @@ export default function AdminBookingsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
-              {loading &&
-                Array.from({ length: 6 }).map((_, i) => (
-                  <tr key={i} className="h-[88px]">
-                    <td colSpan={6} className="px-4 py-4">
-                      <div className="flex animate-pulse items-center gap-3">
-                        <div className="h-9 w-9 rounded-full bg-slate-200" />
-                        <div className="flex-1 space-y-2">
-                          <div className="h-3.5 w-1/4 rounded bg-slate-200" />
-                          <div className="h-3 w-1/3 rounded bg-slate-100" />
-                        </div>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+              {loading && <BookingRows />}
 
               {!loading &&
                 paginatedBookings.map((booking, rowIndex) => {
@@ -1581,16 +1595,7 @@ export default function AdminBookingsPage() {
 
       {/* ── Phone & tablet cards ── */}
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:hidden">
-        {loading &&
-          Array.from({ length: 4 }).map((_, i) => (
-            <div key={i} className="space-y-3 rounded-2xl border border-slate-200/80 bg-white p-4">
-              <div className="flex animate-pulse items-center gap-3">
-                <div className="h-10 w-10 rounded-full bg-slate-200" />
-                <div className="flex-1 space-y-2"><div className="h-3.5 w-1/2 rounded bg-slate-200" /><div className="h-3 w-1/3 rounded bg-slate-100" /></div>
-              </div>
-              <div className="h-16 animate-pulse rounded-xl bg-slate-100" />
-            </div>
-          ))}
+        {loading && <BookingCards />}
 
         {!loading &&
           paginatedBookings.map((booking, i) => {

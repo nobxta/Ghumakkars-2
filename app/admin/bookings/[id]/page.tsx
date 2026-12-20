@@ -1,5 +1,7 @@
 'use client';
 
+import { BookingDetailSkeleton } from '@/components/admin/PageSkeletons';
+import { AdminPageReveal } from '@/components/admin/AdminPageReveal';
 import { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -18,7 +20,6 @@ import { moneyOf, seatLockBaseOf } from '@/lib/booking-money';
 import { bookingStatusLabel, paymentStatusLabel, bookingStatusChip, paymentStatusChip, MANUAL_STATUSES, effectiveBookingStatus } from '@/lib/booking-status-labels';
 import AdminBookingAddons from '@/components/admin/AdminBookingAddons';
 import AddonsSummary from '@/components/booking/AddonsSummary';
-import { AdminDetailSkeleton } from '@/components/ui/Skeleton';
 
 export default function AdminBookingDetailsPage() {
   const params = useParams();
@@ -410,7 +411,7 @@ export default function AdminBookingDetailsPage() {
   };
 
   if (loading) {
-    return <AdminDetailSkeleton label="Loading booking" />;
+    return <BookingDetailSkeleton />;
   }
 
   if (error && !booking) {
@@ -660,6 +661,7 @@ export default function AdminBookingDetailsPage() {
 
   return (
     <div className="pb-8 tabular-nums print:bg-white print:pt-0 print:pb-0">
+      <AdminPageReveal />
       {/* Print-only header */}
       <div className="hidden print:block max-w-4xl mx-auto px-6 pt-6 pb-4 border-b border-gray-300">
         <div className="flex items-center justify-between">

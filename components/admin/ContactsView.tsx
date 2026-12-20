@@ -1,12 +1,14 @@
 'use client';
 
+import { ValuePlaceholder } from '@/components/admin/SkeletonParts';
+import { ContactsSkeleton } from '@/components/admin/PageSkeletons';
+import { AdminPageReveal } from '@/components/admin/AdminPageReveal';
 import { useEffect, useMemo, useState } from 'react';
 import {
   BookUser, Building2, Bus, Car, Check, Compass, Contact, Copy, ExternalLink, Handshake, Heart, MapPin,
   MessageCircle, Pencil, Phone, Plus, Search, Siren, Star, StickyNote, Store, Trash2, UserCheck, X,
 } from 'lucide-react';
 import { CONTACT_CATEGORIES, phoneDigits, type AdminContact, type ContactCategory } from '@/lib/admin-contacts';
-import { AdminListSkeleton } from '@/components/ui/Skeleton';
 
 export interface TripOption { id: string; title: string; destination?: string | null }
 export type ContactDraft = Omit<AdminContact, 'id' | 'created_at' | 'updated_at'>;
@@ -151,14 +153,12 @@ export default function ContactsView({ contacts, trips, loading, onSave, onDelet
     setFavoritesOnly(false);
   };
 
-  if (loading) {
-    return <AdminListSkeleton label="Loading contacts" stats={0} />;
-  }
 
   const selectClass = 'h-10 rounded-xl border border-[#E7E8EE] bg-white px-3 text-sm text-[#17171C] outline-none transition focus:border-[#8758F6] focus:ring-4 focus:ring-[#8758F6]/10';
 
   return (
-    <div className="-m-4 sm:-m-6 min-h-[calc(100vh-4rem)] bg-[#F7F8FC] p-4 sm:p-8 animate-fade-in-up">
+    <div className="-m-4 sm:-m-6 min-h-[calc(100vh-4rem)] bg-[#F7F8FC] p-4 sm:p-8">
+      {!loading && <AdminPageReveal />}
       {/* Header */}
       <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
@@ -174,7 +174,7 @@ export default function ContactsView({ contacts, trips, loading, onSave, onDelet
         </button>
       </div>
 
-      {contacts.length === 0 ? (
+      {!loading && contacts.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-[#D6D7DE] bg-white px-6 py-16 text-center">
           <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#F1EBFF]">
             <BookUser className="h-7 w-7 text-[#8758F6]" />
@@ -231,9 +231,9 @@ export default function ContactsView({ contacts, trips, loading, onSave, onDelet
 
             <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               <div className="flex w-max gap-2">
-                <FilterChip active={category === 'all'} onClick={() => setCategory('all')} label="All" count={baseFiltered.length} />
+                <FilterChip pending={loading} active={category === 'all'} onClick={() => setCategory('all')} label="All" count={baseFiltered.length} />
                 {CONTACT_CATEGORIES.map((key) => (
-                  <FilterChip
+                  <FilterChip pending={loading}
                     key={key}
                     active={category === key}
                     onClick={() => setCategory(key)}
@@ -247,7 +247,7 @@ export default function ContactsView({ contacts, trips, loading, onSave, onDelet
           </div>
 
           {/* Cards */}
-          {visible.length === 0 ? (
+          {loading ? <ContactsSkeleton dataOnly /> : visible.length === 0 ? (
             <div className="rounded-2xl border border-[#E7E8EE] bg-white px-6 py-14 text-center">
               <Search className="mx-auto mb-3 h-10 w-10 text-[#C6C8D0]" />
               <p className="text-sm text-[#666873]">No contacts match these filters</p>
@@ -271,7 +271,7 @@ export default function ContactsView({ contacts, trips, loading, onSave, onDelet
               ))}
             </ul>
           )}
-          <p className="mt-4 text-xs text-[#8A8C96]">Showing {visible.length} of {contacts.length} contact{contacts.length === 1 ? '' : 's'}</p>
+          <p className="mt-4 text-xs text-[#8A8C96]">{!loading && <>Showing {visible.length} of {contacts.length} contact{contacts.length === 1 ? '' : 's'}</>}</p>
         </>
       )}
 
@@ -304,8 +304,8 @@ export default function ContactsView({ contacts, trips, loading, onSave, onDelet
   );
 }
 
-function FilterChip({ active, onClick, label, count, color }: {
-  active: boolean; onClick: () => void; label: string; count: number; color?: string;
+function FilterChip({ pending, active, onClick, label, count, color }: {
+  pending: boolean; active: boolean; onClick: () => void; label: string; count: number; color?: string;
 }) {
   return (
     <button
@@ -321,7 +321,7 @@ function FilterChip({ active, onClick, label, count, color }: {
     >
       {color && !active && count > 0 && <span className="h-1.5 w-1.5 rounded-full" style={{ background: color }} />}
       {label}
-      <span className={`tabular-nums text-xs ${active ? 'text-white/70' : 'text-[#8A8C96]'}`}>{count}</span>
+      <span className={`tabular-nums text-xs ${active ? 'text-white/70' : 'text-[#8A8C96]'}`}>{pending ? <ValuePlaceholder /> : count}</span>
     </button>
   );
 }

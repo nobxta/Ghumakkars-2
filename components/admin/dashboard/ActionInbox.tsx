@@ -1,6 +1,8 @@
 'use client';
 
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { MosaicReveal } from '@/components/admin/MosaicReveal';
+
+import { Fragment, useLayoutEffect, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAdminLive } from '@/components/admin/live/AdminLiveProvider';
@@ -30,7 +32,7 @@ function Row({ icon, tone, title, meta, actions, selected = false, idx }: { icon
   return (
     <li data-inbox-idx={idx} className={`relative flex items-center gap-3 px-4 py-3 transition-colors sm:py-2.5 ${selected ? 'bg-violet-50/60' : 'hover:bg-slate-50/70'}`}>
       {selected && <span className="absolute inset-y-0 left-0 w-0.5 bg-violet-500" />}
-      <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${tone}`}>{icon}</span>
+      <span className={`hidden h-9 w-9 shrink-0 items-center sm:flex justify-center rounded-xl ${tone}`}>{icon}</span>
       <div className="min-w-0 flex-1">
         <p className="truncate text-[13px] font-medium text-slate-900">{title}</p>
         <p className="mt-0.5 truncate text-[11px] text-slate-500">{meta}</p>
@@ -46,25 +48,22 @@ function Row({ icon, tone, title, meta, actions, selected = false, idx }: { icon
  * departure → under-filled departures → system errors.
  */
 export default function ActionInbox({
-  inbox,
+  inbox, reminded, lastReminder,
   unresolvedErrors,
   onReview,
   onRemind,
 }: {
-  inbox: InboxData;
+  inbox: InboxData; reminded: Record<string, string>; lastReminder: Record<string, string>;
   unresolvedErrors: number;
   onReview: (a: ApprovalItem) => void;
-  onRemind: (bookingIds: string[], label: string) => Promise<void>;
+  onRemind: (bookingIds: string[], label: string) => Promise<string[]>;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [sending, setSending] = useState<string | null>(null);
-  const [reminded, setReminded] = useState<Set<string>>(new Set());
-
   const remind = async (ids: string[], key: string, label: string) => {
     setSending(key);
     try {
       await onRemind(ids, label);
-      setReminded((s) => new Set([...Array.from(s), ...ids]));
     } catch {
       /* the page already showed an error toast */
     } finally {
@@ -93,7 +92,7 @@ export default function ActionInbox({
           selected={sel === at()}
           icon={<Receipt className="h-4 w-4" />}
           tone="bg-amber-50 text-amber-600"
-          title={<>{a.name} paid <span className="tabular-nums">{inr(a.amount)}</span>{a.method ? <span className="font-normal text-slate-500"> via {a.method.toUpperCase()}</span> : null}</>}
+          title={<>{a.name} submitted <span className="tabular-nums">{inr(a.amount)}</span>{a.method ? <span className="font-normal text-slate-500"> via {a.method.toUpperCase()}</span> : null}</>}
           meta={<>{a.trip} · {fmtDay(a.departure)}{a.reference ? <> · <span className="font-mono">{a.reference}</span></> : null} · {timeAgo(a.createdAt)}</>}
           actions={<button onClick={() => onReview(a)} className={`${rowBtn} border-violet-200 bg-violet-50 text-violet-700 hover:border-violet-300 hover:bg-violet-100`}>Review</button>}
         />
@@ -120,7 +119,7 @@ export default function ActionInbox({
   );
 
   inbox.dueSoon.forEach((d) => {
-    const done = reminded.has(d.bookingId);
+    const done = reminded[d.bookingId];
     rows.push({
       key: `d-${d.bookingId}`,
       open: () => router.push(`/admin/bookings/${d.bookingId}`),
@@ -131,16 +130,21 @@ export default function ActionInbox({
           selected={sel === at()}
           icon={<Clock className="h-4 w-4" />}
           tone={d.daysAway <= 2 ? 'bg-rose-50 text-rose-600' : 'bg-orange-50 text-orange-600'}
-          title={<>{d.name} owes <span className="tabular-nums">{inr(d.amount)}</span></>}
-          meta={<>{d.trip} · departs {d.daysAway <= 1 ? daysLabel(d.daysAway).toLowerCase() : `in ${d.daysAway} days`} ({fmtDay(d.departure)}){!d.phone ? ' · no phone' : ''}</>}
+          title={<Link href={'/admin/bookings/' + d.bookingId} className="flex items-center gap-2 hover:text-violet-600">
+            <span className="min-w-0 flex-1 truncate">{d.name}</span>
+            <span className="hidden min-w-0 flex-[2] truncate font-normal text-slate-500 lg:block">{d.trip}</span>
+            <span className={d.daysAway <= 1 ? 'text-rose-600' : 'text-amber-700'}>{daysLabel(d.daysAway)}</span>
+            <strong className="shrink-0 text-right sm:w-24">{inr(d.amount)}</strong>
+          </Link>}
+          meta={<>{lastReminder[d.bookingId] && <span title={new Date(lastReminder[d.bookingId]).toLocaleString('en-IN')}>Reminded {timeAgo(lastReminder[d.bookingId])} · </span>}{fmtDay(d.departure)}<span className="lg:hidden"> · {d.trip}</span>{!d.phone ? ' · no phone' : ''}</>}
           actions={
             <>
               <Link href={`/admin/bookings/${d.bookingId}`} className={`${rowBtn} hidden sm:inline-flex`}>Open</Link>
               <button
-                disabled={!d.phone || done || sending !== null}
+                disabled={!d.phone || !!done || sending !== null}
                 onClick={() => remind([d.bookingId], `d-${d.bookingId}`, d.name)}
                 className={`${rowBtn} ${done ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : ''}`}
-                title={d.phone ? 'Send a WhatsApp balance reminder' : 'No phone number on this booking'}
+                title={done ? 'Sent ' + new Date(done).toLocaleString('en-IN') : d.phone ? 'Send a WhatsApp balance reminder' : 'No phone number on this booking'}
               >
                 {sending === `d-${d.bookingId}` ? <Loader2 className="h-3 w-3 animate-spin" /> : done ? <CheckCircle2 className="h-3 w-3" /> : <Send className="h-3 w-3" />}
                 {done ? 'Sent' : 'Remind'}
@@ -188,11 +192,28 @@ export default function ActionInbox({
     });
 
   // Keyboard: J/K move, Enter opens, A reviews a payment, R sends a reminder.
+  // Shift surviving rows into the gap left by resolved payments.
+  const positions = useRef(new Map<string, number>());
+  const order = rows.slice(0, expanded ? rows.length : COLLAPSED_ROWS).map(row => row.key).join('|');
+  useLayoutEffect(() => {
+    const previous = positions.current;
+    positions.current = new Map();
+    const keys = order.split('|');
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    Array.from(listRef.current?.children || []).forEach((node, i) => {
+      const top = node.getBoundingClientRect().top;
+      const before = previous.get(keys[i]);
+      positions.current.set(keys[i], top);
+      if (!reduce && before !== undefined && before !== top && Math.abs(before - top) < 400) {
+        node.animate([{ transform: 'translateY(' + (before - top) + 'px)' }, { transform: 'none' }], { duration: 240, easing: 'ease-out' });
+      }
+    });
+  }, [order]);
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (overlayOpen || e.metaKey || e.ctrlKey || e.altKey || isTypingTarget(e.target)) return;
+      if (e.defaultPrevented || (e.repeat && e.key.toLowerCase() === 'r') || (e.target instanceof Element && e.target.closest('button,a,select')) || overlayOpen || e.metaKey || e.ctrlKey || e.altKey || isTypingTarget(e.target)) return;
       const list = rowsRef.current;
       if (list.length === 0) return;
       const k = e.key.toLowerCase();
@@ -224,7 +245,8 @@ export default function ActionInbox({
   // Nothing waiting → one quiet line instead of an empty card.
   if (rows.length === 0) {
     return (
-      <div className="flex items-center gap-3 rounded-2xl border border-emerald-200/70 bg-emerald-50/60 px-4 py-3 text-sm text-emerald-800">
+      <div className="relative flex items-center gap-3 rounded-2xl border border-emerald-200/70 bg-emerald-50/60 px-4 py-3 text-sm text-emerald-800">
+        <MosaicReveal />
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-600"><CheckCircle2 className="h-4 w-4" /></span>
         <p className="min-w-0"><span className="font-semibold">All clear</span>
         <span className="block text-xs text-emerald-700/80 sm:inline sm:text-sm"><span className="hidden sm:inline"> — </span>no payments to review, no balances due this week.</span></p>
@@ -232,12 +254,13 @@ export default function ActionInbox({
     );
   }
 
-  const pendingDueIds = inbox.dueSoon.filter((d) => d.phone && !reminded.has(d.bookingId)).map((d) => d.bookingId);
+  const pendingDueIds = inbox.dueSoon.filter((d) => d.phone && !reminded[d.bookingId]).map((d) => d.bookingId);
+  const dueTotal = inbox.dueSoon.reduce((sum, item) => sum + item.amount, 0);
   const shown = expanded ? rows : rows.slice(0, COLLAPSED_ROWS);
   const counts = [
     inbox.approvals.length && `${inbox.approvals.length} to review`,
     inbox.cashPending.length && `${inbox.cashPending.length} cash`,
-    inbox.dueSoon.length && `${inbox.dueSoon.length} due soon`,
+
   ].filter(Boolean);
 
   return (
@@ -247,7 +270,7 @@ export default function ActionInbox({
         <h2 className="text-sm font-semibold text-slate-900">Needs your attention</h2>
         <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold tabular-nums text-amber-700">{rows.length}</span>
         {counts.length > 0 && <span className="hidden text-[11px] text-slate-400 sm:inline">{counts.join(' · ')}</span>}
-        <span className="hidden text-[11px] text-slate-300 xl:inline">· <kbd className="font-sans">J</kbd>/<kbd className="font-sans">K</kbd> to move</span>
+        {dueTotal > 0 && <span className="text-xs font-semibold text-amber-700">{inr(dueTotal)} due · departures within 7 days</span>}
         <div className="ml-auto flex items-center gap-2">
           {pendingDueIds.length > 1 && (
             <button

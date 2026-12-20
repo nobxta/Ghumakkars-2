@@ -1,12 +1,13 @@
 'use client';
 
+import { PartnerDetailSkeleton } from '@/components/admin/PageSkeletons';
+import { AdminPageReveal } from '@/components/admin/AdminPageReveal';
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import {
   ArrowLeft, Archive, Check, ChevronRight, IndianRupee, MessageCircle, Pencil, Phone, Trash2, X,
 } from 'lucide-react';
-import { Bone } from '@/components/ui/Skeleton';
 import PartnerForm, { partnerToInput, type PartnerInput } from '@/components/admin/partners/PartnerForm';
 import { partnerMoneyOf, PARTNER_SETTLEMENT_METHODS } from '@/lib/partner-money';
 
@@ -64,15 +65,7 @@ export default function AdminPartnerDetailPage() {
   const shown = rows.filter(({ m }: any) =>
     filter === 'all' ? true : filter === 'open' ? m.state === 'we_owe' || m.state === 'they_owe' : m.state === filter);
 
-  if (loading) {
-    return (
-      <div className="space-y-4">
-        <Bone className="h-8 w-56" />
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">{[0, 1, 2, 3].map((i) => <Bone key={i} className="h-20" />)}</div>
-        <Bone className="h-64 w-full" />
-      </div>
-    );
-  }
+  if (loading) return <PartnerDetailSkeleton />;
   if (error || !data) {
     return (
       <div className="py-16 text-center">
@@ -152,6 +145,7 @@ export default function AdminPartnerDetailPage() {
 
   return (
     <div className="space-y-4 tabular-nums">
+      <AdminPageReveal />
       {/* Header */}
       <div className="flex flex-wrap items-center gap-3">
         <Link href="/admin/partners" className="p-1.5 -ml-1.5 rounded-lg text-gray-600 hover:bg-gray-100" aria-label="Back to partners"><ArrowLeft className="h-5 w-5" /></Link>

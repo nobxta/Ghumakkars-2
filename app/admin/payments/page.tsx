@@ -1,5 +1,6 @@
 'use client';
 
+import { AdminPageReveal } from '@/components/admin/AdminPageReveal';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Bone } from '@/components/ui/Skeleton';
@@ -429,6 +430,7 @@ export default function AdminPaymentsPage() {
 
   return (
     <div>
+      {(tab !== 'payments' || !loading) && <AdminPageReveal key={tab} />}
       <div className="max-w-7xl mx-auto">
         <div className="mb-4 sm:mb-5">
           <Link href="/admin" className="inline-flex items-center text-purple-700 hover:text-purple-900 text-xs sm:text-sm font-medium mb-1.5">

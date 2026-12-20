@@ -1,5 +1,7 @@
 'use client';
 
+import { UserDetailSkeleton } from '@/components/admin/PageSkeletons';
+import { AdminPageReveal } from '@/components/admin/AdminPageReveal';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -915,41 +917,7 @@ export default function AdminUserDetailsPage() {
     return { confirmed, cancelled, paid, pendingDue, remainingPaymentCount: getBookingsWithRemainingPayment().length };
   }, [bookings]);
 
-  if (loading) {
-    // Same shape as the real page, so nothing jumps when data arrives.
-    return (
-      <div className={pageShell}>
-        <PageStyles />
-        <div className="mx-auto max-w-[1280px] px-3 pb-8 pt-3 sm:px-6 sm:pt-5 lg:px-8" aria-busy="true" aria-label="Loading user">
-          <div className="ud-skel mb-3 h-9 w-24 rounded-xl sm:mb-4" />
-          <div className={`${cardCls} mb-4 overflow-hidden`}>
-            <div className="ud-skel h-24 sm:h-28" />
-            <div className="flex flex-col items-center gap-3 px-5 pb-6 sm:flex-row sm:items-start sm:gap-5 sm:px-6">
-              <div className="-mt-12 h-24 w-24 shrink-0 rounded-full border-4 border-white bg-[#ECEDF2] sm:rounded-[28px]" />
-              <div className="w-full space-y-2.5 sm:pt-4">
-                <div className="ud-skel mx-auto h-6 w-44 rounded-lg sm:mx-0" />
-                <div className="ud-skel mx-auto h-4 w-64 max-w-full rounded-lg sm:mx-0" />
-              </div>
-            </div>
-          </div>
-          <div className={`${cardCls} mb-4 grid grid-cols-2 gap-px overflow-hidden bg-[#EEF0F4] lg:grid-cols-4`}>
-            {[0, 1, 2, 3].map((item) => (
-              <div key={item} className="space-y-2.5 bg-white p-4 sm:p-5">
-                <div className="ud-skel h-8 w-8 rounded-[10px]" />
-                <div className="ud-skel h-5 w-20 rounded-md" />
-                <div className="ud-skel h-3 w-16 rounded-md" />
-              </div>
-            ))}
-          </div>
-          <div className="ud-skel mb-4 h-12 rounded-2xl" />
-          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-5">
-            <div className={`${cardCls} h-80`} />
-            <div className={`${cardCls} hidden h-80 lg:block`} />
-          </div>
-        </div>
-      </div>
-    );
-  }
+  if (loading) return <UserDetailSkeleton />;
 
   if (error && !user) {
     return (
@@ -1031,6 +999,7 @@ export default function AdminUserDetailsPage() {
 
   return (
     <div className={pageShell}>
+      <AdminPageReveal />
       <PageStyles />
       <div className="mx-auto max-w-[1280px] px-3 pb-10 pt-3 sm:px-6 sm:pt-5 lg:px-8">
         <Link href="/admin/users" className="group mb-3 inline-flex h-9 items-center gap-1.5 rounded-xl pl-1.5 pr-3 text-sm font-medium text-[#4F5260] transition hover:bg-white hover:text-[#8758F6] hover:shadow-sm sm:mb-4">

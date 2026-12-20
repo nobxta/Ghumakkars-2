@@ -40,7 +40,7 @@ export default function AdminPanelLayout({
   // "[" toggles the sidebar (ignored while typing in a field).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== '[' || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.repeat || e.key !== '[' || e.metaKey || e.ctrlKey || e.altKey) return;
       const el = e.target as HTMLElement | null;
       if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
       toggleCollapsed();
@@ -48,6 +48,8 @@ export default function AdminPanelLayout({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [toggleCollapsed]);
+
+  const closeSidebar = useCallback(() => setSidebarOpen(false), []);
 
   // Close the mobile drawer whenever the route changes.
   useEffect(() => setSidebarOpen(false), [pathname]);
@@ -59,13 +61,13 @@ export default function AdminPanelLayout({
     <div className="gk-admin min-h-screen bg-[#F8F9FB] text-slate-900 font-sans antialiased">
       <AdminSidebar
         isOpen={sidebarOpen}
-        onClose={() => setSidebarOpen(false)}
+        onClose={closeSidebar}
         isCollapsed={sidebarCollapsed}
         onToggleCollapse={toggleCollapsed}
       />
       <AdminNavbar onMenuToggle={() => setSidebarOpen(true)} isCollapsed={sidebarCollapsed} />
       <main
-        className={`pt-14 pb-16 md:pt-16 md:pb-8 min-h-screen transition-[margin] duration-200 ease-out ${
+        className={`pt-14 pb-16 md:pt-16 md:pb-8 min-h-screen admin-shell-motion transition-[margin] ${
           sidebarCollapsed ? 'md:ml-[72px]' : 'md:ml-64'
         }`}
       >

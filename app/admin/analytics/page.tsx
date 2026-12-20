@@ -1,8 +1,10 @@
 'use client';
 
+import { AnalyticsSkeleton } from '@/components/admin/PageSkeletons';
+import { AdminPageReveal } from '@/components/admin/AdminPageReveal';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BarChart3, RefreshCw, Download, Printer, GitCompare, X, LayoutDashboard, IndianRupee, MapPin, Users, Lightbulb, CalendarDays, Timer,
+  SlidersHorizontal, BarChart3, RefreshCw, Download, Printer, GitCompare, X, LayoutDashboard, IndianRupee, MapPin, Users, Lightbulb, CalendarDays, Timer,
 } from 'lucide-react';
 import {
   type Feed, type Granularity, type Range, scoped, kpis, previousRange, autoGranularity, startOfTodayIST, istMidnight,
@@ -46,6 +48,7 @@ export default function AdminAnalyticsPage() {
   const [tripId, setTripId] = useState<string>('all');
   const [includePartner, setIncludePartner] = useState(true);
   const [autoRefresh, setAutoRefresh] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const hydrated = useRef(false);
 
   // ── URL state (shareable / survives reload) ──
@@ -175,8 +178,7 @@ export default function AdminAnalyticsPage() {
   };
 
   // ── loading / error ──
-  if (!feed && loading) return <AnalyticsSkeleton />;
-  if (!feed) {
+  if (!feed && !loading) {
     return (
       <div className="flex min-h-[50vh] flex-col items-center justify-center gap-3 text-center">
         <BarChart3 className="h-10 w-10 text-slate-300" />
@@ -188,75 +190,90 @@ export default function AdminAnalyticsPage() {
 
   const ctx: Ctx | null = d && cur && prev ? { d, r: range, prevR, g, compare: compareOn, cur, prev, onTrip } : null;
   const fmt = (x: Date) => x.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
+  const chooseRange = (v: Preset) => {
+    setPreset(v);
+    if (v === 'custom' && !customFrom) {
+      setCustomTo(dateInputToday());
+      setCustomFrom(new Date(Date.now() + 330 * 60000 - 29 * DAY).toISOString().slice(0, 10));
+    }
+  };
   const liveCount = d ? d.bookings.filter((b) => isLive(b) && within(b.createdAt, range)).length : 0;
 
   return (
-    <div className="an-root space-y-4 tabular-nums">
+    <div className="an-root space-y-2.5 tabular-nums">
+      {feed && <AdminPageReveal />}
       {/* Header */}
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="an-header flex items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-purple-600 via-fuchsia-600 to-orange-500 text-white shadow-[0_8px_20px_-8px_rgba(147,51,234,0.7)]"><BarChart3 className="h-4.5 w-4.5" /></span>
-            <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl md:text-3xl">Analytics</h1>
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-purple-600 via-fuchsia-600 to-orange-500 text-white shadow-[0_8px_20px_-8px_rgba(147,51,234,0.7)]"><BarChart3 className="h-4.5 w-4.5" /></span>
+            <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">Analytics</h1>
           </div>
-          <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-slate-500">
+          <p className="an-period mt-1 flex flex-wrap items-center gap-x-2 text-xs text-slate-500">
             <span className="inline-flex items-center gap-1"><CalendarDays className="h-3.5 w-3.5" />{fmt(range.from)} – {fmt(range.to)}</span>
             {compareOn && <span className="text-slate-400">vs {fmt(prevR.from)} – {fmt(prevR.to)}</span>}
             <span className="text-slate-300">·</span>
-            <span>Updated {new Date(feed.generatedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })} IST</span>
+            {feed ? <span>Updated {new Date(feed.generatedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })} IST</span> : <span>Loading metrics…</span>}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-1.5 print:hidden">
-          <IconBtn title="Refresh data (R)" onClick={load} disabled={loading}><RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /><span className="hidden sm:inline">Refresh</span></IconBtn>
+        <div className="an-actions flex shrink-0 items-center gap-1 print:hidden">
+          <IconBtn title="Refresh data (R)" onClick={load} disabled={loading}><RefreshCw className={`h-3.5 w-3.5 ${loading ? 'motion-safe:animate-spin' : ''}`} /><span className="hidden sm:inline">Refresh</span></IconBtn>
           <IconBtn title="Auto-refresh every 5 minutes" onClick={() => setAutoRefresh((v) => !v)} active={autoRefresh}><Timer className="h-3.5 w-3.5" /><span className="hidden sm:inline">Auto</span></IconBtn>
-          <IconBtn title="Export this tab as CSV" onClick={exportCsv}><Download className="h-3.5 w-3.5" /><span className="hidden sm:inline">CSV</span></IconBtn>
+          <IconBtn title="Export this tab as CSV" disabled={!feed} onClick={exportCsv}><Download className="h-3.5 w-3.5" /><span className="hidden sm:inline">CSV</span></IconBtn>
           <IconBtn title="Print / save as PDF" onClick={() => window.print()}><Printer className="h-3.5 w-3.5" /><span className="hidden sm:inline">Print</span></IconBtn>
         </div>
       </div>
 
-      {/* Sticky filter bar */}
-      <div className="an-toolbar sticky top-14 z-30 -mx-3 border-y border-slate-200/70 bg-[#F8F9FB]/85 px-3 py-2.5 backdrop-blur-md sm:mx-0 sm:rounded-2xl sm:border sm:bg-white/80 sm:px-3 md:top-16 print:static print:border-0">
-        <div className="flex flex-wrap items-center gap-2">
-          <Segmented ariaLabel="Date range" value={preset} onChange={(v) => { setPreset(v); if (v === 'custom' && !customFrom) { const t = dateInputToday(); setCustomTo(t); setCustomFrom(new Date(Date.now() + 330 * 60000 - 29 * DAY).toISOString().slice(0, 10)); } }} options={PRESETS.map((p) => ({ value: p.value, label: p.label, title: p.title }))} />
-          {preset === 'custom' && (
-            <div className="flex items-center gap-1.5">
-              <input type="date" aria-label="From date" value={customFrom} max={customTo || undefined} onChange={(e) => setCustomFrom(e.target.value)} className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-900 focus:border-purple-300 focus:outline-none focus:ring-2 focus:ring-purple-100" />
-              <span className="text-xs text-slate-400">→</span>
-              <input type="date" aria-label="To date" value={customTo} min={customFrom || undefined} onChange={(e) => setCustomTo(e.target.value)} className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-900 focus:border-purple-300 focus:outline-none focus:ring-2 focus:ring-purple-100" />
-            </div>
-          )}
-          <div className="hidden h-6 w-px bg-slate-200 md:block" />
-          <Segmented ariaLabel="Granularity" size="xs" value={gran} onChange={setGran} options={[
-            { value: 'auto', label: `Auto${gran === 'auto' ? ` · ${g[0].toUpperCase()}${g.slice(1)}` : ''}` }, { value: 'day', label: 'Day' }, { value: 'week', label: 'Week' }, { value: 'month', label: 'Month' },
-          ]} />
-          <button type="button" onClick={() => setCompare((v) => !v)} disabled={preset === 'all'} aria-pressed={compareOn} title="Compare with previous period (C)"
-            className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors disabled:opacity-40 ${compareOn ? 'border-purple-200 bg-purple-50 text-purple-700' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}>
-            <GitCompare className="h-3.5 w-3.5" />Compare
+      <div className="an-toolbar sticky top-14 z-30 rounded-xl border border-slate-200/70 bg-white/95 p-1.5 shadow-sm backdrop-blur-md md:top-16 print:hidden">
+        <div className="an-controls flex items-center gap-1.5">
+          <div className="an-presets min-w-0">
+            <Segmented ariaLabel="Date range" value={preset} onChange={chooseRange} options={PRESETS} />
+          </div>
+          <select aria-label="Date range" value={preset} onChange={e => chooseRange(e.target.value as Preset)}
+            className="an-range h-8 rounded-lg border border-slate-200 bg-white px-1.5 text-xs font-semibold text-slate-800">
+            {PRESETS.map(p => <option key={p.value} value={p.value}>{p.label}</option>)}
+          </select>
+          <select aria-label="Filter by trip" value={tripId} onChange={(e) => setTripId(e.target.value)}
+            className="an-trip h-8 min-w-0 truncate rounded-lg border border-slate-200 bg-white px-2 text-xs font-medium text-slate-700 focus:border-purple-300 focus:outline-none focus:ring-2 focus:ring-purple-100">
+            <option value="all">All trips</option>
+            {feed?.trips.slice().sort((a, b) => a.title.localeCompare(b.title)).map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
+          </select>
+          <button type="button" aria-expanded={expanded} aria-controls="analytics-options" aria-label="Filters"
+            onClick={() => setExpanded(v => !v)}
+            className="an-more inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-700 aria-expanded:bg-purple-50 aria-expanded:text-purple-700">
+            <SlidersHorizontal className="h-3.5 w-3.5" /> Filters
+            {(gran !== 'auto' || !includePartner || !compare) && <span className="h-1.5 w-1.5 rounded-full bg-purple-500" />}
           </button>
-          <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2">
-            <select aria-label="Filter by trip" value={tripId} onChange={(e) => setTripId(e.target.value)}
-              className="h-8 max-w-[220px] truncate rounded-lg border border-slate-200 bg-white px-2 text-xs font-medium text-slate-700 focus:border-purple-300 focus:outline-none focus:ring-2 focus:ring-purple-100">
-              <option value="all">All trips</option>
-              {feed.trips.slice().sort((a, b) => a.title.localeCompare(b.title)).map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
+          <div id="analytics-options" data-open={expanded} className="an-options flex items-center gap-2">
+            <select aria-label="Granularity" value={gran} onChange={e => setGran(e.target.value as typeof gran)}
+              className="h-8 rounded-lg border border-slate-200 bg-white px-1.5 text-xs font-medium text-slate-700">
+              <option value="auto">{gran === 'auto' ? `Auto · ${g}` : 'Auto'}</option>
+              <option value="day">Day</option><option value="week">Week</option><option value="month">Month</option>
             </select>
-            <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-slate-600" title="Include referred (partner) bookings in booking counts">
+            <button type="button" onClick={() => setCompare((v) => !v)} disabled={preset === 'all'} aria-pressed={compareOn} title="Compare with previous period (C)"
+              className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold motion-safe:transition active:scale-95 disabled:opacity-40 ${compareOn ? 'border-purple-200 bg-purple-50 text-purple-700' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}>
+              <GitCompare className="h-3.5 w-3.5" />Compare
+            </button>
+            <label className="inline-flex h-8 cursor-pointer whitespace-nowrap rounded-md focus-within:ring-2 focus-within:ring-purple-400 items-center gap-1.5 text-xs font-medium text-slate-600" title="Include referred (partner) bookings in booking counts">
               <span className={`relative h-4 w-7 rounded-full transition-colors ${includePartner ? 'bg-purple-600' : 'bg-slate-300'}`}>
-                <span className={`absolute top-0.5 h-3 w-3 rounded-full bg-white shadow transition-transform ${includePartner ? 'translate-x-3.5' : 'translate-x-0.5'}`} />
+                <span className={`absolute left-0 top-0.5 h-3 w-3 rounded-full bg-white shadow motion-safe:transition-transform ${includePartner ? 'translate-x-3.5' : 'translate-x-0.5'}`} />
               </span>
               <input type="checkbox" className="sr-only" checked={includePartner} onChange={(e) => setIncludePartner(e.target.checked)} />
               Partner bookings
             </label>
           </div>
         </div>
-        {trip && (
-          <div className="mt-2 flex items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-purple-600 py-1 pl-2.5 pr-1 text-[11px] font-semibold text-white">
-              <MapPin className="h-3 w-3" />{trip.title}
-              <button type="button" onClick={() => setTripId('all')} className="rounded-full p-0.5 hover:bg-white/20" aria-label="Clear trip filter"><X className="h-3 w-3" /></button>
-            </span>
-            <span className="text-[11px] text-slate-500">Revenue, bookings and trip charts are filtered · user metrics stay site-wide</span>
+        {preset === 'custom' && (
+          <div className="an-dates flex items-center gap-1.5">
+            <input type="date" aria-label="From date" value={customFrom} max={customTo || undefined} onChange={(e) => setCustomFrom(e.target.value)} className="h-8 min-w-0 rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-900 focus:border-purple-300 focus:outline-none focus:ring-2 focus:ring-purple-100" />
+            <span className="text-xs text-slate-400">→</span>
+            <input type="date" aria-label="To date" value={customTo} min={customFrom || undefined} onChange={(e) => setCustomTo(e.target.value)} className="h-8 min-w-0 rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-900 focus:border-purple-300 focus:outline-none focus:ring-2 focus:ring-purple-100" />
           </div>
         )}
+        {trip && <div className="mt-1.5 flex min-w-0 items-center gap-2 text-[11px] text-slate-500">
+          <button type="button" onClick={() => setTripId('all')} className="inline-flex shrink-0 items-center gap-1 rounded-full bg-purple-50 px-2 py-1 font-semibold text-purple-700" aria-label="Clear trip filter"><X className="h-3 w-3" />Clear trip</button>
+          User metrics cover all trips
+        </div>}
       </div>
 
       {/* Tabs */}
@@ -265,36 +282,24 @@ export default function AdminAnalyticsPage() {
           const on = t.value === tab;
           return (
             <button key={t.value} role="tab" aria-selected={on} type="button" onClick={() => setTab(t.value)} title={`${t.label} (${i + 1})`}
-              className={`relative inline-flex shrink-0 items-center gap-1.5 px-3 pb-2.5 pt-1.5 text-sm font-semibold transition-colors ${on ? 'text-purple-700' : 'text-slate-500 hover:text-slate-800'}`}>
+              className={`relative inline-flex shrink-0 items-center gap-1.5 px-2.5 pb-2 pt-1 text-[13px] font-semibold transition-colors ${on ? 'text-purple-700' : 'text-slate-500 hover:text-slate-800'}`}>
               <t.Icon className="h-4 w-4" />{t.label}
               {t.value === 'insights' && ctx && <span className="rounded-full bg-orange-100 px-1.5 text-[10px] font-bold text-orange-700">new</span>}
               <span className={`absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-gradient-to-r from-purple-600 to-fuchsia-500 transition-opacity ${on ? 'opacity-100' : 'opacity-0'}`} />
             </button>
           );
         })}
-        <span className="ml-auto hidden shrink-0 items-center pb-2 text-[11px] text-slate-400 lg:inline-flex">{liveCount} bookings in range · keys 1–5, R, C</span>
+        <span className="ml-auto hidden shrink-0 items-center pb-2 text-[11px] text-slate-400 lg:inline-flex">{feed ? liveCount + ' bookings in range' : 'Loading bookings'} · keys 1–5, R, C</span>
       </nav>
 
-      <div key={tab} className={`an-panel transition-opacity duration-200 ${loading ? 'opacity-60' : ''}`} role="tabpanel">
+      <div key={tab} aria-busy={loading} className="an-panel" role="tabpanel">
+        {!feed && <AnalyticsSkeleton dataOnly tab={tab} />}
         {ctx && tab === 'overview' && <OverviewTab {...ctx} />}
         {ctx && tab === 'revenue' && <RevenueTab {...ctx} />}
         {ctx && tab === 'trips' && <TripsTab {...ctx} />}
         {ctx && tab === 'customers' && <CustomersTab {...ctx} />}
         {ctx && tab === 'insights' && <InsightsTab {...ctx} />}
       </div>
-    </div>
-  );
-}
-
-function AnalyticsSkeleton() {
-  const b = 'animate-pulse rounded-2xl bg-slate-200/60';
-  return (
-    <div className="space-y-4" aria-busy="true" aria-label="Loading analytics">
-      <div className={`${b} h-10 w-56`} />
-      <div className={`${b} h-12 w-full`} />
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">{Array.from({ length: 8 }, (_, i) => <div key={i} className={`${b} h-[128px]`} />)}</div>
-      <div className={`${b} h-[340px]`} />
-      <div className="grid gap-4 lg:grid-cols-2"><div className={`${b} h-64`} /><div className={`${b} h-64`} /></div>
     </div>
   );
 }

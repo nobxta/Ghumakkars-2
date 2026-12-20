@@ -1,5 +1,8 @@
 'use client';
 
+import { MosaicReveal } from '@/components/admin/MosaicReveal';
+import { useCurvePath } from './Motion';
+
 /** ₹12,34,567 — full amount (Indian grouping). */
 export const inr = (n: number) => `₹${Math.round(n || 0).toLocaleString('en-IN')}`;
 
@@ -39,7 +42,7 @@ export const daysLabel = (n: number) => (n <= 0 ? 'Today' : n === 1 ? 'Tomorrow'
 
 /** Card shell — the one surface style used across the dashboard. */
 export function Card({ className = '', children }: { className?: string; children: React.ReactNode }) {
-  return <section className={`rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] ${className}`}>{children}</section>;
+  return <section className={`relative rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] ${className}`}><MosaicReveal />{children}</section>;
 }
 
 export function CardHeader({
@@ -79,11 +82,11 @@ export function Delta({ cur, prev, invert = false }: { cur: number; prev: number
 
 /** Tiny area sparkline. Renders nothing for fewer than 2 points. */
 export function Sparkline({ values, color = '#7C3AED', height = 28 }: { values: number[]; color?: string; height?: number }) {
-  if (values.length < 2) return <div style={{ height }} />;
+
   const max = Math.max(...values, 1);
   const w = 100;
-  const pts = values.map((v, i) => [(i / (values.length - 1)) * w, height - 2 - (v / max) * (height - 4)] as const);
-  const line = pts.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(' ');
+  const { d, moving } = useCurvePath(values.map(v => height - 2 - (v / max) * (height - 4)), w, height - 2);
+  if (values.length < 2 && !moving) return <div style={{ height }} />;
   const id = `sg${color.replace('#', '')}`;
   return (
     <svg viewBox={`0 0 ${w} ${height}`} preserveAspectRatio="none" className="block w-full" style={{ height }} aria-hidden="true">
@@ -93,8 +96,8 @@ export function Sparkline({ values, color = '#7C3AED', height = 28 }: { values: 
           <stop offset="100%" stopColor={color} stopOpacity="0" />
         </linearGradient>
       </defs>
-      <polygon points={`0,${height} ${line} ${w},${height}`} fill={`url(#${id})`} />
-      <polyline points={line} fill="none" stroke={color} strokeWidth="1.5" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
+      <path d={`${d} L${w},${height} L0,${height} Z`} fill={`url(#${id})`} />
+      <path d={d} fill="none" stroke={color} strokeWidth="1.5" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
     </svg>
   );
 }

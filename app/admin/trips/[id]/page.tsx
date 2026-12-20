@@ -1,5 +1,7 @@
 'use client';
 
+import { TripDetailSkeleton } from '@/components/admin/PageSkeletons';
+import { AdminPageReveal } from '@/components/admin/AdminPageReveal';
 import { useState, useEffect, useRef, Fragment } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -29,7 +31,6 @@ import { tripDepartures, scheduleLabel, formatDeparture, toDateString } from '@/
 import { moneyOf } from '@/lib/booking-money';
 import { isPartnerBooking, partnerMoneyOf } from '@/lib/partner-money';
 import OfflineBookingForm from '@/components/admin/OfflineBookingForm';
-import { AdminDetailSkeleton } from '@/components/ui/Skeleton';
 
 // Byte-order mark so Excel opens UTF-8 CSVs correctly (otherwise ₹ shows as â‚¹).
 const BOM = '\uFEFF';
@@ -914,7 +915,7 @@ export default function AdminTripDetailsPage() {
   };
 
   if (loading) {
-    return <AdminDetailSkeleton label="Loading trip" />;
+    return <TripDetailSkeleton />;
   }
 
   if (error && !trip) {
@@ -942,6 +943,7 @@ export default function AdminTripDetailsPage() {
 
   return (
     <div>
+      <AdminPageReveal />
       <div className="max-w-[1600px] mx-auto">
         {/* Header */}
         <div className="mb-6">

@@ -1,13 +1,233 @@
-@keyframes dashRise {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: none; }
+.pill {
+  position: absolute;
+  inset: .25rem auto .25rem .25rem;
+  width: calc((100% - .5rem) / 5);
+  border-radius: .5rem;
+  background: white;
+  box-shadow: 0 0 0 1px #e2e8f0cc, 0 2px 4px #0f172a0d;
+  pointer-events: none;
 }
 
-/* Cards ease in one after another on first paint. */
-.rise {
-  animation: dashRise 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+:global(html[data-admin-theme="dark"]) .pill {
+  background: #090e16;
+  box-shadow: 0 0 0 1px #48556b, 0 2px 4px #0004;
 }
 
+.pill ~ button:focus-visible {
+  outline: 2px solid #9671f9;
+  outline-offset: 1px;
+}
+
+.dashboard [aria-busy="true"] .tile {
+  --pending: 1;
+}
+
+.tile::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  background: linear-gradient(90deg, transparent, var(--accent, #8b5cf6), transparent) center / 45% 100% no-repeat;
+  opacity: var(--pending, 0);
+  pointer-events: none;
+}
+
+@keyframes scan {
+  from { background-position: -85% center; }
+  to { background-position: 185% center; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pill {
+    transition: transform 280ms cubic-bezier(.22, 1, .36, 1);
+  }
+
+  .dashboard [aria-busy="true"] .tile::after {
+    animation: scan 1.1s ease-in-out infinite;
+  }
+}
+.refresh {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  color: #5b21b6;
+  background: #f4f0ff;
+  box-shadow: inset 0 0 0 1px #8b5cf633;
+}
+.refresh:focus-visible { outline: 2px solid #9573f7; outline-offset: 2px; }
+.refresh:disabled { cursor: not-allowed; opacity: .55; }
+.refresh[data-state="busy"] { cursor: progress; opacity: 1; }
+.refresh[data-state="done"] { color: #047857; background: #d1fae5; box-shadow: inset 0 0 0 1px #10b98145; }
+.refresh[data-state="error"] { color: #be123c; background: #ffe4e6; }
+.success { color: #047857; font-weight: 600; }
+:global(html[data-admin-theme="dark"]) .refresh { background: #28203f; color: #c4b5fd; }
+:global(html[data-admin-theme="dark"]) .refresh[data-state="done"] { background: #10352e; color: #6ee7b7; }
+:global(html[data-admin-theme="dark"]) .success { color: #6ee7b7; }
+:global(html[data-admin-theme="dark"]) .refresh[data-state="error"] { background: #411e2b; color: #fda4af; }
+@media (pointer: coarse) {
+  .refresh { width: 40px; height: 40px; }
+}
+@keyframes turn { to { transform: rotate(360deg); } }
+@keyframes checkIn {
+  from { opacity: .4; transform: scale(.7); }
+  65% { transform: scale(1.12); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes appear {
+  from { opacity: .35; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .refresh { transition: background-color 180ms, color 180ms, box-shadow 180ms, transform 160ms; }
+  .refresh svg { transition: transform 260ms ease; }
+  .refresh[data-state="busy"] svg { animation: turn .85s linear infinite; }
+  .refresh[data-state="done"] svg { animation: checkIn .32s ease-out; }
+  .refresh:enabled:active { transform: scale(.93); }
+  .success, .dates, .dashboard [role="alert"] { animation: appear .23s ease-out; }
+  .dashboard section { transition: border-color .2s, box-shadow .2s; }
+  .dashboard button:enabled { transition-property: background-color, color, border-color, box-shadow, transform; transition-duration: .18s; }
+  .dashboard button:enabled:active { transform: scale(.97); }
+  .dashboard circle { transition: stroke-dasharray .55s ease, stroke-dashoffset .55s ease; }
+  .dashboard [data-audience-bar] { transition: height .5s ease, opacity .3s ease, background-color .2s; }
+  .tile::after { transition: opacity .18s; }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .refresh[data-state="idle"]:hover svg { transform: rotate(40deg); }
+  .refresh:hover { box-shadow: inset 0 0 0 1px #8b5cf67a, 0 3px 9px #7541f51a; }
+  .dashboard .tile:hover { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+}
 @media (prefers-reduced-motion: reduce) {
-  .rise { animation: none; }
+  .dashboard *, .dashboard *::after { transition: none !important; animation: none !important; }
+}
+.quick {
+  position: relative;
+  display: flex;
+  align-items: center;
+  align-self: flex-start;
+  color: #8b5cf6;
+  border-radius: 11px;
+  background: rgb(139 92 246 / 10%);
+  opacity: .76;
+  transition: opacity 180ms ease;
+}
+.quick[data-open="true"], .quick:focus-within { opacity: 1; z-index: 15; }
+.quick :is(a, button) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  width: 33px;
+  border-radius: 9px;
+  transition: background-color 160ms ease;
+}
+.quick :is(a, button):is(:hover,:focus-visible) { background: rgb(139 92 246 / 16%); }
+.quick > button:last-of-type { width: 23px; }
+.quick > button:last-of-type svg { transition: transform 220ms ease; }
+.quick[data-open="true"] > button:last-of-type svg { transform: rotate(180deg); }
+.quickMenu {
+  position: absolute;
+  right: 0;
+  top: 100%;
+  padding-top: 6px;
+  width: 164px;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(-6px);
+  transition: opacity 160ms, transform 200ms ease-out, visibility 0s 200ms;
+}
+.quick[data-open="true"] .quickMenu {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: none;
+  transition-delay: 0s;
+}
+.quick .quickMenu a {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 9px;
+  padding-inline: 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+@media (prefers-reduced-motion: reduce) {
+  .quick, .quick *, .quick > button:last-of-type svg { transition: none; }
+}
+
+.dashboard {
+  --dash-brand: #7541dd;
+  --dash-success: #059669;
+  --dash-track: #eef1f6;
+  --dash-heat-0: #edf0f5;
+  --dash-heat-1: #ddd1ff;
+  --dash-heat-2: #b399fb;
+  --dash-heat-3: #8955e8;
+  --dash-heat-4: #6023bd;
+  --dash-radius: 16px;
+  --dash-border: #e1e6ef;
+  --dash-muted: #59697d;
+  --dash-shadow: 0 1px 3px #10182708;
+  --dash-gap: clamp(12px, 1.15vw, 18px);
+  --dash-caption: 12px;
+  max-width: 1720px;
+  margin-inline: auto;
+  font-variant-numeric: tabular-nums;
+}
+:global(html[data-admin-theme="dark"]) .dashboard {
+  --dash-brand: #a78bfa;
+  --dash-success: #34d399;
+  --dash-track: #273142;
+  --dash-heat-0: #252e3e;
+  --dash-heat-1: #493774;
+  --dash-heat-2: #7050b8;
+  --dash-heat-3: #9c77ef;
+  --dash-heat-4: #c4abff;
+  --dash-muted: #a2b0c5;
+  --dash-border: #263143;
+  --dash-shadow: none;
+}
+.dashboard > :global(.grid) { gap: var(--dash-gap); }
+.dashboard :is(section, .tile) {
+  border-radius: var(--dash-radius);
+  border-color: var(--dash-border);
+  box-shadow: var(--dash-shadow);
+  min-width: 0;
+}
+.dashboard :global(.text-slate-400) { color: var(--dash-muted); }
+.dashboard :is(button, a, input, select):focus-visible {
+  outline: 2px solid var(--dash-brand);
+  outline-offset: -2px;
+}
+.dashboard section :is(button, select) { font-size: var(--dash-caption); }
+.dashboard button:disabled { cursor: not-allowed; }
+.dashboard section a { transition: color .18s, background-color .18s; }
+@keyframes fillTrack { from { scale: 0 1; } }
+@media (prefers-reduced-motion: no-preference) {
+  .dashboard :global(.dashboard-kpis) > a,
+  .dashboard [data-arrival="true"] { animation: appear .28s ease-out backwards; }
+  .dashboard [data-meter] {
+    animation: fillTrack .38s ease-out;
+    transition: transform .36s ease;
+  }
+  .dashboard [data-audience-bar] { transition-duration: .36s; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dashboard *, .dashboard *::after { animation: none !important; transition: none !important; }
+}
+
+.dashboard [role="slider"]:focus-visible { outline: 2px solid var(--dash-brand); outline-offset: 2px; }
+.dashboard section :is(a,button):active { opacity: .85; }
+.dashboard .quick { color: var(--dash-brand); opacity: .9; }
+.dashboard .quick[data-open="true"], .dashboard .quick:focus-within { opacity: 1; }
+@media (max-width: 360px) {
+  .dashboard > header > div:first-child { flex-wrap: wrap; }
+  .dashboard :global(.dashboard-kpis) { gap: 8px; }
+  .dashboard .tile { padding-inline: 9px; }
+}
+@media (pointer: coarse) {
+  .dashboard section button, .dashboard section a[download] { min-height: 36px; }
+  .dashboard .quick > button:last-of-type { width: 32px; }
 }

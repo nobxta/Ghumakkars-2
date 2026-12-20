@@ -1,5 +1,6 @@
 'use client';
 
+import { AdminPageReveal } from '@/components/admin/AdminPageReveal';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
@@ -399,6 +400,7 @@ function SettingsScreen() {
 
   return (
     <div className="mx-auto w-full max-w-6xl">
+      {((activeTab === 'whatsapp' ? wa : activeTab === 'telegram' ? tg : payment).status !== 'loading') && <AdminPageReveal key={activeTab} />}
       {/* Header */}
       <div className="mb-4 flex items-end justify-between gap-3 sm:mb-6">
         <div className="min-w-0">

@@ -59,7 +59,7 @@ export default function ShortcutsDialog({ open, onClose }: { open: boolean; onCl
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-start justify-center overflow-y-auto bg-slate-900/40 px-4 py-[8vh] backdrop-blur-[2px]" onClick={onClose}>
+    <div className="admin-popover fixed inset-0 z-[80] flex items-start justify-center overflow-y-auto bg-slate-900/40 px-4 py-[8vh] backdrop-blur-[2px]" onClick={onClose}>
       <div role="dialog" aria-label="Keyboard shortcuts" className="w-full max-w-2xl rounded-2xl border border-slate-200 bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center border-b border-slate-100 px-5 py-3">
           <h2 className="text-sm font-semibold text-slate-900">Keyboard shortcuts</h2>

@@ -1,5 +1,7 @@
 'use client';
 
+import { TripFormSkeleton } from '@/components/admin/PageSkeletons';
+import { AdminPageReveal } from '@/components/admin/AdminPageReveal';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -21,7 +23,6 @@ import {
 } from './state';
 import { StepBasics, StepDates, StepExtras, StepItinerary, StepPhotos, StepPricing, type Patch, type StepProps } from './steps';
 import { Toast, type ToastData } from './ui';
-import { AdminFormSkeleton } from '@/components/ui/Skeleton';
 
 const AUTOSAVE_KEY = 'ghumakkars:trip-form:create';
 const LAST = STEPS.length;
@@ -360,9 +361,6 @@ export default function TripForm({ mode, tripId }: { mode: 'create' | 'edit'; tr
     });
 
   /* ───────────── Render ───────────── */
-  if (loading) {
-    return <AdminFormSkeleton label="Loading trip" />;
-  }
 
   if (loadError) {
     return (
@@ -398,6 +396,7 @@ export default function TripForm({ mode, tripId }: { mode: 'create' | 'edit'; tr
 
   return (
     <div className="mx-auto max-w-4xl">
+      {!loading && <AdminPageReveal />}
       {/* Header */}
       <div className="mb-5 sm:mb-6">
         <Link href="/admin/trips" className="btn btn-sm btn-ghost -ml-3 mb-2">
@@ -408,7 +407,7 @@ export default function TripForm({ mode, tripId }: { mode: 'create' | 'edit'; tr
             <h1 className="text-2xl font-bold text-gray-900 sm:text-3xl">{mode === 'create' ? 'New trip' : 'Edit trip'}</h1>
             {mode === 'edit' && (
               <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-gray-500">
-                <span className="truncate">{s.title || 'Untitled'}</span>
+                <span className="truncate">{loading ? 'Loading trip…' : s.title || 'Untitled'}</span>
                 {meta && (
                   <span className={`rounded-full px-2 py-0.5 text-xs font-semibold capitalize ${
                     meta.status === 'active' ? 'bg-green-100 text-green-700' : meta.status === 'draft' ? 'bg-gray-100 text-gray-600' : meta.status === 'scheduled' ? 'bg-blue-100 text-blue-700' : 'bg-amber-100 text-amber-700'
@@ -450,7 +449,7 @@ export default function TripForm({ mode, tripId }: { mode: 'create' | 'edit'; tr
                   key={x.num}
                   type="button"
                   onClick={() => goTo(x.num)}
-                  disabled={!reachable}
+                  disabled={loading || !reachable}
                   aria-label={`${x.label}${hasErr ? ' (has errors)' : ''}`}
                   aria-current={x.num === step ? 'step' : undefined}
                   className="no-min-touch flex-1 py-2 disabled:cursor-not-allowed"
@@ -476,7 +475,7 @@ export default function TripForm({ mode, tripId }: { mode: 'create' | 'edit'; tr
                 <button
                   type="button"
                   onClick={() => goTo(x.num)}
-                  disabled={!reachable}
+                  disabled={loading || !reachable}
                   aria-current={active ? 'step' : undefined}
                   className="no-min-touch group flex w-20 flex-col items-center gap-1.5 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 disabled:cursor-not-allowed"
                 >
@@ -501,6 +500,7 @@ export default function TripForm({ mode, tripId }: { mode: 'create' | 'edit'; tr
         </ol>
       </nav>
 
+      {loading ? <TripFormSkeleton dataOnly /> : <>
       {/* Current step */}
       <div key={step} className="animate-fade-in-up rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6 lg:p-8">
         {step === 1 && <StepBasics {...stepProps} />}
@@ -547,7 +547,7 @@ export default function TripForm({ mode, tripId }: { mode: 'create' | 'edit'; tr
           )}
 
           {mode === 'edit' ? (
-            <button type="button" onClick={save} disabled={saving || !dirty} className="btn btn-lg btn-primary" title="Save (Ctrl+S)">
+            <button type="button" onClick={save} disabled={loading || saving || !dirty} className="btn btn-lg btn-primary" title="Save (Ctrl+S)">
               {saving ? <Loader2 className="animate-spin" /> : <Save />}
               {saving ? 'Saving…' : editSaveLabel}
             </button>
@@ -562,6 +562,7 @@ export default function TripForm({ mode, tripId }: { mode: 'create' | 'edit'; tr
         </div>
       </div>
 
+      </>}
       <Toast toast={toast} onClose={closeToast} />
     </div>
   );

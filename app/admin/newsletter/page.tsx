@@ -1,8 +1,10 @@
 'use client';
 
+import { ValuePlaceholder } from '@/components/admin/SkeletonParts';
+import { NewsletterSkeleton } from '@/components/admin/PageSkeletons';
+import { AdminPageReveal } from '@/components/admin/AdminPageReveal';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Mail, Search, Copy, Download, Check, Trash2, UserCheck } from 'lucide-react';
-import { AdminListSkeleton } from '@/components/ui/Skeleton';
 
 interface Subscriber {
   id: string;
@@ -99,7 +101,6 @@ export default function AdminNewsletterPage() {
     setBusyId(null);
   };
 
-  if (loading) return <AdminListSkeleton label="Loading subscribers" stats={3} />;
 
   const chip = (key: Filter, label: string) => (
     <button
@@ -110,7 +111,7 @@ export default function AdminNewsletterPage() {
         filter === key ? 'border-[#8758F6] bg-[#F1EBFF] text-[#5B33C9]' : 'border-[#E7E8EE] bg-white text-[#17171C] hover:border-[#C9CBD3]'
       }`}
     >
-      {label} <span className="ml-1 text-[#8A8C96]">{counts[key]}</span>
+      {label} <span className="ml-1 text-[#8A8C96]">{loading ? <ValuePlaceholder /> : counts[key]}</span>
     </button>
   );
 
@@ -118,7 +119,8 @@ export default function AdminNewsletterPage() {
     'inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-[#E7E8EE] bg-white px-3.5 text-sm font-semibold text-[#17171C] transition hover:border-[#C9CBD3] disabled:opacity-50';
 
   return (
-    <div className="-m-4 sm:-m-6 min-h-[calc(100vh-4rem)] bg-[#F7F8FC] p-4 sm:p-8 animate-fade-in-up">
+    <div className="-m-4 sm:-m-6 min-h-[calc(100vh-4rem)] bg-[#F7F8FC] p-4 sm:p-8">
+      {!loading && <AdminPageReveal />}
       <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <h1 className="text-[26px] sm:text-[30px] font-bold leading-tight tracking-tight text-[#17171C]">Newsletter</h1>
@@ -137,7 +139,7 @@ export default function AdminNewsletterPage() {
 
       {error && <p className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
 
-      {subscribers.length === 0 && !error ? (
+      {!loading && subscribers.length === 0 && !error ? (
         <div className="rounded-2xl border border-dashed border-[#D6D7DE] bg-white px-6 py-16 text-center">
           <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#F1EBFF]">
             <Mail className="h-7 w-7 text-[#8758F6]" />
@@ -165,7 +167,7 @@ export default function AdminNewsletterPage() {
             </div>
           </div>
 
-          {visible.length === 0 ? (
+          {loading ? <NewsletterSkeleton dataOnly /> : visible.length === 0 ? (
             <div className="rounded-2xl border border-[#E7E8EE] bg-white px-6 py-14 text-center text-sm text-[#666873]">
               No emails match these filters
             </div>

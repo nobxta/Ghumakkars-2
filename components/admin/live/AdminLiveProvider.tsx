@@ -282,7 +282,7 @@ export default function AdminLiveProvider({ children }: { children: React.ReactN
           const Icon = t.tone === 'success' ? CheckCircle2 : t.tone === 'error' ? AlertCircle : Info;
           const tone = t.tone === 'success' ? 'text-emerald-600' : t.tone === 'error' ? 'text-rose-600' : 'text-violet-600';
           return (
-            <div key={t.id} className="pointer-events-auto flex items-start gap-2.5 rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-sm shadow-lg shadow-slate-900/5 animate-slide-up">
+            <div key={t.id} className="pointer-events-auto flex items-start gap-2.5 rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-sm shadow-lg shadow-slate-900/5 admin-result">
               <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${tone}`} />
               <div className="min-w-0 flex-1">
                 <p className="font-medium text-slate-900">{t.msg}</p>

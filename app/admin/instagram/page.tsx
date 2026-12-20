@@ -1,5 +1,6 @@
 'use client';
 
+import { AdminPageReveal } from '@/components/admin/AdminPageReveal';
 import { useCallback, useEffect, useState } from 'react';
 import { RefreshCw, ArrowUpRight, Terminal, ShieldCheck, LayoutDashboard, Grid3x3, Users, Send, Bot, Settings2, Webhook } from 'lucide-react';
 import { useAdminLive } from '@/components/admin/live/AdminLiveProvider';
@@ -94,6 +95,7 @@ export default function InstagramPage() {
 
   return (
     <div className="mx-auto w-full max-w-[1440px]">
+      {(overview || errors.overview) && <AdminPageReveal />}
       {/* Compact profile bar + section tabs in one card: ~130px instead of a 300px hero on every tab. */}
       <header className="overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-3 px-4 py-3.5 sm:px-5">
@@ -115,7 +117,7 @@ export default function InstagramPage() {
             ) : errors.overview ? (
               <p className="text-sm text-rose-600">{errors.overview}</p>
             ) : (
-              <div className="space-y-2"><Skeleton className="h-5 w-40" /><Skeleton className="h-4 w-64 max-w-full" /></div>
+              <div className="space-y-2"><h1 className="text-[17px] font-semibold text-slate-900">Instagram</h1><Skeleton className="h-4 w-64 max-w-full" /></div>
             )}
           </div>
           <div className="flex items-center gap-2">

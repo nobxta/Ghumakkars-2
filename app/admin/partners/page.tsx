@@ -1,9 +1,11 @@
 'use client';
 
+import { AdminPageReveal } from '@/components/admin/AdminPageReveal';
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ChevronRight, Handshake, Phone, Plus, Search } from 'lucide-react';
-import { Bone } from '@/components/ui/Skeleton';
+import { ValuePlaceholder } from '@/components/admin/SkeletonParts';
+import { PartnerRows } from '@/components/admin/PageSkeletons';
 import PartnerForm, { emptyPartner, type PartnerInput } from '@/components/admin/partners/PartnerForm';
 
 const inr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
@@ -57,6 +59,7 @@ export default function AdminPartnersPage() {
 
   return (
     <div className="space-y-4 tabular-nums">
+      {(!loading) && <AdminPageReveal />}
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1">
           <h1 className="text-xl font-bold text-gray-900">Partners</h1>
@@ -68,9 +71,9 @@ export default function AdminPartnersPage() {
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <Tile label="Your margin" value={inr(totals.margin)} sub={`${totals.bookings} partner booking${totals.bookings === 1 ? '' : 's'}`} />
-        <Tile label="Partners owe you" value={inr(totals.theyOwe)} tone={totals.theyOwe > 0 ? 'text-green-700' : 'text-gray-900'} sub="To collect from partners" />
-        <Tile label="You owe partners" value={inr(totals.weOwe)} tone={totals.weOwe > 0 ? 'text-amber-700' : 'text-gray-900'} sub="To pay out" />
+        <Tile loading={loading} label="Your margin" value={inr(totals.margin)} sub={`${totals.bookings} partner booking${totals.bookings === 1 ? '' : 's'}`} />
+        <Tile loading={loading} label="Partners owe you" value={inr(totals.theyOwe)} tone={totals.theyOwe > 0 ? 'text-green-700' : 'text-gray-900'} sub="To collect from partners" />
+        <Tile loading={loading} label="You owe partners" value={inr(totals.weOwe)} tone={totals.weOwe > 0 ? 'text-amber-700' : 'text-gray-900'} sub="To pay out" />
       </div>
 
       <div className="bg-white rounded-xl border border-[#ECECEE] overflow-hidden">
@@ -88,7 +91,7 @@ export default function AdminPartnersPage() {
         </div>
 
         {loading ? (
-          <div className="p-4 space-y-3">{[0, 1, 2].map((i) => <Bone key={i} className="h-12 w-full" />)}</div>
+          <PartnerRows />
         ) : error ? (
           <p className="px-4 py-6 text-sm text-red-600">{error}</p>
         ) : visible.length === 0 ? (
@@ -138,12 +141,12 @@ export default function AdminPartnersPage() {
   );
 }
 
-function Tile({ label, value, sub, tone = 'text-gray-900' }: { label: string; value: string; sub?: string; tone?: string }) {
+function Tile({ loading, label, value, sub, tone = 'text-gray-900' }: { loading: boolean; label: string; value: string; sub?: string; tone?: string }) {
   return (
-    <div className="bg-white rounded-xl border border-[#ECECEE] px-4 py-3">
+    <div data-static className="bg-white rounded-xl border border-[#ECECEE] px-4 py-3">
       <p className="text-xs font-medium text-gray-600">{label}</p>
-      <p className={`text-xl font-bold mt-0.5 ${tone}`}>{value}</p>
-      {sub && <p className="text-xs text-gray-600 mt-0.5">{sub}</p>}
+      <p className={`text-xl font-bold mt-0.5 ${tone}`}>{loading ? <ValuePlaceholder /> : value}</p>
+      {sub && <p className="text-xs text-gray-600 mt-0.5">{loading && label === 'Your margin' ? <ValuePlaceholder /> : sub}</p>}
     </div>
   );
 }

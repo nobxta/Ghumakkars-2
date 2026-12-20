@@ -1,9 +1,10 @@
 'use client';
 
+import { TableRows } from '@/components/admin/SkeletonParts';
+import { AdminPageReveal } from '@/components/admin/AdminPageReveal';
 import { useState, useEffect } from 'react';
 import { createClient, getSessionUser } from '@/lib/supabase/client';
 import { Tag, Plus, X, Save, Calendar, MapPin, Users, Clock, Filter, Percent, DollarSign, CreditCard } from 'lucide-react';
-import { AdminListSkeleton } from '@/components/ui/Skeleton';
 
 export default function AdminCouponsPage() {
   const supabase = createClient();
@@ -220,12 +221,10 @@ export default function AdminCouponsPage() {
     }
   };
 
-  if (loading) {
-    return <AdminListSkeleton label="Loading coupons" />;
-  }
 
   return (
-    <div className="space-y-6 animate-fade-in-up">
+    <div className="space-y-6">
+      {!loading && <AdminPageReveal />}
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold text-gray-900 tracking-tight mb-1">Coupons</h1>
@@ -620,7 +619,8 @@ export default function AdminCouponsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-purple-100">
-              {coupons.map((coupon) => (
+              {loading && <TableRows />}
+              {!loading && coupons.map((coupon) => (
                 <tr key={coupon.id} className="hover:bg-purple-50 transition-colors">
                   <td className="px-2 sm:px-4 md:px-6 py-2 sm:py-3">
                     <span className="font-mono font-bold text-gray-900">{coupon.code}</span>
@@ -665,7 +665,7 @@ export default function AdminCouponsPage() {
               ))}
             </tbody>
           </table>
-          {coupons.length === 0 && (
+          {!loading && coupons.length === 0 && (
             <div className="text-center py-12">
               <CreditCard className="h-12 w-12 text-gray-300 mx-auto mb-4" />
               <p className="text-gray-600">No coupons created yet</p>

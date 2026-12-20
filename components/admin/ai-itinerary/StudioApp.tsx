@@ -1,5 +1,6 @@
 'use client';
 
+import { AdminPageReveal } from '@/components/admin/AdminPageReveal';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { BarChart3, FolderOpen, LayoutTemplate, MessagesSquare, Settings2, Sparkles } from 'lucide-react';
@@ -62,6 +63,7 @@ export default function StudioApp() {
   return (
     <StudioCtx.Provider value={value}>
       <div className="flex flex-col gap-3 sm:gap-4">
+        <AdminPageReveal key={tab} />
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-2.5">
             <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-purple-500 to-purple-700 text-white shadow-sm">

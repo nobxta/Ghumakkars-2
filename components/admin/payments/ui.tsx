@@ -81,7 +81,7 @@ export function StatCard({ label, value, sub, foot, icon, tone = 'purple', footT
   const a = ACCENT[tone];
   const Tag = onClick ? 'button' : 'div';
   return (
-    <Tag
+    <Tag data-static
       {...(onClick ? { type: 'button' as const, onClick, 'aria-pressed': !!active } : {})}
       className={`${ui.card} relative flex min-w-0 flex-col overflow-hidden px-3 py-3 sm:px-4 sm:py-3.5 text-left ${onClick ? 'transition hover:border-purple-300 hover:shadow-md focus:outline-none focus-visible:ring-4 focus-visible:ring-purple-500/15' : ''} ${active ? 'border-purple-400 ring-1 ring-purple-400' : ''}`}
     >

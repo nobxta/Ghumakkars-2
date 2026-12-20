@@ -1,10 +1,11 @@
 'use client';
 
+import { ValuePlaceholder, TableRows } from '@/components/admin/SkeletonParts';
+import { AdminPageReveal } from '@/components/admin/AdminPageReveal';
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { Users, Award, Gift, TrendingUp, CheckCircle, Clock, XCircle, Mail, Phone, Calendar, X, User } from 'lucide-react';
-import { AdminListSkeleton } from '@/components/ui/Skeleton';
 
 export default function AdminReferralsPage() {
   const router = useRouter();
@@ -185,12 +186,10 @@ export default function AdminReferralsPage() {
     return matchesSearch && matchesFilter;
   });
 
-  if (loading) {
-    return <AdminListSkeleton label="Loading referrals" />;
-  }
 
   return (
-    <div className="space-y-6 animate-fade-in-up">
+    <div className="space-y-6">
+      {!loading && <AdminPageReveal />}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold text-gray-900 tracking-tight mb-1">Referrals</h1>
@@ -199,7 +198,7 @@ export default function AdminReferralsPage() {
         <div className="flex gap-2">
           <button
             onClick={handleReprocessAll}
-            disabled={reprocessingAll || referrals.filter((r: any) => r.reward_status === 'pending').length === 0}
+            disabled={loading || reprocessingAll || referrals.filter((r: any) => r.reward_status === 'pending').length === 0}
             className="px-4 py-2 bg-orange-600 text-white rounded-lg font-semibold hover:bg-orange-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center space-x-2"
           >
             {reprocessingAll ? (
@@ -210,7 +209,7 @@ export default function AdminReferralsPage() {
             ) : (
               <>
                 <Gift className="h-4 w-4" />
-                <span>Reprocess All Pending ({referrals.filter((r: any) => r.reward_status === 'pending').length})</span>
+                <span>Reprocess All Pending ({loading ? <ValuePlaceholder /> : referrals.filter((r: any) => r.reward_status === 'pending').length})</span>
               </>
             )}
           </button>
@@ -218,14 +217,14 @@ export default function AdminReferralsPage() {
       </div>
 
       {/* Stats Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-2 sm:gap-4">
+      <div data-static className="grid grid-cols-2 md:grid-cols-4 gap-2 sm:gap-4">
         <div className="bg-gradient-to-br from-purple-50 to-purple-100 rounded-lg sm:rounded-xl border border-purple-200 p-3 sm:p-4 md:p-6">
           <div className="flex items-center justify-between mb-2">
             <Users className="h-5 w-5 sm:h-7 sm:w-7 text-purple-600" />
             <TrendingUp className="h-5 w-5 text-purple-400" />
           </div>
           <p className="text-xs text-gray-600 mb-1">Total Referrals</p>
-          <p className="text-2xl font-bold text-gray-900">{stats.totalReferrals}</p>
+          <p className="text-2xl font-bold text-gray-900">{loading ? <ValuePlaceholder /> : <>{stats.totalReferrals}</>}</p>
         </div>
 
         <div className="bg-gradient-to-br from-green-50 to-green-100 rounded-lg sm:rounded-xl border border-green-200 p-3 sm:p-4 md:p-6">
@@ -234,7 +233,7 @@ export default function AdminReferralsPage() {
             <CheckCircle className="h-5 w-5 text-green-400" />
           </div>
           <p className="text-xs text-gray-600 mb-1">Rewards Paid</p>
-          <p className="text-2xl font-bold text-gray-900">₹{stats.totalRewardsPaid}</p>
+          <p className="text-2xl font-bold text-gray-900">{loading ? <ValuePlaceholder /> : <>₹{stats.totalRewardsPaid}</>}</p>
         </div>
 
         <div className="bg-gradient-to-br from-yellow-50 to-yellow-100 rounded-lg sm:rounded-xl border border-yellow-200 p-3 sm:p-4 md:p-6">
@@ -243,7 +242,7 @@ export default function AdminReferralsPage() {
             <Gift className="h-5 w-5 text-yellow-400" />
           </div>
           <p className="text-xs text-gray-600 mb-1">Pending Rewards</p>
-          <p className="text-2xl font-bold text-gray-900">₹{stats.pendingRewards}</p>
+          <p className="text-2xl font-bold text-gray-900">{loading ? <ValuePlaceholder /> : <>₹{stats.pendingRewards}</>}</p>
         </div>
 
         <div className="bg-gradient-to-br from-blue-50 to-blue-100 rounded-lg sm:rounded-xl border border-blue-200 p-3 sm:p-4 md:p-6">
@@ -252,7 +251,7 @@ export default function AdminReferralsPage() {
             <TrendingUp className="h-5 w-5 text-blue-400" />
           </div>
           <p className="text-xs text-gray-600 mb-1">Active Referrers</p>
-          <p className="text-2xl font-bold text-gray-900">{stats.totalReferrers}</p>
+          <p className="text-2xl font-bold text-gray-900">{loading ? <ValuePlaceholder /> : <>{stats.totalReferrers}</>}</p>
         </div>
       </div>
 
@@ -292,7 +291,8 @@ export default function AdminReferralsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-purple-100">
-              {filteredReferrals.map((referral, index) => (
+              {loading && <TableRows />}
+              {!loading && filteredReferrals.map((referral, index) => (
                 <tr
                   key={referral.id}
                   className="hover:bg-purple-50 transition-colors animate-fade-in-up"
@@ -413,7 +413,7 @@ export default function AdminReferralsPage() {
             </tbody>
           </table>
         </div>
-        {filteredReferrals.length === 0 && (
+        {!loading && filteredReferrals.length === 0 && (
           <div className="text-center py-12">
             <Users className="h-12 w-12 text-gray-300 mx-auto mb-4" />
             <p className="text-gray-600">No referrals found</p>
