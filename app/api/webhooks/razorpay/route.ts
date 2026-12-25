@@ -1,3 +1,4 @@
+import { cancelUnpaidOnlineBooking } from '@/lib/booking-holds';
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import crypto from 'crypto';
@@ -250,26 +251,19 @@ async function handlePaymentFailed(payment: any, adminClient: any) {
       },
     });
 
-    if (bookingError || !booking) {
+    if (bookingError) throw bookingError;
+    if (!booking) {
       console.error('Booking not found for failed payment:', razorpayPaymentId);
       return;
     }
 
-    // Only update if booking is still pending
     if (booking.booking_status === 'pending') {
-      await adminClient
-        .from('bookings')
-        .update({
-          payment_status: 'failed',
-          razorpay_response: payment,
-        })
-        .eq('id', booking.id);
-
-      console.log('Payment failed processed for booking:', booking.id);
+      await cancelUnpaidOnlineBooking(adminClient, booking.id, 'Razorpay payment failed.');
     }
   } catch (error: any) {
     console.error('Error handling payment failed:', error);
     await logError({ category: 'webhook', process: 'Razorpay: record failed payment', error, details: { razorpay_payment_id: payment?.id } });
+    throw error;
   }
 }
 

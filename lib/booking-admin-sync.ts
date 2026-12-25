@@ -39,12 +39,12 @@ export async function claimBookingSeats(
   bookingId: string,
   update: Record<string, unknown>,
 ): Promise<{ claimed: boolean }> {
-  const { data, error } = await admin
-    .from('bookings')
-    .update(update)
-    .eq('id', bookingId)
-    .or(`booking_status.is.null,booking_status.not.in.(${CLAIM_LOCKED_STATUSES.join(',')})`)
-    .select('id, trip_id, number_of_participants');
+  const query = admin.from('bookings').update({ ...update, coupon_recoverable: false }).eq('id', bookingId);
+  const eligible = update.razorpay_payment_id
+    ? query.is('razorpay_payment_id', null)
+      .or('booking_status.eq.pending,and(booking_status.eq.cancelled,coupon_recoverable.eq.true)')
+    : query.eq('booking_status', 'pending');
+  const { data, error } = await eligible.select('id, trip_id, number_of_participants');
   if (error) throw error;
   const row = data?.[0];
   if (!row) return { claimed: false };

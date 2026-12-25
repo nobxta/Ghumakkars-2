@@ -111,7 +111,7 @@ export function NewsletterSkeleton({ dataOnly }: LoadingProps = {}) {
 }
 
 export function CouponsSkeleton() {
-  return <Page name="Coupons" layout="space-y-6"><Records columns={['pair','amount','text','pill','text','actions']} /></Page>;
+  return <Page name="Coupon Studio" layout="space-y-4"><Summary count={3} layout="grid grid-cols-3 gap-3" /><Records columns={['pair','amount','text','text','pill','actions']} /></Page>;
 }
 
 export function ReferralsSkeleton() {

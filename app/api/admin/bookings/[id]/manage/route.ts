@@ -237,15 +237,20 @@ async function handlePOST(request: NextRequest, { params }: { params: { id: stri
 
       const wasCounted = COUNTED.includes(b.booking_status);
       const willCount = COUNTED.includes(status);
-      if (willCount && !wasCounted) await adjustSeats(pax);
-      if (!willCount && wasCounted) await adjustSeats(-pax);
 
       // Booking status ONLY — payment is never touched here.
       const updates: Record<string, unknown> = { booking_status: status };
       if (status === 'cancelled') {
         updates.rejection_reason = body.reason ? String(body.reason).slice(0, 500) : 'Cancelled by admin';
       }
-      await adminClient.from('bookings').update(updates).eq('id', id);
+      const { data: changed, error: changeError } = await adminClient.from('bookings')
+        .update({ ...updates, coupon_recoverable: false }).eq('id', id)
+        .eq('booking_status', b.booking_status).select('id').maybeSingle();
+      if (changeError || !changed) return NextResponse.json({
+        error: changeError?.message || 'Booking changed. Please refresh.',
+      }, { status: 409 });
+      if (willCount && !wasCounted) await adjustSeats(pax);
+      if (!willCount && wasCounted) await adjustSeats(-pax);
 
       // A cancelled booking gives back the wallet money and coupon use it took.
       // (Card/UPI money is refunded separately from the Payments screen.)

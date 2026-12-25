@@ -1,679 +1,494 @@
 'use client';
+import { useEffect, useRef, useState } from 'react';
+import {
+  Archive,
+  Download,
+  Loader2,
+  Megaphone,
+  Pause,
+  Play,
+  Plus,
+  Search,
+  SearchX,
+  Settings as Gear,
+  X,
+} from 'lucide-react';
+import { useAdminLive } from '@/components/admin/live/AdminLiveProvider';
+import { api, count, defaults, download, Row, useData, usePrefs } from './data';
+import { Alert, Bones, Confirm, cx, Empty, Toast } from './ui';
+import { Pagination, Table } from './Table';
+import { active, FilterButton, FilterChips, presets, SavedViews } from './Filters';
+import Editor, { CampaignForm } from './Editor';
+import { CampaignDetails, CouponDetails } from './Details';
+import { Analytics, Settings, Totals } from './Reports';
+import s from './studio.module.css';
 
-import { TableRows } from '@/components/admin/SkeletonParts';
-import { AdminPageReveal } from '@/components/admin/AdminPageReveal';
-import { useState, useEffect } from 'react';
-import { createClient, getSessionUser } from '@/lib/supabase/client';
-import { Tag, Plus, X, Save, Calendar, MapPin, Users, Clock, Filter, Percent, DollarSign, CreditCard } from 'lucide-react';
+const tabs = {
+  coupons: 'Coupons',
+  campaigns: 'Campaigns',
+  redemptions: 'Redemptions',
+  analytics: 'Performance',
+};
+const lists = ['coupons', 'campaigns', 'redemptions'];
+const sorted = { coupons: 'created_at', campaigns: 'created_at', redemptions: 'used_at' };
+const searchHint = {
+  coupons: 'Search by code, name or campaign',
+  campaigns: 'Search campaigns',
+  redemptions: 'Search by code, customer, trip or booking',
+};
 
 export default function AdminCouponsPage() {
-  const supabase = createClient();
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  
-  // Coupons
-  const [coupons, setCoupons] = useState<any[]>([]);
-  const [trips, setTrips] = useState<any[]>([]);
-  const [allUsers, setAllUsers] = useState<any[]>([]);
-  const [showCouponForm, setShowCouponForm] = useState(false);
-  const [editingCoupon, setEditingCoupon] = useState<any>(null);
-  const [couponForm, setCouponForm] = useState({
-    code: '',
-    discount_type: 'percentage',
-    discount_value: '',
-    min_amount: '',
-    max_discount: '',
-    usage_limit: '',
-    expiry_date: '',
-    start_date: '',
-    description: '',
-    is_active: true,
-    trip_ids: [] as string[],
-    apply_to_all_trips: true,
-    user_ids: [] as string[],
-    apply_to_all_users: true,
-    is_early_bird: false,
-    early_bird_days_before: '',
-    per_user_limit: '',
-    max_total_discount: '',
-  });
+  const { setOverlay: setShellOverlay } = useAdminLive();
+  const { prefs: stored, save } = usePrefs();
+  const prefs = stored || defaults;
+  const [query, setQuery] = useState<string | null>(null),
+    [search, setSearch] = useState(''),
+    [version, refresh] = useState(0),
+    [overlay, setOverlay] = useState<Row>({}),
+    [selected, select] = useState<string[]>([]),
+    [toast, setToast] = useState<{ text: string; bad: boolean; seq: number } | null>(null),
+    [highlight, flash] = useState(''),
+    [busy, wait] = useState(false),
+    [exporting, setExporting] = useState(false),
+    [failure, fail] = useState('');
+  const timer = useRef<ReturnType<typeof setTimeout>>(),
+    pending = useRef<ReturnType<typeof setTimeout>>(),
+    searchBox = useRef<HTMLInputElement>(null);
+  const params = new URLSearchParams(query || ''),
+    tab = Object.hasOwn(tabs, params.get('tab') || '') ? params.get('tab') : 'coupons',
+    page = Math.max(1, Math.floor(Number(params.get('page'))) || 1);
+  const currentQuery = useRef(query);
+  currentQuery.current = query;
+  const { mode, row } = overlay,
+    list = lists.includes(tab),
+    analytics = tab === 'analytics';
+  const ready = query !== null && !!stored;
 
-  // Quick add (N → New coupon) links here with ?new=1 — open the form straight away.
+  const listQuery = new URLSearchParams(params);
+  listQuery.set('tab', tab);
+  listQuery.set('size', String(prefs.size));
+  const { data, loading, error } = useData(ready && (list || analytics) ? listQuery.toString() : null, version);
+  const summary = useData(ready && tab === 'coupons' ? 'summary=1' : null, version);
+  const rows: Row[] | undefined = data?.[tab];
+  const total = data?.total || 0;
+
+  function notify(text: string, bad = false) {
+    clearTimeout(timer.current);
+    setToast((t) => ({ text, bad, seq: (t?.seq || 0) + 1 }));
+    timer.current = setTimeout(() => setToast(null), bad ? 6000 : 3200);
+  }
+
+  /* ── Navigation: list state lives in the URL, one history entry covers any open overlay ── */
+
+  function navigate(values: Row, replace = false) {
+    clearTimeout(pending.current);
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries(values)) if (v && k !== 'new' && k !== 'detail') p.set(k, String(v));
+    const url = location.pathname + (p.toString() ? '?' + p : '');
+    history[replace ? 'replaceState' : 'pushState']({}, '', url);
+    setQuery(p.toString());
+    setSearch(p.get('q') || '');
+    select([]);
+    setOverlay({});
+  }
+  const patch = (values: Row, replace = false) =>
+    navigate({ ...Object.fromEntries(params), page: '', ...values }, replace);
+  /** Leaves an overlay for another list, reusing the overlay's history entry. */
+  const leave = (values: Row) => navigate(values, !!history.state?.couponOverlay);
+  function open(mode: string, row?: Row) {
+    clearTimeout(pending.current);
+    fail('');
+    if (!history.state?.couponOverlay) history.pushState({ couponOverlay: true }, '', location.href);
+    setOverlay({ mode, row });
+  }
+  function close() {
+    setOverlay({});
+    fail('');
+    if (history.state?.couponOverlay) history.back();
+  }
   useEffect(() => {
-    const sp = new URLSearchParams(window.location.search);
-    if (sp.get('new') === '1') {
-      setShowCouponForm(true);
-      window.history.replaceState(null, '', window.location.pathname);
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchCoupons();
-    fetchTrips();
-    fetchUsers();
-    setLoading(false);
-  }, []);
-
-  const fetchCoupons = async () => {
-    try {
-      const { data, error } = await supabase
-        .from('coupon_codes')
-        .select('*')
-        .order('created_at', { ascending: false });
-
-      if (error) throw error;
-      setCoupons(data || []);
-    } catch (error) {
-      console.error('Error fetching coupons:', error);
-    }
-  };
-
-  const fetchTrips = async () => {
-    try {
-      const { data, error } = await supabase
-        .from('trips')
-        .select('id, title, destination, start_date')
-        .order('start_date', { ascending: false });
-
-      if (error) throw error;
-      setTrips(data || []);
-    } catch (error) {
-      console.error('Error fetching trips:', error);
-    }
-  };
-
-  const fetchUsers = async () => {
-    try {
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('id, first_name, last_name, email')
-        .order('created_at', { ascending: false })
-        .limit(500);
-
-      if (error) throw error;
-      setAllUsers(data || []);
-    } catch (error) {
-      console.error('Error fetching users:', error);
-    }
-  };
-
-  const handleSaveCoupon = async () => {
-    if (!couponForm.code || !couponForm.discount_value) {
-      alert('Please fill in required fields');
-      return;
-    }
-
-    setSaving(true);
-    try {
-      const { data: { user } } = await getSessionUser(supabase);
-
-      const couponData: any = {
-        code: couponForm.code.toUpperCase().trim(),
-        discount_type: couponForm.discount_type,
-        discount_value: parseFloat(couponForm.discount_value),
-        min_amount: couponForm.min_amount ? parseFloat(couponForm.min_amount) : 0,
-        max_discount: couponForm.max_discount ? parseFloat(couponForm.max_discount) : null,
-        usage_limit: couponForm.usage_limit ? parseInt(couponForm.usage_limit) : null,
-        expiry_date: couponForm.expiry_date || null,
-        start_date: couponForm.start_date || null,
-        description: couponForm.description || null,
-        is_active: couponForm.is_active,
-        trip_ids: couponForm.apply_to_all_trips ? null : (couponForm.trip_ids.length > 0 ? couponForm.trip_ids : null),
-        user_ids: couponForm.apply_to_all_users ? null : (couponForm.user_ids.length > 0 ? couponForm.user_ids : null),
-        is_early_bird: couponForm.is_early_bird,
-        early_bird_days_before: couponForm.is_early_bird && couponForm.early_bird_days_before ? parseInt(couponForm.early_bird_days_before) : null,
-        per_user_limit: couponForm.per_user_limit ? parseInt(couponForm.per_user_limit) : null,
-        max_total_discount: couponForm.max_total_discount ? parseFloat(couponForm.max_total_discount) : null,
-        created_by: user?.id,
-      };
-
-      if (editingCoupon) {
-        const { error } = await supabase
-          .from('coupon_codes')
-          .update(couponData)
-          .eq('id', editingCoupon.id);
-
-        if (error) throw error;
-      } else {
-        const { error } = await supabase
-          .from('coupon_codes')
-          .insert([couponData]);
-
-        if (error) throw error;
+    function sync() {
+      const p = new URLSearchParams(location.search);
+      const clean = () => history.replaceState({}, '', location.pathname + (p.toString() ? '?' + p : ''));
+      if (p.has('new')) {
+        p.delete('new');
+        clean();
+        open('edit');
+      } else if (p.has('detail')) {
+        const id = p.get('detail');
+        p.delete('detail');
+        clean();
+        api('ids=' + encodeURIComponent(id))
+          .then((d) => (d.coupons[0] ? open('details', d.coupons[0]) : notify('Coupon not found', true)))
+          .catch((e) => notify(e.message, true));
       }
-
-      alert('Coupon saved successfully!');
-      setShowCouponForm(false);
-      setEditingCoupon(null);
-      resetCouponForm();
-      await fetchCoupons();
-    } catch (error: any) {
-      console.error('Error saving coupon:', error);
-      alert('Failed to save coupon: ' + error.message);
-    } finally {
-      setSaving(false);
+      setQuery(p.toString());
+      setSearch(p.get('q') || '');
     }
-  };
+    function back() {
+      clearTimeout(pending.current);
+      const dialogs = document.querySelectorAll('dialog[open][data-studio]');
+      if (dialogs.length && !history.state?.couponOverlay) {
+        // Let the top dialog decide, so Back also gets the unsaved changes prompt.
+        history.pushState({ couponOverlay: true }, '', location.href);
+        dialogs[dialogs.length - 1].dispatchEvent(new Event('cancel', { bubbles: true, cancelable: true }));
+        return;
+      }
+      if (!history.state?.couponOverlay) {
+        setOverlay({});
+        if (location.search.slice(1) !== currentQuery.current) select([]);
+        sync();
+      }
+    }
+    sync();
+    window.addEventListener('popstate', back);
+    return () => {
+      window.removeEventListener('popstate', back);
+      clearTimeout(pending.current);
+      clearTimeout(timer.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // The admin shell's own shortcuts pause while a studio dialog is open.
+  useEffect(() => {
+    setShellOverlay('coupons', !!mode);
+    return () => setShellOverlay('coupons', false);
+  }, [mode, setShellOverlay]);
+  // "/" jumps to the search box.
+  useEffect(() => {
+    function key(e: KeyboardEvent) {
+      const t = e.target as HTMLElement;
+      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || mode) return;
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable) return;
+      if (!searchBox.current) return;
+      e.preventDefault();
+      searchBox.current.focus();
+    }
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [mode]);
 
-  const resetCouponForm = () => {
-    setCouponForm({
-      code: '',
-      discount_type: 'percentage',
-      discount_value: '',
-      min_amount: '',
-      max_discount: '',
-      usage_limit: '',
-      expiry_date: '',
-      start_date: '',
-      description: '',
-      is_active: true,
-      trip_ids: [],
-      apply_to_all_trips: true,
-      user_ids: [],
-      apply_to_all_users: true,
-      is_early_bird: false,
-      early_bird_days_before: '',
-      per_user_limit: '',
-      max_total_discount: '',
-    });
-  };
-
-  const handleEditCoupon = (coupon: any) => {
-    setEditingCoupon(coupon);
-    setCouponForm({
-      code: coupon.code,
-      discount_type: coupon.discount_type,
-      discount_value: coupon.discount_value.toString(),
-      min_amount: coupon.min_amount?.toString() || '',
-      max_discount: coupon.max_discount?.toString() || '',
-      usage_limit: coupon.usage_limit?.toString() || '',
-      expiry_date: coupon.expiry_date ? coupon.expiry_date.split('T')[0] : '',
-      start_date: coupon.start_date ? coupon.start_date.split('T')[0] : '',
-      description: coupon.description || '',
-      is_active: coupon.is_active,
-      trip_ids: coupon.trip_ids || [],
-      apply_to_all_trips: !coupon.trip_ids || coupon.trip_ids.length === 0,
-      user_ids: coupon.user_ids || [],
-      apply_to_all_users: !coupon.user_ids || coupon.user_ids.length === 0,
-      is_early_bird: coupon.is_early_bird || false,
-      early_bird_days_before: coupon.early_bird_days_before?.toString() || '',
-      per_user_limit: coupon.per_user_limit?.toString() || '',
-      max_total_discount: coupon.max_total_discount?.toString() || '',
-    });
-    setShowCouponForm(true);
-  };
-
-  const handleDeleteCoupon = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this coupon?')) return;
-
+  function saved(id: string, text: string) {
+    close();
+    refresh((v) => v + 1);
+    select([]);
+    flash(id);
+    setTimeout(() => flash(''), 2200);
+    notify(text);
+  }
+  async function perform(op: string, ids: string[], target?: Row) {
+    wait(true);
+    fail('');
     try {
-      const { error } = await supabase
-        .from('coupon_codes')
-        .delete()
-        .eq('id', id);
-
-      if (error) throw error;
-      alert('Coupon deleted successfully!');
-      await fetchCoupons();
-    } catch (error: any) {
-      console.error('Error deleting coupon:', error);
-      alert('Failed to delete coupon: ' + error.message);
+      const d = await api('', { action: op, ids, tab: tab === 'campaigns' ? 'campaigns' : 'coupons' });
+      const done = { activate: 'resumed', pause: 'paused', archive: 'archived' }[op];
+      const skipped = ids.length - d.changed;
+      saved(
+        ids.length === 1 ? ids[0] : '',
+        !d.changed
+          ? 'Nothing changed. Archived, draft and review items are skipped.'
+          : (ids.length === 1 ? (target?.code || target?.name || '1 ' + tab.slice(0, -1)) + ' ' : count(d.changed) + ' ') +
+              done +
+              (skipped ? ', ' + skipped + ' skipped (archived, draft or in review)' : ''),
+      );
+    } catch (e: any) {
+      if (mode) fail(e.message);
+      notify(e.message, true);
+    } finally {
+      wait(false);
     }
-  };
-
+  }
+  async function act(op: string, r?: Row) {
+    if (op === 'history') leave({ tab: 'redemptions', coupon: r.id });
+    else if (op === 'coupons') leave({ tab: 'coupons', campaign: r.id });
+    else if (op === 'campaign') leave({ tab: 'campaigns', q: r.campaign });
+    else if (op === 'activate') perform(op, r ? [r.id] : selected, r);
+    else open(op, r);
+  }
+  async function exportCsv(ids: string[] = []) {
+    setExporting(true);
+    try {
+      const n = await download(params, tab, ids);
+      notify(count(n) + ' ' + (n === 1 ? tab.slice(0, -1) : tab) + ' exported');
+    } catch (e: any) {
+      notify(e.message, true);
+    } finally {
+      setExporting(false);
+    }
+  }
+  function find(q: string) {
+    setSearch(q);
+    clearTimeout(pending.current);
+    pending.current = setTimeout(() => patch({ q }, true), 300);
+  }
+  const sort = params.get('sort') || sorted[tab],
+    dir = params.get('dir') === 'asc' ? 'asc' : 'desc';
+  const filtered = active(params, tab).length > 0 || !!params.get('q') || !!params.get('status');
+  const status = params.get('status') || '';
+  const viewQuery = new URLSearchParams(params);
+  viewQuery.delete('page');
+  const isCampaign = tab === 'campaigns';
+  const retry = () => refresh((v) => v + 1);
 
   return (
-    <div className="space-y-6">
-      {!loading && <AdminPageReveal />}
-      <div className="flex items-center justify-between">
+    <div className={s.root}>
+      <header className={s.head}>
         <div>
-          <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold text-gray-900 tracking-tight mb-1">Coupons</h1>
-          <p className="text-sm text-gray-600">Create and manage discount coupons for trips</p>
+          <h1>Coupon Studio</h1>
+          <p>Manage discounts, campaigns and coupon performance.</p>
         </div>
-        <button
-          onClick={() => {
-            setShowCouponForm(true);
-            setEditingCoupon(null);
-            resetCouponForm();
-          }}
-          className="px-4 py-2 bg-purple-600 text-white rounded-lg font-semibold hover:bg-purple-700 transition-colors flex items-center space-x-2"
-        >
-          <Plus className="h-5 w-5" />
-          <span>Add Coupon</span>
-        </button>
-      </div>
-
-      {/* Coupon Form Modal */}
-      {showCouponForm && (
-        <div className="bg-white rounded-xl sm:rounded-2xl border border-purple-200 shadow-xl p-3 sm:p-4 md:p-6 max-h-[90vh] overflow-y-auto">
-          <div className="flex items-center justify-between mb-6">
-            <h3 className="text-2xl font-bold text-gray-900">
-              {editingCoupon ? 'Edit Coupon' : 'Create New Coupon'}
-            </h3>
-            <button
-              onClick={() => {
-                setShowCouponForm(false);
-                setEditingCoupon(null);
-                resetCouponForm();
-              }}
-              className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
-            >
-              <X className="h-5 w-5" />
-            </button>
-          </div>
-
-          {/* Basic Information Section */}
-          <div className="mb-8">
-            <h4 className="text-lg font-bold text-gray-900 mb-4 flex items-center">
-              <Tag className="h-5 w-5 mr-2 text-purple-600" />
-              Basic Information
-            </h4>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-semibold text-gray-700 mb-2">
-                  Coupon Code <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={couponForm.code}
-                  onChange={(e) => setCouponForm({ ...couponForm, code: e.target.value.toUpperCase() })}
-                  placeholder="SAVE20"
-                  className="w-full px-3 sm:px-4 py-2 sm:py-3 border border-gray-200 rounded-lg sm:rounded-xl focus:border-purple-500 outline-none text-gray-900 font-mono"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-semibold text-gray-700 mb-2">
-                  Discount Type <span className="text-red-500">*</span>
-                </label>
-                <select
-                  value={couponForm.discount_type}
-                  onChange={(e) => setCouponForm({ ...couponForm, discount_type: e.target.value })}
-                  className="w-full px-3 sm:px-4 py-2 sm:py-3 border border-gray-200 rounded-lg sm:rounded-xl focus:border-purple-500 outline-none text-gray-900"
-                >
-                  <option value="percentage">Percentage (%)</option>
-                  <option value="fixed">Fixed Amount (₹)</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-sm font-semibold text-gray-700 mb-2">
-                  Discount Value <span className="text-red-500">*</span>
-                </label>
-                <div className="relative">
-                  {couponForm.discount_type === 'percentage' ? (
-                    <Percent className="absolute left-3 top-1/2 transform -translate-y-1/2 h-5 w-5 text-gray-400" />
-                  ) : (
-                    <DollarSign className="absolute left-3 top-1/2 transform -translate-y-1/2 h-5 w-5 text-gray-400" />
-                  )}
-                  <input
-                    type="number"
-                    value={couponForm.discount_value}
-                    onChange={(e) => setCouponForm({ ...couponForm, discount_value: e.target.value })}
-                    placeholder={couponForm.discount_type === 'percentage' ? '20' : '500'}
-                    className="w-full pl-10 pr-4 py-3 border-2 border-gray-200 rounded-xl focus:border-purple-500 outline-none text-gray-900"
-                  />
-                </div>
-              </div>
-              {couponForm.discount_type === 'percentage' && (
-                <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-2">
-                    Max Discount Per Transaction (₹)
-                  </label>
-                  <input
-                    type="number"
-                    value={couponForm.max_discount}
-                    onChange={(e) => setCouponForm({ ...couponForm, max_discount: e.target.value })}
-                    placeholder="1000"
-                    className="w-full px-3 sm:px-4 py-2 sm:py-3 border border-gray-200 rounded-lg sm:rounded-xl focus:border-purple-500 outline-none text-gray-900"
-                  />
-                </div>
-              )}
-              <div>
-                <label className="block text-sm font-semibold text-gray-700 mb-2">
-                  Minimum Booking Amount (₹)
-                </label>
-                <input
-                  type="number"
-                  value={couponForm.min_amount}
-                  onChange={(e) => setCouponForm({ ...couponForm, min_amount: e.target.value })}
-                  placeholder="1000"
-                  className="w-full px-3 sm:px-4 py-2 sm:py-3 border border-gray-200 rounded-lg sm:rounded-xl focus:border-purple-500 outline-none text-gray-900"
-                />
-              </div>
-              <div className="md:col-span-2">
-                <label className="block text-sm font-semibold text-gray-700 mb-2">
-                  Description
-                </label>
-                <textarea
-                  value={couponForm.description}
-                  onChange={(e) => setCouponForm({ ...couponForm, description: e.target.value })}
-                  rows={2}
-                  className="w-full px-3 sm:px-4 py-2 sm:py-3 border border-gray-200 rounded-lg sm:rounded-xl focus:border-purple-500 outline-none text-gray-900"
-                  placeholder="Describe this coupon..."
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Date Range Section */}
-          <div className="mb-8 p-4 bg-purple-50 rounded-xl border border-purple-100">
-            <h4 className="text-lg font-bold text-gray-900 mb-4 flex items-center">
-              <Calendar className="h-5 w-5 mr-2 text-purple-600" />
-              Validity Period
-            </h4>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-semibold text-gray-700 mb-2">
-                  Valid From
-                </label>
-                <input
-                  type="date"
-                  value={couponForm.start_date}
-                  onChange={(e) => setCouponForm({ ...couponForm, start_date: e.target.value })}
-                  className="w-full px-3 sm:px-4 py-2 sm:py-3 border border-gray-200 rounded-lg sm:rounded-xl focus:border-purple-500 outline-none text-gray-900"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-semibold text-gray-700 mb-2">
-                  Valid Until
-                </label>
-                <input
-                  type="date"
-                  value={couponForm.expiry_date}
-                  onChange={(e) => setCouponForm({ ...couponForm, expiry_date: e.target.value })}
-                  className="w-full px-3 sm:px-4 py-2 sm:py-3 border border-gray-200 rounded-lg sm:rounded-xl focus:border-purple-500 outline-none text-gray-900"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Trip Selection Section */}
-          <div className="mb-8 p-4 bg-blue-50 rounded-xl border border-blue-100">
-            <h4 className="text-lg font-bold text-gray-900 mb-4 flex items-center">
-              <MapPin className="h-5 w-5 mr-2 text-blue-600" />
-              Trip Selection
-            </h4>
-            <div className="mb-4">
-              <label className="flex items-center space-x-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={couponForm.apply_to_all_trips}
-                  onChange={(e) => setCouponForm({ ...couponForm, apply_to_all_trips: e.target.checked, trip_ids: [] })}
-                  className="w-5 h-5 text-purple-600 rounded"
-                />
-                <span className="text-sm font-semibold text-gray-700">Apply to All Trips</span>
-              </label>
-            </div>
-            {!couponForm.apply_to_all_trips && (
-              <div>
-                <label className="block text-sm font-semibold text-gray-700 mb-2">
-                  Select Specific Trips
-                </label>
-                <div className="max-h-48 overflow-y-auto border-2 border-gray-200 rounded-xl p-3 space-y-2 bg-white">
-                  {trips.map((trip) => (
-                    <label key={trip.id} className="flex items-center space-x-2 cursor-pointer hover:bg-purple-50 p-2 rounded">
-                      <input
-                        type="checkbox"
-                        checked={couponForm.trip_ids.includes(trip.id)}
-                        onChange={(e) => {
-                          if (e.target.checked) {
-                            setCouponForm({ ...couponForm, trip_ids: [...couponForm.trip_ids, trip.id] });
-                          } else {
-                            setCouponForm({ ...couponForm, trip_ids: couponForm.trip_ids.filter(id => id !== trip.id) });
-                          }
-                        }}
-                        className="w-4 h-4 text-purple-600 rounded"
-                      />
-                      <span className="text-sm text-gray-700">{trip.title} - {trip.destination}</span>
-                    </label>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* User Selection Section */}
-          <div className="mb-8 p-4 bg-green-50 rounded-xl border border-green-100">
-            <h4 className="text-lg font-bold text-gray-900 mb-4 flex items-center">
-              <Users className="h-5 w-5 mr-2 text-green-600" />
-              User Selection
-            </h4>
-            <div className="mb-4">
-              <label className="flex items-center space-x-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={couponForm.apply_to_all_users}
-                  onChange={(e) => setCouponForm({ ...couponForm, apply_to_all_users: e.target.checked, user_ids: [] })}
-                  className="w-5 h-5 text-purple-600 rounded"
-                />
-                <span className="text-sm font-semibold text-gray-700">Apply to All Users</span>
-              </label>
-            </div>
-            {!couponForm.apply_to_all_users && (
-              <div>
-                <label className="block text-sm font-semibold text-gray-700 mb-2">
-                  Select Specific Users
-                </label>
-                <input
-                  type="text"
-                  placeholder="Search users by name or email..."
-                  className="w-full px-3 sm:px-4 py-2 border border-gray-200 rounded-lg sm:rounded-xl focus:border-purple-500 outline-none text-gray-900 mb-2"
-                  id="user-search"
-                />
-                <div className="max-h-48 overflow-y-auto border-2 border-gray-200 rounded-xl p-3 space-y-2 bg-white">
-                  {allUsers.map((user) => (
-                    <label key={user.id} className="flex items-center space-x-2 cursor-pointer hover:bg-purple-50 p-2 rounded">
-                      <input
-                        type="checkbox"
-                        checked={couponForm.user_ids.includes(user.id)}
-                        onChange={(e) => {
-                          if (e.target.checked) {
-                            setCouponForm({ ...couponForm, user_ids: [...couponForm.user_ids, user.id] });
-                          } else {
-                            setCouponForm({ ...couponForm, user_ids: couponForm.user_ids.filter(id => id !== user.id) });
-                          }
-                        }}
-                        className="w-4 h-4 text-purple-600 rounded"
-                      />
-                      <span className="text-sm text-gray-700">
-                        {user.first_name} {user.last_name} ({user.email})
-                      </span>
-                    </label>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Early Bird Section */}
-          <div className="mb-8 p-4 bg-orange-50 rounded-xl border border-orange-100">
-            <h4 className="text-lg font-bold text-gray-900 mb-4 flex items-center">
-              <Clock className="h-5 w-5 mr-2 text-orange-600" />
-              Early Bird Discount
-            </h4>
-            <div className="mb-4">
-              <label className="flex items-center space-x-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={couponForm.is_early_bird}
-                  onChange={(e) => setCouponForm({ ...couponForm, is_early_bird: e.target.checked })}
-                  className="w-5 h-5 text-purple-600 rounded"
-                />
-                <span className="text-sm font-semibold text-gray-700">Enable Early Bird Discount</span>
-              </label>
-            </div>
-            {couponForm.is_early_bird && (
-              <div>
-                <label className="block text-sm font-semibold text-gray-700 mb-2">
-                  Days Before Trip Start Date
-                </label>
-                <input
-                  type="number"
-                  value={couponForm.early_bird_days_before}
-                  onChange={(e) => setCouponForm({ ...couponForm, early_bird_days_before: e.target.value })}
-                  placeholder="e.g., 30 (for 30 days before trip)"
-                  className="w-full px-3 sm:px-4 py-2 sm:py-3 border border-gray-200 rounded-lg sm:rounded-xl focus:border-purple-500 outline-none text-gray-900"
-                />
-                <p className="text-xs text-gray-500 mt-1">Coupon will only be valid if booking is made X days before trip start date</p>
-              </div>
-            )}
-          </div>
-
-          {/* Usage Limits Section */}
-          <div className="mb-8 p-4 bg-indigo-50 rounded-xl border border-indigo-100">
-            <h4 className="text-lg font-bold text-gray-900 mb-4 flex items-center">
-              <Filter className="h-5 w-5 mr-2 text-indigo-600" />
-              Usage Limits & Restrictions
-            </h4>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-semibold text-gray-700 mb-2">
-                  Total Usage Limit
-                </label>
-                <input
-                  type="number"
-                  value={couponForm.usage_limit}
-                  onChange={(e) => setCouponForm({ ...couponForm, usage_limit: e.target.value })}
-                  placeholder="Leave empty for unlimited"
-                  className="w-full px-3 sm:px-4 py-2 sm:py-3 border border-gray-200 rounded-lg sm:rounded-xl focus:border-purple-500 outline-none text-gray-900"
-                />
-                <p className="text-xs text-gray-500 mt-1">Total times this coupon can be used</p>
-              </div>
-              <div>
-                <label className="block text-sm font-semibold text-gray-700 mb-2">
-                  Per User Limit
-                </label>
-                <input
-                  type="number"
-                  value={couponForm.per_user_limit}
-                  onChange={(e) => setCouponForm({ ...couponForm, per_user_limit: e.target.value })}
-                  placeholder="Leave empty for unlimited"
-                  className="w-full px-3 sm:px-4 py-2 sm:py-3 border border-gray-200 rounded-lg sm:rounded-xl focus:border-purple-500 outline-none text-gray-900"
-                />
-                <p className="text-xs text-gray-500 mt-1">How many times one user can use this</p>
-              </div>
-              <div className="md:col-span-2">
-                <label className="block text-sm font-semibold text-gray-700 mb-2">
-                  Maximum Total Discount (₹)
-                </label>
-                <input
-                  type="number"
-                  value={couponForm.max_total_discount}
-                  onChange={(e) => setCouponForm({ ...couponForm, max_total_discount: e.target.value })}
-                  placeholder="Leave empty for unlimited"
-                  className="w-full px-3 sm:px-4 py-2 sm:py-3 border border-gray-200 rounded-lg sm:rounded-xl focus:border-purple-500 outline-none text-gray-900"
-                />
-                <p className="text-xs text-gray-500 mt-1">Maximum total discount amount across all uses (e.g., ₹50,000 total)</p>
-              </div>
-            </div>
-          </div>
-
-          {/* Status Section */}
-          <div className="mb-6">
-            <label className="flex items-center space-x-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={couponForm.is_active}
-                onChange={(e) => setCouponForm({ ...couponForm, is_active: e.target.checked })}
-                className="w-5 h-5 text-purple-600 rounded"
-              />
-              <span className="text-sm font-semibold text-gray-700">Active (Coupon is enabled and can be used)</span>
-            </label>
-          </div>
-
-          {/* Action Buttons */}
-          <div className="flex space-x-4 pt-4 border-t-2 border-gray-200">
-            <button
-              onClick={handleSaveCoupon}
-              disabled={saving}
-              className="flex-1 px-3 sm:px-5 py-2.5 sm:py-3 bg-purple-600 text-white rounded-xl font-semibold hover:bg-purple-700 transition-colors disabled:opacity-50 flex items-center justify-center space-x-2"
-            >
-              <Save className="h-5 w-5" />
-              <span>{saving ? 'Saving...' : 'Save Coupon'}</span>
-            </button>
-            <button
-              onClick={() => {
-                setShowCouponForm(false);
-                setEditingCoupon(null);
-                resetCouponForm();
-              }}
-              className="px-3 sm:px-5 py-2.5 sm:py-3 bg-gray-200 text-gray-700 rounded-xl font-semibold hover:bg-gray-300 transition-colors"
-            >
-              Cancel
-            </button>
-          </div>
+        <div className={s.headActions}>
+          <button
+            type="button"
+            className={cx(s.btn, s.square)}
+            aria-label="Settings"
+            title="Settings"
+            onClick={() => open('settings')}
+          >
+            <Gear size={17} />
+          </button>
+          <button
+            type="button"
+            className={cx(s.btn, s.primary)}
+            onClick={() => open(isCampaign ? 'campaign' : 'edit')}
+          >
+            <Plus size={16} />
+            {isCampaign ? 'Create Campaign' : 'Create Coupon'}
+          </button>
         </div>
+      </header>
+
+      <nav className={s.nav} aria-label="Coupon Studio">
+        {Object.entries(tabs).map(([k, title]) => (
+          <button
+            key={k}
+            type="button"
+            aria-current={tab === k ? 'page' : undefined}
+            onClick={(e) => {
+              navigate({ tab: k === 'coupons' ? '' : k });
+              e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+            }}
+          >
+            {title}
+          </button>
+        ))}
+      </nav>
+
+      {tab === 'coupons' && <Totals data={summary.data} error={summary.error} />}
+      {analytics && (
+        <Analytics {...{ data, error, loading, params, retry }} patch={(v) => patch(v)} open={(v) => navigate(v)} />
       )}
 
-      {/* Coupons List */}
-      <div className="bg-white rounded-2xl border-2 border-purple-200 shadow-xl overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead className="bg-gradient-to-r from-purple-50 to-purple-100 border-b-2 border-purple-200">
-              <tr>
-                <th className="px-2 sm:px-4 md:px-6 py-2 sm:py-3 text-left text-xs font-bold text-gray-700 uppercase">Code</th>
-                <th className="px-2 sm:px-4 md:px-6 py-2 sm:py-3 text-left text-xs font-bold text-gray-700 uppercase">Discount</th>
-                <th className="px-2 sm:px-4 md:px-6 py-2 sm:py-3 text-left text-xs font-bold text-gray-700 uppercase">Usage</th>
-                <th className="px-2 sm:px-4 md:px-6 py-2 sm:py-3 text-left text-xs font-bold text-gray-700 uppercase">Status</th>
-                <th className="px-2 sm:px-4 md:px-6 py-2 sm:py-3 text-left text-xs font-bold text-gray-700 uppercase">Expiry</th>
-                <th className="px-2 sm:px-4 md:px-6 py-2 sm:py-3 text-left text-xs font-bold text-gray-700 uppercase">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-purple-100">
-              {loading && <TableRows />}
-              {!loading && coupons.map((coupon) => (
-                <tr key={coupon.id} className="hover:bg-purple-50 transition-colors">
-                  <td className="px-2 sm:px-4 md:px-6 py-2 sm:py-3">
-                    <span className="font-mono font-bold text-gray-900">{coupon.code}</span>
-                  </td>
-                  <td className="px-2 sm:px-4 md:px-6 py-2 sm:py-3 text-gray-700">
-                    {coupon.discount_type === 'percentage' ? (
-                      <span>{coupon.discount_value}%</span>
-                    ) : (
-                      <span>₹{coupon.discount_value}</span>
-                    )}
-                  </td>
-                  <td className="px-2 sm:px-4 md:px-6 py-2 sm:py-3 text-gray-700">
-                    {coupon.used_count}/{coupon.usage_limit || '∞'}
-                  </td>
-                  <td className="px-2 sm:px-4 md:px-6 py-2 sm:py-3">
-                    <span className={`px-3 py-1 rounded-full text-xs font-semibold ${
-                      coupon.is_active ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-700'
-                    }`}>
-                      {coupon.is_active ? 'Active' : 'Inactive'}
-                    </span>
-                  </td>
-                  <td className="px-2 sm:px-4 md:px-6 py-2 sm:py-3 text-gray-700 text-sm">
-                    {coupon.expiry_date ? new Date(coupon.expiry_date).toLocaleDateString() : 'No expiry'}
-                  </td>
-                  <td className="px-2 sm:px-4 md:px-6 py-2 sm:py-3">
-                    <div className="flex space-x-2">
-                      <button
-                        onClick={() => handleEditCoupon(coupon)}
-                        className="px-3 py-1 bg-blue-600 text-white rounded-lg text-xs font-semibold hover:bg-blue-700"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        onClick={() => handleDeleteCoupon(coupon.id)}
-                        className="px-3 py-1 bg-red-600 text-white rounded-lg text-xs font-semibold hover:bg-red-700"
-                      >
-                        Delete
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {!loading && coupons.length === 0 && (
-            <div className="text-center py-12">
-              <CreditCard className="h-12 w-12 text-gray-300 mx-auto mb-4" />
-              <p className="text-gray-600">No coupons created yet</p>
+      {list && (
+        <section className={s.panel} aria-label={tabs[tab]}>
+          {tab === 'coupons' && (
+            <div className={s.views} role="group" aria-label="Status">
+              {presets
+                .filter((p) => p.always || p.status === status || summary.data?.counts[p.key])
+                .map((p) => (
+                  <button
+                    key={p.key}
+                    type="button"
+                    data-status={p.status}
+                    aria-pressed={status === p.status}
+                    onClick={() => patch({ status: p.status })}
+                  >
+                    {p.label}
+                    {summary.data && <em>{count(summary.data.counts[p.key])}</em>}
+                  </button>
+                ))}
             </div>
           )}
-        </div>
-      </div>
+          <div className={s.toolbar}>
+            <div className={s.search}>
+              <Search size={16} />
+              <input
+                ref={searchBox}
+                type="search"
+                aria-label={searchHint[tab]}
+                placeholder={searchHint[tab]}
+                value={search}
+                onChange={(e) => find(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape' && search) {
+                    e.preventDefault();
+                    find('');
+                  }
+                }}
+              />
+              {search && (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => {
+                    find('');
+                    searchBox.current?.focus();
+                  }}
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+            <div className={s.tools}>
+              <FilterButton key={query} {...{ params, tab }} apply={(v) => patch(v)} />
+              {/* Saved filters appear once there is something to save or open. */}
+              {tab === 'coupons' && (!!prefs.views.length || filtered) && (
+                <SavedViews
+                  {...{ prefs, save, notify }}
+                  query={viewQuery.toString()}
+                  open={(q) => navigate({ ...Object.fromEntries(new URLSearchParams(q)), tab: 'coupons' })}
+                />
+              )}
+              <button type="button" className={s.btn} disabled={exporting} onClick={() => exportCsv()}>
+                {exporting ? <Loader2 size={15} className={s.spin} /> : <Download size={15} />}
+                Export
+              </button>
+            </div>
+          </div>
+          <FilterChips
+            {...{ params, tab }}
+            patch={(v) => patch(v)}
+            clear={() =>
+              navigate({
+                tab,
+                q: params.get('q'),
+                status: tab === 'coupons' && status,
+                sort: params.get('sort'),
+                dir: params.get('dir'),
+              })
+            }
+          />
+          {tab === 'coupons' && status === 'review' && (
+            <p className={s.listNote}>
+              Their past use does not match your bookings, so customers cannot use them. Duplicate one to offer it
+              again, then archive the old one.
+            </p>
+          )}
+          {!!selected.length && (
+            <div className={s.bulk} role="region" aria-label="Bulk actions">
+              <b>{selected.length} selected</b>
+              <button type="button" className={s.btn} disabled={busy} onClick={() => act('activate')}>
+                <Play size={15} /> Resume
+              </button>
+              <button type="button" className={s.btn} disabled={busy} onClick={() => act('pause')}>
+                <Pause size={15} /> Pause
+              </button>
+              <button type="button" className={s.btn} disabled={busy} onClick={() => act('archive')}>
+                <Archive size={15} /> Archive
+              </button>
+              <button type="button" className={s.btn} disabled={exporting} onClick={() => exportCsv(selected)}>
+                <Download size={15} /> Export selected
+              </button>
+              <button type="button" className={s.link} onClick={() => select([])}>
+                Clear
+              </button>
+            </div>
+          )}
+          {error ? (
+            <div className={s.pad}>
+              <Alert>
+                <span>{error}</span>
+                <button type="button" className={s.link} onClick={retry}>
+                  Try again
+                </button>
+              </Alert>
+            </div>
+          ) : !rows ? (
+            <Bones rows={8} />
+          ) : rows.length ? (
+            <Table
+              {...{ tab, rows, prefs, loading, selected, select, act, notify, highlight, sort, dir }}
+              onSort={(k) =>
+                patch({ sort: k, dir: sort === k ? (dir === 'asc' ? 'desc' : 'asc') : /code|name|status|type|expiry/.test(k) ? 'asc' : 'desc' })
+              }
+            />
+          ) : loading ? (
+            <Bones rows={8} />
+          ) : filtered || page > 1 ? (
+            <Empty
+              icon={<SearchX size={22} />}
+              title={'No ' + tab + ' found'}
+              action={
+                <button type="button" className={s.btn} onClick={() => navigate({ tab })}>
+                  Clear Search and Filters
+                </button>
+              }
+            >
+              Try a different search or remove a filter.
+            </Empty>
+          ) : (
+            <Empty
+              icon={isCampaign ? <Megaphone size={22} /> : <Plus size={22} />}
+              title={tab === 'redemptions' ? 'No redemptions yet' : 'No ' + tab + ' yet'}
+            >
+              {tab === 'redemptions'
+                ? 'Coupons used in bookings will appear here.'
+                : isCampaign
+                  ? 'Group coupons under one budget and date range.'
+                  : 'Create a coupon to offer a discount.'}
+            </Empty>
+          )}
+          {!!rows?.length && (
+            <Pagination
+              {...{ page, total, loading }}
+              size={prefs.size}
+              go={(p) => patch({ page: p > 1 ? p : '' })}
+              resize={(size) => {
+                save({ size });
+                patch({ page: '' }, true);
+              }}
+            />
+          )}
+        </section>
+      )}
+
+      {(mode === 'campaign' || (mode === 'edit' && row && isCampaign)) && (
+        <CampaignForm
+          row={row || {}}
+          close={close}
+          saved={(id) => saved(id, row ? 'Campaign updated' : 'Campaign created')}
+        />
+      )}
+      {['edit', 'duplicate'].includes(mode) && !(row && isCampaign) && (
+        <Editor
+          key={mode + (row?.id || '')}
+          {...{ row, prefs, close, saved, notify }}
+          duplicate={mode === 'duplicate'}
+          changed={retry}
+        />
+      )}
+      {mode === 'details' &&
+        (isCampaign ? (
+          <CampaignDetails {...{ busy, act, close }} row={rows?.find((r) => r.id === row.id) || row} />
+        ) : (
+          <CouponDetails {...{ version, busy, act, close, notify }} row={rows?.find((r) => r.id === row.id) || row} />
+        ))}
+      {['pause', 'archive'].includes(mode) && (
+        <Confirm
+          title={
+            (mode === 'pause' ? 'Pause ' : 'Archive ') +
+            (row?.code || row?.name || selected.length + ' ' + (selected.length === 1 ? tab.slice(0, -1) : tab)) +
+            '?'
+          }
+          action={mode === 'pause' ? 'Pause' : 'Archive'}
+          danger={mode === 'archive'}
+          {...{ busy, close }}
+          error={failure}
+          confirm={() => perform(mode, row ? [row.id] : selected, row)}
+        >
+          <p>
+            {isCampaign ? 'Its coupons stop working for new bookings. ' : 'It stops working for new bookings. '}
+            Existing bookings keep their discount.
+          </p>
+          <p>
+            {mode === 'archive'
+              ? 'The history stays available under Archived, but this cannot be undone from the studio.'
+              : 'You can resume it at any time.'}
+          </p>
+        </Confirm>
+      )}
+      {mode === 'settings' && <Settings {...{ prefs, save, close, notify }} />}
+      {toast && <Toast text={toast.text} tone={toast.bad ? 'bad' : 'ok'} seq={toast.seq} />}
     </div>
   );
 }
-

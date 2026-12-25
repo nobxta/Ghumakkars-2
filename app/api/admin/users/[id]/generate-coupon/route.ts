@@ -1,3 +1,4 @@
+import { saveCoupon } from '@/lib/coupons';
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requireAdmin } from '@/lib/auth-helpers';
@@ -67,35 +68,15 @@ export async function POST(
       return NextResponse.json({ error: 'Failed to generate unique coupon code' }, { status: 500 });
     }
 
-    // Create coupon
-    const couponData: any = {
-      code: couponCode,
-      discount_type: 'fixed',
-      discount_value: parseFloat(discountAmount),
-      min_amount: 0,
-      usage_limit: 1, // Single use coupon
-      used_count: 0,
-      is_active: true,
-      description: description || `Special discount for ${userProfile.full_name || userProfile.first_name || 'user'}`,
-      created_by: auth.user.id,
-    };
-
-    if (expiryDate) {
-      couponData.expiry_date = expiryDate;
-    }
-
-    const { data: coupon, error: couponError } = await adminClient
-      .from('coupon_codes')
-      .insert(couponData)
-      .select()
-      .single();
-
-    if (couponError) {
-      console.error('Error creating coupon:', couponError);
-      return NextResponse.json(
-        { error: couponError.message || 'Failed to create coupon' },
-        { status: 500 }
-      );
+    let coupon;
+    try {
+      coupon = await saveCoupon(adminClient, {
+        code: couponCode, discount_type: 'fixed', discount_value: discountAmount,
+        user_ids: [userId], usage_limit: 1, expiry_date: expiryDate,
+        description: description || 'Special discount for ' + (userProfile.full_name || 'user'),
+      }, auth.user.id);
+    } catch (error: any) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
     }
 
     // Log the activity

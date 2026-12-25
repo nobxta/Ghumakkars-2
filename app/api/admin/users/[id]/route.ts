@@ -177,7 +177,7 @@ export async function PATCH(
 }
 
 
-// Permanently delete a user and their data (bookings, payments, coupon usage,
+// Permanently delete a user and their data (bookings, payments,
 // wallet, referrals, profile, and the auth account). Irreversible.
 export async function DELETE(
   _request: NextRequest,
@@ -213,7 +213,6 @@ export async function DELETE(
 
     // Payment transactions for this user's bookings first.
     if (bookingIds.length) check('payment records', await admin.from('payment_transactions').delete().in('booking_id', bookingIds));
-    check('coupon usage', await admin.from('coupon_usages').delete().eq('user_id', id));
     check('bookings', await admin.from('bookings').delete().eq('user_id', id));
 
     // Free the seats those bookings were holding.

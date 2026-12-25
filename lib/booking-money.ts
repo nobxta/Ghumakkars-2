@@ -7,6 +7,9 @@
  * `bookings.payment_status` are denormalized mirrors kept in sync on every change.
  */
 
+/** Round non-negative rupee amounts at the checkout boundary. */
+export const inrAmount = (amount: number) => Math.round((amount + Number.EPSILON) * 100) / 100;
+
 export type PaymentStatus = 'pending' | 'partial' | 'paid' | 'refunded';
 
 interface TripLike {
@@ -129,7 +132,7 @@ export function owedOf(b: BookingLike, trip?: TripLike | null): number {
 export function payableNowOf(b: BookingLike, trip?: TripLike | null): number {
   const remaining = remainingOf(b, trip);
   if (b.payment_method === 'seat_lock') {
-    const deposit = Math.max(0, num(b.final_amount) || num(b.total_price));
+    const deposit = Math.max(0, num(b.final_amount ?? b.total_price));
     return Math.min(deposit, remaining);
   }
   return remaining;

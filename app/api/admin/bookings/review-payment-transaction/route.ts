@@ -95,6 +95,7 @@ async function handlePOST(request: NextRequest) {
       .select('payment_status, payment_type, amount, amount_refunded')
       .eq('booking_id', bookingId);
 
+    if (paymentsError || !allPayments) throw paymentsError || new Error('Payment ledger unavailable');
     let finalBookingStatus = booking?.booking_status || 'pending';
     let previousStatus = finalBookingStatus;
     let statusChanged = false;
@@ -107,6 +108,7 @@ async function handlePOST(request: NextRequest) {
         .eq('id', bookingId)
         .single();
 
+      if (!bookingData) throw new Error('Booking unavailable');
       const currentStatus = (bookingData as any)?.booking_status || 'pending';
       const verifiedPaid = allPayments
         .filter(p => ['verified', 'partially_refunded', 'refunded'].includes(String(p.payment_status)))
@@ -142,10 +144,13 @@ async function handlePOST(request: NextRequest) {
       statusChanged = bookingStatus !== currentStatus;
       previousStatus = currentStatus;
 
-      await adminClient
+      const { data: changed, error: changeError } = await adminClient
         .from('bookings')
         .update({ booking_status: bookingStatus, payment_status: paymentStatus, amount_paid: netPaid })
-        .eq('id', bookingId);
+        .eq('id', bookingId).eq('booking_status', currentStatus).select('id').maybeSingle();
+      if (changeError || !changed) return NextResponse.json({
+        error: changeError?.message || 'Booking changed. Please refresh.',
+      }, { status: 409 });
 
       // Settle add-ons for the status display once the booking is fully paid.
       if (paymentStatus === 'paid' && (bookingData as any)?.payment_method !== 'seat_lock') {

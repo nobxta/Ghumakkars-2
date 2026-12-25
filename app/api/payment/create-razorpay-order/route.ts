@@ -4,7 +4,7 @@ import { withErrorLog } from '@/lib/error-log';
 import Razorpay from 'razorpay';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getRazorpayConfig } from '@/lib/razorpay';
-import { payableNowOf } from '@/lib/booking-money';
+import { inrAmount, payableNowOf } from '@/lib/booking-money';
 
 export const runtime = "nodejs";
 
@@ -19,7 +19,7 @@ async function handlePOST(request: NextRequest) {
 
     const { amount, bookingId, tripId } = await request.json();
 
-    if (!amount || amount <= 0) {
+    if (!Number.isFinite(Number(amount)) || Number(amount) <= 0) {
       return NextResponse.json({ error: 'Invalid amount' }, { status: 400 });
     }
 
@@ -27,6 +27,7 @@ async function handlePOST(request: NextRequest) {
     // Keys come from env vars via getRazorpayConfig() — never from the database.
     const adminClient = createAdminClient();
 
+    let orderAmount = inrAmount(Number(amount));
     if (bookingId) {
       const { data: booking, error: bookingError } = await adminClient
         .from('bookings')
@@ -48,7 +49,8 @@ async function handlePOST(request: NextRequest) {
       }
 
       const expectedPayableNow = payableNowOf(booking as any, (booking as any).trips);
-      if (Math.abs(Number(amount) - expectedPayableNow) > 1) {
+      orderAmount = inrAmount(expectedPayableNow);
+      if (orderAmount !== inrAmount(Number(amount))) {
         return NextResponse.json(
           { error: 'Payment amount mismatch. Please refresh the page and try again.' },
           { status: 400 }
@@ -76,7 +78,7 @@ async function handlePOST(request: NextRequest) {
 
     // Create Razorpay order
     const options = {
-      amount: Math.round(amount * 100), // Convert to paise
+      amount: Math.round(orderAmount * 100), // Convert to paise
       currency: 'INR',
       receipt: bookingId || `booking_${Date.now()}`,
       notes: {

@@ -1,3 +1,4 @@
+import { saveCoupon } from '@/lib/coupons';
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { internalFetchHeaders } from '@/lib/auth-helpers';
@@ -229,7 +230,7 @@ async function reportBooking(admin: AdminClient, arg: string): Promise<string> {
 async function listCoupons(admin: AdminClient): Promise<string> {
   const { data } = await admin
     .from('coupon_codes')
-    .select('code, discount_type, discount_value, max_discount, usage_limit, is_active, expiry_date')
+    .select('code, discount_type, discount_value, max_discount, usage_limit, is_active, expiry_date, coupon_status')
     .order('created_at', { ascending: false })
     .limit(20);
   const list = data || [];
@@ -237,7 +238,7 @@ async function listCoupons(admin: AdminClient): Promise<string> {
   if (list.length === 0) return `🏷 <b>No coupons yet</b>${hint}`;
   const lines = list.map((c: any) => {
     const off = c.discount_type === 'percentage' ? `${c.discount_value}% off${c.max_discount ? ` (max ₹${c.max_discount})` : ''}` : `₹${c.discount_value} off`;
-    return `${c.is_active ? '🟢' : '⚪️'} <b>${esc(c.code)}</b> — ${esc(off)}${c.usage_limit ? ` · limit ${c.usage_limit}` : ''}${c.expiry_date ? ` · till ${esc(c.expiry_date)}` : ''}`;
+    return `${c.coupon_status === 'active' ? '🟢' : '⚪️'} <b>${esc(c.code)}</b> — ${esc(off)}${c.usage_limit ? ` · limit ${c.usage_limit}` : ''}${c.expiry_date ? ` · till ${esc(c.expiry_date)}` : ''}`;
   });
   return `🏷 <b>Coupons</b>\n\n${lines.join('\n')}${hint}`;
 }
@@ -250,31 +251,28 @@ async function createCoupon(admin: AdminClient, argStr: string): Promise<string>
   const code = parts[0].toUpperCase().replace(/[^A-Z0-9_-]/g, '');
   const rawVal = parts[1];
   const isPct = rawVal.endsWith('%');
-  const value = parseFloat(rawVal.replace('%', ''));
+  const value = Number(isPct ? rawVal.slice(0, -1) : rawVal);
   if (!code || Number.isNaN(value) || value <= 0) return `❌ Invalid value.\n\n${usage}`;
   if (isPct && value > 100) return '❌ A percentage coupon can\'t be more than 100%.';
 
   const opts: Record<string, string> = {};
   parts.slice(2).forEach((p) => { const [k, v] = p.split('='); if (k && v) opts[k.toLowerCase()] = v; });
-  const max = opts.max ? parseFloat(opts.max) : null;
-  const limit = opts.limit ? parseInt(opts.limit, 10) : null;
-  const days = opts.days ? parseInt(opts.days, 10) : null;
-  const expiry = days && days > 0 ? new Date(Date.now() + days * 86400000).toISOString().slice(0, 10) : null;
+  const max = opts.max ? Number(opts.max) : null;
+  const limit = opts.limit ? Number(opts.limit) : null;
+  const days = opts.days ? Number(opts.days) : null;
+  if (days != null && (!Number.isSafeInteger(days) || days <= 0 || days > 365000)) return 'Invalid expiry';
+  const expiry = days ? new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(new Date(Date.now() + days * 86400000)) : null;
 
-  const { data: existing } = await admin.from('coupon_codes').select('id').ilike('code', code).limit(1);
-  if (existing && existing.length) return `⚠️ Coupon <b>${esc(code)}</b> already exists. Pick a different code.`;
-
-  const { error } = await admin.from('coupon_codes').insert([{
-    code,
-    discount_type: isPct ? 'percentage' : 'fixed',
-    discount_value: value,
-    max_discount: max,
-    usage_limit: limit,
-    expiry_date: expiry,
-    min_amount: 0,
-    is_active: true,
-  }]);
-  if (error) return `❌ Could not create: ${esc(error.message)}`;
+  try {
+    await saveCoupon(admin, {
+      code, discount_type: isPct ? 'percentage' : 'fixed', discount_value: value,
+      max_discount: max, usage_limit: limit, expiry_date: expiry,
+    }, null);
+  } catch (error: any) {
+    return '❌ Could not create: ' + esc(error.message);
+  }
 
   return [
     `✅ <b>Coupon created</b>`,
@@ -314,7 +312,7 @@ async function handlePOST(request: NextRequest) {
       case 'revenue': return { text: await reportRevenue(admin), kb: backKeyboard };
       case 'recent': return { text: await reportRecent(admin), kb: backKeyboard };
       case 'upcoming': return { text: await reportUpcoming(admin), kb: backKeyboard };
-      case 'coupons': return { text: await listCoupons(admin), kb: backKeyboard };
+      case 'coupons': return { text: settings.webhook_secret ? await listCoupons(admin) : 'Configure the webhook secret first.', kb: backKeyboard };
       case 'help': return { text: helpText, kb: backKeyboard };
       default: return { text: menuText, kb: mainMenuKeyboard() };
     }
@@ -413,6 +411,9 @@ async function handlePOST(request: NextRequest) {
       }
       if (cmd === '/find' || cmd === '/search') { await sendTelegramMessage(String(chatId), await reportFind(admin, arg), backKeyboard, token); return NextResponse.json({ ok: true }); }
       if (cmd === '/booking') { await sendTelegramMessage(String(chatId), await reportBooking(admin, arg), backKeyboard, token); return NextResponse.json({ ok: true }); }
+      if (['/coupons', '/coupon', '/newcoupon'].includes(cmd) && (!settings.webhook_secret || !isAdmin(msg.from?.id))) {
+        return NextResponse.json({ ok: false }, { status: 403 });
+      }
       if (cmd === '/coupons') { await sendTelegramMessage(String(chatId), await listCoupons(admin), backKeyboard, token); return NextResponse.json({ ok: true }); }
       if (cmd === '/coupon' || cmd === '/newcoupon') { await sendTelegramMessage(String(chatId), await createCoupon(admin, arg), backKeyboard, token); return NextResponse.json({ ok: true }); }
 

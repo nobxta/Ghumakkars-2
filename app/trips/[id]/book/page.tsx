@@ -5,6 +5,7 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { createClient, getSessionUser } from '@/lib/supabase/client';
 import { ArrowLeft, ArrowRight, ChevronUp, CalendarDays, Clock, Plus, X, User, Mail, Phone, Users, AlertCircle, CreditCard, QrCode, IndianRupee, Save, ChevronDown, CheckCircle, Check, MapPin, Tag, Lock, Shield, Zap, Headphones, Info, Sparkles } from 'lucide-react';
+import { inrAmount } from '@/lib/booking-money';
 import { tripDepartures, formatDeparture } from '@/lib/recurrence';
 import UpiPayButton from '@/components/UpiPayButton';
 import BrandWordmark from '@/components/BrandWordmark';
@@ -245,15 +246,7 @@ export default function BookTripPage() {
   // amount so users don't over-spend wallet when a deep discount kicks in.
   useEffect(() => {
     if (!useWallet || !trip) return;
-    const totalPassengers = 1 + passengers.length;
-    const perPersonPrice = (() => {
-      if (paymentMethod === 'seat_lock' && trip.seat_lock_price) return trip.seat_lock_price;
-      const earlyBird = (trip as any).early_bird_active_price;
-      return earlyBird || trip.discounted_price || 0;
-    })();
-    const basePrice = perPersonPrice * totalPassengers;
-    const amountToPayNowBeforeWallet = couponApplied ? Number(couponApplied.final_amount || 0) : basePrice;
-    const cappedWallet = Math.min(walletBalance, amountToPayNowBeforeWallet);
+    const cappedWallet = Math.min(walletBalance, getAmountToPayBeforeWallet());
     if (walletAmount > cappedWallet) {
       setWalletAmount(cappedWallet);
     }
@@ -544,6 +537,19 @@ export default function BookTripPage() {
     }
   };
 
+  const retryKey = useRef<{ body: string; key: string } | null>(null);
+  const createBooking = async (options: RequestInit) => {
+    if (!couponApplied) return fetch('/api/bookings', options);
+    const body = String(options.body);
+    if (retryKey.current?.body !== body) retryKey.current = { body, key: crypto.randomUUID() };
+    const attempt = retryKey.current;
+    const response = await fetch('/api/bookings', {
+      ...options, headers: { ...options.headers, 'Idempotency-Key': attempt.key },
+    });
+    if (response.status < 500 && retryKey.current === attempt) retryKey.current = null;
+    return response;
+  };
+
   const handleApplyCoupon = async () => {
     if (!couponCode.trim()) {
       setCouponError('Please enter a coupon code');
@@ -562,7 +568,8 @@ export default function BookTripPage() {
           code: couponCode.trim(),
           amount: totalAmount,
           tripId: trip?.id,
-          userId: user?.id,
+          passengerCount: 1 + passengers.length,
+          departureDate: trip?.is_recurring ? departureDate : null,
         }),
       });
 
@@ -574,7 +581,7 @@ export default function BookTripPage() {
         return;
       }
 
-      setCouponApplied(data);
+      setCouponApplied({ ...data, basis: couponBasis });
       setCouponError('');
       
       // If discounted price <= seat lock price, switch to full payment
@@ -601,6 +608,7 @@ export default function BookTripPage() {
   };
 
   const handleRazorpayPayment = async () => {
+    if (applyingCoupon || (couponApplied && couponApplied.basis !== couponBasis)) return;
     if (!trip || !user) return;
     
     setProcessingRazorpay(true);
@@ -633,7 +641,7 @@ export default function BookTripPage() {
       // balance (nothing extra collected now). Server re-validates before charge.
       const addonsTotal = hasAddons ? addonsTotalClient : 0;
       const addonsNow = paymentMethod === 'seat_lock' ? 0 : addonsTotal;
-      const chargeNow = finalAmount + addonsNow;
+      const chargeNow = inrAmount(finalAmount + addonsNow);
 
       const bookingPayload = {
         trip_id: trip.id,
@@ -663,7 +671,7 @@ export default function BookTripPage() {
         pickup_point: pickupPoint || null,
       };
 
-      const bookingRes = await fetch('/api/bookings', {
+      const bookingRes = await createBooking({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(bookingPayload),
@@ -874,6 +882,7 @@ export default function BookTripPage() {
       return;
     }
 
+    if (applyingCoupon || (couponApplied && couponApplied.basis !== couponBasis)) return;
     setSubmitting(true);
     setError('');
 
@@ -922,7 +931,7 @@ export default function BookTripPage() {
         pickup_point: pickupPoint || null,
       };
 
-      const cashBookingRes = await fetch('/api/bookings', {
+      const cashBookingRes = await createBooking({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(cashBookingPayload),
@@ -1131,8 +1140,15 @@ export default function BookTripPage() {
   const getBasePrice = () => {
     if (!trip) return 0;
     const totalPassengers = 1 + passengers.length;
-    return getEffectivePrice() * totalPassengers;
+    return inrAmount(getEffectivePrice() * totalPassengers);
   };
+
+  const couponBasis = JSON.stringify([trip?.id, departureDate, passengers.length, getBasePrice()]);
+  useEffect(() => {
+    if (couponApplied && couponApplied.basis !== couponBasis && !applyingCoupon) {
+      void handleApplyCoupon();
+    }
+  }, [couponBasis, couponApplied, applyingCoupon]);
 
   const getAmountToPayBeforeWallet = () => {
     if (!trip) return 0;
@@ -1143,9 +1159,9 @@ export default function BookTripPage() {
       finalFullPrice = Math.max(0, fullPrice - couponApplied.discount_amount);
     }
     if (paymentMethod === 'seat_lock' && trip.seat_lock_price) {
-      return Math.min(trip.seat_lock_price * totalPassengers, finalFullPrice);
+      return inrAmount(Math.min(trip.seat_lock_price * totalPassengers, finalFullPrice));
     }
-    return finalFullPrice;
+    return inrAmount(finalFullPrice);
   };
 
   const calculateTotalPrice = () => {
@@ -1153,7 +1169,7 @@ export default function BookTripPage() {
     if (useWallet && walletAmount > 0) {
       finalAmount = Math.max(0, finalAmount - walletAmount);
     }
-    return finalAmount;
+    return inrAmount(finalAmount);
   };
 
   // Add-ons collected NOW: full-pay collects them; seat-lock rolls them into the
@@ -1164,6 +1180,7 @@ export default function BookTripPage() {
   const handleSubmit = async () => {
     if (!validateStep(currentStep) || !trip || !user) return;
 
+    if (applyingCoupon || (couponApplied && couponApplied.basis !== couponBasis)) return;
     setSubmitting(true);
     setError('');
 
@@ -1200,7 +1217,7 @@ export default function BookTripPage() {
       // Create the booking through the server so prices, coupon, wallet and
       // status are all validated there (the browser never writes bookings directly).
       // The server also saves add-ons, the payment reference and coupon usage.
-      const manualBookingRes = await fetch('/api/bookings', {
+      const manualBookingRes = await createBooking({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

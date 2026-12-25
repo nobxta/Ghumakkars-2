@@ -1,3 +1,7 @@
+import { createAdminClient } from '@/lib/supabase/admin';
+import { inrAmount } from '@/lib/booking-money';
+import { effectivePerPersonPrice } from '@/lib/early-bird';
+import { isValidTripDeparture } from '@/lib/recurrence';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { checkCoupon } from '@/lib/coupons';
@@ -7,7 +11,7 @@ export const runtime = "nodejs";
 
 async function handlePOST(request: NextRequest) {
   try {
-    const { code, amount, tripId } = await request.json();
+    const { code, amount, tripId, departureDate, passengerCount } = await request.json();
 
     if (!code || !amount) {
       return NextResponse.json(
@@ -28,7 +32,20 @@ async function handlePOST(request: NextRequest) {
       );
     }
 
-    const result = await checkCoupon(supabase, { code, amount: Number(amount), tripId, userId: user.id });
+    const admin = createAdminClient();
+    const { data: trip, error } = await admin.from('trips')
+      .select('discounted_price,early_bird_price,early_bird_conditions,current_participants,is_recurring,recurrence_day,recurrence_weeks_ahead,custom_dates')
+      .eq('id', tripId).single();
+    if (error || !trip || (trip.is_recurring && (!departureDate || !isValidTripDeparture(departureDate, trip)))) {
+      return NextResponse.json({ error: 'Please check the trip and departure date.' }, { status: 400 });
+    }
+    const unit = effectivePerPersonPrice(trip);
+    const count = passengerCount ?? Math.round(Number(amount) / unit);
+    const base = inrAmount(unit * count);
+    if (!Number.isSafeInteger(count) || count < 1 || base !== inrAmount(Number(amount))) {
+      return NextResponse.json({ error: 'Please refresh the booking amount.' }, { status: 400 });
+    }
+    const result = await checkCoupon(admin, { code, amount: base, tripId, userId: user.id, departure: departureDate });
     if (!result.ok) {
       return NextResponse.json({ error: result.error }, { status: result.status });
     }
@@ -44,7 +61,7 @@ async function handlePOST(request: NextRequest) {
         description: coupon.description,
       },
       discount_amount: discountAmount,
-      final_amount: Number(amount) - discountAmount,
+      final_amount: inrAmount(base - discountAmount),
     });
   } catch (error: any) {
     console.error('Error validating coupon:', error);

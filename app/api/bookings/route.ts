@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { inrAmount } from '@/lib/booking-money';
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requireAuth } from '@/lib/auth-helpers';
@@ -24,7 +26,6 @@ async function handlePOST(request: NextRequest) {
       total_price,
       final_amount,
       coupon_code,
-      coupon_discount,
       wallet_amount_used,
       primary_passenger_name,
       primary_passenger_email,
@@ -77,6 +78,24 @@ async function handlePOST(request: NextRequest) {
     }
 
     const adminClient = createAdminClient();
+    const requestKey = coupon_code ? request.headers.get('Idempotency-Key') : null;
+    if (requestKey && !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(requestKey)) {
+      return NextResponse.json({ error: 'Invalid checkout key' }, { status: 400 });
+    }
+    const requestHash = requestKey ? createHash('sha256').update(JSON.stringify(body)).digest('hex') : null;
+    const replay = async () => {
+      if (!requestKey) return null;
+      const { data, error } = await adminClient.from('bookings').select('*')
+        .eq('user_id', auth.user.id).eq('coupon_request_key', requestKey).maybeSingle();
+      if (error) throw error;
+      if (!data) return null;
+      if (data.coupon_request_hash !== requestHash || ['cancelled', 'rejected'].includes(data.booking_status)) {
+        return NextResponse.json({ error: 'Checkout changed. Please retry.' }, { status: 409 });
+      }
+      return NextResponse.json(data);
+    };
+    const prior = await replay();
+    if (prior) return prior;
 
     const { data: trip, error: tripError } = await adminClient
       .from('trips')
@@ -96,9 +115,9 @@ async function handlePOST(request: NextRequest) {
     }
 
     const max = Number(trip.max_participants) || 0;
-    const requested = Number(number_of_participants) || 1;
+    const requested = Number(number_of_participants);
 
-    if (passengers.length !== requested) {
+    if (!Number.isSafeInteger(requested) || requested < 1 || passengers.length !== requested) {
       return NextResponse.json(
         { error: 'Traveller details do not match the number of travellers. Please refresh and try again.' },
         { status: 400 }
@@ -179,10 +198,10 @@ async function handlePOST(request: NextRequest) {
     // Early-bird price only while its conditions are actually met (same rule
     // the booking page uses) — it can't be claimed after it has ended.
     const perPerson = effectivePerPersonPrice(trip);
-    const expectedBase = perPerson * requested;
+    const expectedBase = inrAmount(perPerson * requested);
 
     const claimedBaseTotal = Number(total_price);
-    if (Math.abs(claimedBaseTotal - expectedBase) > 1) {
+    if (!Number.isFinite(claimedBaseTotal) || Math.abs(claimedBaseTotal - expectedBase) > 1) {
       return NextResponse.json(
         { error: 'Price mismatch. Please refresh the page and try again.' },
         { status: 400 }
@@ -192,27 +211,23 @@ async function handlePOST(request: NextRequest) {
     // Verify coupon with the SAME rules as the coupon box (user/trip restrictions,
     // usage limits, min amount, dates). The discount can't exceed what it grants.
     let verifiedCouponDiscount = 0;
-    let verifiedCouponId: string | null = null;
     let verifiedCouponCode: string | null = null;
-    if (coupon_code && Number(coupon_discount) > 0) {
+    if (coupon_code) {
       const check = await checkCoupon(adminClient, {
         code: String(coupon_code),
-        amount: claimedBaseTotal,
+        amount: expectedBase,
+        departure: validatedDeparture,
         tripId: trip_id,
         userId: auth.user.id,
       });
       if (!check.ok) {
-        return NextResponse.json({ error: check.error }, { status: 400 });
+        return (await replay()) ?? NextResponse.json({ error: check.error }, { status: check.status || 400 });
       }
-      if (Number(coupon_discount) > (check.discountAmount || 0) + 1) {
-        return NextResponse.json({ error: 'Coupon discount mismatch.' }, { status: 400 });
-      }
-      verifiedCouponDiscount = Math.min(Number(coupon_discount), check.discountAmount || 0);
-      verifiedCouponId = check.coupon.id;
+      verifiedCouponDiscount = check.discountAmount!;
       verifiedCouponCode = check.coupon.code;
     }
 
-    const baseAfterCoupon = Math.max(0, claimedBaseTotal - verifiedCouponDiscount);
+    const baseAfterCoupon = inrAmount(Math.max(0, expectedBase - verifiedCouponDiscount));
     const payableBaseBeforeWallet = payment_method === 'seat_lock' && trip.seat_lock_price
       ? Math.min(Number(trip.seat_lock_price) * requested, baseAfterCoupon)
       : baseAfterCoupon;
@@ -234,12 +249,12 @@ async function handlePOST(request: NextRequest) {
           { status: 400 }
         );
       }
-      verifiedWalletUsed = Math.min(Number(wallet_amount_used), payableBaseBeforeWallet);
+      verifiedWalletUsed = inrAmount(Math.min(Number(wallet_amount_used), payableBaseBeforeWallet));
     }
 
-    // Final amount must equal total − coupon − wallet (±1 rupee rounding).
-    const expectedFinal = Math.max(0, payableBaseBeforeWallet - verifiedWalletUsed);
-    if (Math.abs(Number(final_amount) - expectedFinal) > 1) {
+    // Compare the actual amount due now in paise.
+    const expectedFinal = inrAmount(Math.max(0, payableBaseBeforeWallet - verifiedWalletUsed));
+    if (!Number.isFinite(Number(final_amount)) || inrAmount(Number(final_amount)) !== expectedFinal) {
       return NextResponse.json(
         { error: 'Amount mismatch. Please refresh the page and try again.' },
         { status: 400 }
@@ -288,6 +303,9 @@ async function handlePOST(request: NextRequest) {
     }
 
     if (payment_mode === 'manual') {
+      if (verifiedCouponCode && !String(reference_id || '').trim() && expectedFinal > 0) {
+        return NextResponse.json({ error: 'Enter the payment reference.' }, { status: 400 });
+      }
       const selectedId = String(manual_payment_method_id || '').trim();
       const methodQuery = adminClient
         .from('manual_payment_methods')
@@ -318,9 +336,11 @@ async function handlePOST(request: NextRequest) {
       trip_id,
       user_id: auth.user.id,
       number_of_participants: requested,
-      total_price: Number(total_price),
-      final_amount: Number(final_amount),
+      total_price: expectedBase,
+      final_amount: expectedFinal,
       coupon_code: verifiedCouponCode,
+      coupon_request_key: requestKey,
+      coupon_request_hash: requestHash,
       coupon_discount: verifiedCouponDiscount,
       wallet_amount_used: verifiedWalletUsed,
       primary_passenger_name: String(primary_passenger_name).trim(),
@@ -356,7 +376,14 @@ async function handlePOST(request: NextRequest) {
       .single();
 
     if (insertError) {
+      if (insertError.code === '23505' && requestKey) {
+        const existing = await replay();
+        if (existing) return existing;
+      }
       console.error('Booking insert error:', insertError);
+      if (insertError.code === 'P0001') {
+        return NextResponse.json({ error: insertError.message }, { status: 409 });
+      }
       return NextResponse.json(
         { error: insertError.message || 'Failed to create booking' },
         { status: 500 }
@@ -365,7 +392,8 @@ async function handlePOST(request: NextRequest) {
 
     // Take the wallet money now, tied to this booking. If the debit fails
     // (balance changed since the check above), undo the booking.
-    if (verifiedWalletUsed > 0) {
+    // Coupon bookings debit in the reservation transaction.
+    if (!verifiedCouponCode && verifiedWalletUsed > 0) {
       const { data: debited, error: debitError } = await adminClient.rpc('debit_wallet', {
         p_user_id: auth.user.id,
         p_amount: verifiedWalletUsed,
@@ -383,7 +411,7 @@ async function handlePOST(request: NextRequest) {
     }
 
     // Manual (UPI/QR) payments: record the user's submitted reference for admin review.
-    if (payment_mode === 'manual' && reference_id && booking?.id) {
+    if (!verifiedCouponCode && payment_mode === 'manual' && reference_id && booking?.id) {
       const { error: txError } = await adminClient.from('payment_transactions').insert([{
         booking_id: booking.id,
         user_id: auth.user.id,
@@ -413,24 +441,7 @@ async function handlePOST(request: NextRequest) {
       }
     }
 
-    if (verifiedCouponId && booking?.id) {
-      try {
-        await adminClient.from('coupon_usages').insert([
-          {
-            coupon_id: verifiedCouponId,
-            booking_id: booking.id,
-            user_id: auth.user.id,
-            discount_amount: verifiedCouponDiscount,
-          },
-        ]);
-        // The SQL function's parameter is `coupon_id_param` — the old
-        // `coupon_id` key silently failed, so usage limits never counted up.
-        const { error: incError } = await adminClient.rpc('increment_coupon_usage', { coupon_id_param: verifiedCouponId });
-        if (incError) console.error('increment_coupon_usage error:', incError);
-      } catch (e) {
-        console.error('Coupon usage record error:', e);
-      }
-    }
+    // Coupon reservation is part of the booking INSERT transaction.
 
     // Offline payments (UPI reference / pay in person) wait for an admin, so tell
     // the customer we got it and alert admins. Online (Razorpay) bookings are

@@ -76,6 +76,10 @@ async function handlePOST(request: NextRequest) {
       payment_mode: 'wallet',
     });
     if (!claimed) {
+      const { data: latest } = await admin.from('bookings').select('booking_status').eq('id', bookingId).single();
+      if (!['seat_locked', 'confirmed'].includes(latest?.booking_status)) {
+        return NextResponse.json({ error: 'Booking changed. Please refresh.' }, { status: 409 });
+      }
       return NextResponse.json({ success: true, alreadyConfirmed: true });
     }
 

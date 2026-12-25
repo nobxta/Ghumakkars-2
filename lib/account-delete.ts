@@ -13,7 +13,7 @@ import { adjustTripSeats, occupiesSeat } from '@/lib/booking-admin-sync';
  *    from the user (bookings.user_id is ON DELETE SET NULL). They keep their
  *    own passenger / contact details.
  *  - Bookings with no money are deleted with their payment rows.
- *  - Profile, wallet (and its history), referrals, coupon usage, sign-in and
+ *  - Profile, wallet (and its history), referrals, sign-in and
  *    profile photo are deleted.
  */
 
@@ -127,7 +127,6 @@ export async function executeAccountDeletion(admin: SupabaseClient, userId: stri
     check('booking owner', await admin.from('bookings').update({ user_id: null }).in('id', plan.keepIds));
   }
 
-  check('coupon usage', await admin.from('coupon_usages').delete().eq('user_id', userId));
   // profiles delete cascades referrals + wallet_transactions.
   check('profile', await admin.from('profiles').delete().eq('id', userId));
 

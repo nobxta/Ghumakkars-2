@@ -1,24 +1,16 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-/**
- * Wallet money and coupon uses are taken when a booking is CREATED (before
- * payment). When a booking ends without going ahead (abandoned checkout, payment
- * rejected, cancelled) we give both back here.
- *
- * Safe to call more than once: the wallet part only runs while the booking still
- * shows wallet money used (compare-and-set), and the coupon part only decrements
- * for usage rows it actually deleted.
- */
+/** Coupon transitions run in the booking status transaction. Wallet credits still use compare-and-set. */
 export async function releaseBookingHolds(admin: SupabaseClient, bookingId: string) {
   let walletRefunded = 0;
-  let couponReleased = false;
+
 
   const { data: b } = await admin
     .from('bookings')
     .select('id, user_id, wallet_amount_used, final_amount')
     .eq('id', bookingId)
     .single();
-  if (!b) return { walletRefunded, couponReleased };
+  if (!b) return { walletRefunded };
 
   // ── Wallet: return it and stop counting it as a discount on this booking ──
   // (final_amount had the wallet taken off, so it's added back — if the booking
@@ -33,16 +25,17 @@ export async function releaseBookingHolds(admin: SupabaseClient, bookingId: stri
       })
       .eq('id', bookingId)
       .eq('wallet_amount_used', b.wallet_amount_used)
+      .in('booking_status', ['cancelled', 'rejected'])
       .select('id');
     if (claimed && claimed.length > 0) {
-      const { error } = await admin.rpc('credit_wallet', {
+      const { data: credited, error } = await admin.rpc('credit_wallet', {
         p_user_id: b.user_id,
         p_amount: wallet,
         p_description: 'Refund: booking did not go ahead',
         p_reference_type: 'booking_refund',
         p_reference_id: bookingId,
       });
-      if (error) {
+      if (error || credited !== true) {
         // Put the booking back so the refund can be retried.
         await admin
           .from('bookings')
@@ -55,25 +48,7 @@ export async function releaseBookingHolds(admin: SupabaseClient, bookingId: stri
     }
   }
 
-  // ── Coupon: free the use so limits count only bookings that went ahead ──
-  const { data: usages } = await admin
-    .from('coupon_usages')
-    .delete()
-    .eq('booking_id', bookingId)
-    .select('coupon_id');
-  for (const u of usages || []) {
-    if (!u?.coupon_id) continue;
-    const { data: c } = await admin.from('coupon_codes').select('used_count').eq('id', u.coupon_id).single();
-    if (c) {
-      await admin
-        .from('coupon_codes')
-        .update({ used_count: Math.max(0, (Number(c.used_count) || 0) - 1) })
-        .eq('id', u.coupon_id);
-    }
-    couponReleased = true;
-  }
-
-  return { walletRefunded, couponReleased };
+  return { walletRefunded };
 }
 
 /**
@@ -82,19 +57,22 @@ export async function releaseBookingHolds(admin: SupabaseClient, bookingId: stri
  * so it can never cancel a booking that has been paid.
  */
 export async function cancelUnpaidOnlineBooking(admin: SupabaseClient, bookingId: string, reason: string) {
-  const { data } = await admin
+  const { data, error } = await admin
     .from('bookings')
     .update({
       booking_status: 'cancelled',
       payment_status: 'failed',
+      coupon_recoverable: true,
       rejection_reason: reason,
       updated_at: new Date().toISOString(),
     })
     .eq('id', bookingId)
     .eq('booking_status', 'pending')
     .eq('payment_mode', 'razorpay')
+    .eq('amount_paid', 0)
     .is('razorpay_payment_id', null)
     .select('id');
+  if (error) throw error;
   if (!data || data.length === 0) return false;
   await releaseBookingHolds(admin, bookingId);
   // Heads-up to admins: a warm lead worth following up. Best effort.
