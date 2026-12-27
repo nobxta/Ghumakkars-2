@@ -38,195 +38,43 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { bookingStatusLabel, effectiveBookingStatus } from '@/lib/booking-status-labels';
 import { moneyOf } from '@/lib/booking-money';
-import { isPartnerBooking, partnerMoneyOf } from '@/lib/partner-money';
+import {
+  type FilterKey,
+  bookingStatuses,
+  paymentStates,
+  paymentMethods,
+  paymentOptions,
+  activeBookingStatuses,
+  rejectionReasons,
+  fmtMoney,
+  fmtDate,
+  titleCase,
+  customerName,
+  customerInitials,
+  customerContact,
+  departureDate,
+  pickup,
+  optionLabel,
+  optionKey,
+  methodKey,
+  methodLabel,
+  hasPendingTransaction,
+  needsReview,
+  isReferralBooking,
+  partnerLabel,
+  partnerMoney,
+  commissionAmount,
+  paymentState,
+  statusLabel,
+  bookingStatus,
+  SORT_OPTIONS,
+} from '@/lib/admin-bookings';
 import OfflineBookingForm from '@/components/admin/OfflineBookingForm';
 import styles from './bookings-page.module.css';
 
 type Booking = any;
-type FilterKey =
-  | 'all'
-  | 'needs_review'
-  | 'pending'
-  | 'seat_locked'
-  | 'confirmed'
-  | 'cancelled'
-  | 'referrals'
-  | 'upcoming'
-  | 'today'
-  | 'week';
-
 type Toast = { type: 'success' | 'error'; message: string } | null;
-
-const bookingStatuses = [
-  'pending',
-  'seat_locked',
-  'confirmed',
-  'cancelled',
-  'rejected',
-  'referred',
-  'on_trip',
-  'completed',
-  'remaining_submitted',
-];
-
-const paymentStates = [
-  'paid',
-  'partial',
-  'unpaid',
-  'pending_verification',
-  'failed',
-  'rejected',
-  'refunded',
-  'partially_refunded',
-  'pending',
-  'cash_pending',
-];
-
-const paymentMethods = ['razorpay', 'manual', 'cash', 'wallet'];
-const paymentOptions = ['seat_lock', 'full'];
-const activeBookingStatuses = ['pending', 'seat_locked', 'confirmed', 'remaining_submitted'];
-
-const rejectionReasons = [
-  { value: 'fake_payment', label: 'Fake Payment / Invalid Transaction ID' },
-  { value: 'fake_details', label: 'Fake Details / Invalid Information' },
-  { value: 'seats_full', label: 'Seats Full' },
-  { value: 'other', label: 'Other (specify in notes)' },
-];
-
-const fmtMoney = (value: number) =>
-  `\u20B9${Math.round(Number(value) || 0).toLocaleString('en-IN')}`;
-
-const fmtDate = (value?: string | null, includeTime = false) => {
-  if (!value) return 'Not set';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return 'Not set';
-  return date.toLocaleString('en-IN', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    ...(includeTime ? { hour: '2-digit', minute: '2-digit' } : {}),
-  });
-};
-
-const titleCase = (value?: string | null) =>
-  String(value || '')
-    .replace(/_/g, ' ')
-    .replace(/\b\w/g, (c) => c.toUpperCase());
-
-function customerName(booking: Booking) {
-  const profileName = `${booking.profiles?.first_name || ''} ${booking.profiles?.last_name || ''}`.trim();
-  return booking.primary_passenger_name || profileName || 'Unknown customer';
-}
-
-function customerInitials(name: string) {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return 'BK';
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-}
-
-function customerContact(booking: Booking) {
-  return (
-    booking.primary_passenger_email ||
-    booking.profiles?.email ||
-    booking.primary_passenger_phone ||
-    booking.profiles?.phone ||
-    'No contact'
-  );
-}
-
-function departureDate(booking: Booking) {
-  return booking.departure_date || booking.trips?.start_date || null;
-}
-
-function pickup(booking: Booking) {
-  return booking.pickup_point || booking.pickup_location || '';
-}
-
-function optionLabel(booking: Booking) {
-  if (booking.payment_mode === 'cash') return 'Pay in Person';
-  if (
-    booking.payment_method === 'seat_lock' ||
-    booking.booking_status === 'seat_locked' ||
-    booking.booking_status === 'remaining_submitted'
-  )
-    return 'Seat Lock';
-  if (booking.payment_method === 'full') return 'Full Payment';
-  return booking.payment_method ? titleCase(booking.payment_method) : 'Not selected';
-}
-
-function optionKey(booking: Booking) {
-  if (booking.payment_mode === 'cash') return 'cash';
-  if (
-    booking.payment_method === 'seat_lock' ||
-    booking.booking_status === 'seat_locked' ||
-    booking.booking_status === 'remaining_submitted'
-  )
-    return 'seat_lock';
-  if (booking.payment_method === 'full') return 'full';
-  return String(booking.payment_method || '').toLowerCase();
-}
-
-function methodKey(booking: Booking) {
-  return String(
-    booking.payment_mode || booking.payment_transactions?.[0]?.payment_mode || ''
-  ).toLowerCase();
-}
-
-function methodLabel(booking: Booking) {
-  const key = methodKey(booking);
-  if (key === 'razorpay') return 'Razorpay';
-  if (key === 'manual') return 'Manual UPI / QR';
-  if (key === 'cash') return 'Cash / Offline';
-  if (key === 'wallet') return 'Wallet';
-  return key ? titleCase(key) : 'Not recorded';
-}
-
-function latestTxn(booking: Booking) {
-  return [...(booking.payment_transactions || [])].sort(
-    (a: any, b: any) =>
-      new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
-  )[0];
-}
-
-function hasPendingTransaction(booking: Booking) {
-  return (booking.payment_transactions || []).some(
-    (p: any) => p.payment_status === 'pending'
-  );
-}
-
-function needsReview(booking: Booking) {
-  return (
-    hasPendingTransaction(booking) ||
-    (booking.payment_mode === 'cash' &&
-      ['cash_pending', 'pending_cash'].includes(String(booking.payment_status)))
-  );
-}
-
-function isReferralBooking(booking: Booking) {
-  return Boolean(
-    isPartnerBooking(booking) ||
-      booking.referral_partner ||
-      Number(booking.referral_commission || 0) > 0
-  );
-}
-
-function partnerLabel(booking: Booking) {
-  return booking.partner?.name || booking.referral_partner || 'Partner not set';
-}
-
-function partnerMoney(booking: Booking) {
-  return partnerMoneyOf(booking, booking.trips, booking.partner_settlements || []);
-}
-
-/** Our margin on a partner booking (customer price − partner price). */
-function commissionAmount(booking: Booking) {
-  const m = partnerMoney(booking);
-  if (m.isLegacy && (booking.referral_commission == null || booking.referral_commission === '')) return null;
-  return m.margin;
-}
 
 /** One-line settlement state for a partner booking. */
 function settlementLine(booking: Booking): { text: string; tone: string } {
@@ -235,24 +83,6 @@ function settlementLine(booking: Booking): { text: string; tone: string } {
   if (m.state === 'they_owe') return { text: `Partner owes you ${fmtMoney(-m.balance)}`, tone: 'text-emerald-700' };
   if (m.state === 'we_owe') return { text: `You owe partner ${fmtMoney(m.balance)}`, tone: 'text-amber-700' };
   return { text: 'Settled with partner', tone: 'text-slate-600' };
-}
-
-function paymentState(booking: Booking) {
-  const pendingTxn = (booking.payment_transactions || []).find(
-    (p: any) => p.payment_status === 'pending'
-  );
-  if (pendingTxn) return 'pending_verification';
-  const rejectedTxn = latestTxn(booking)?.payment_status === 'rejected';
-  if (rejectedTxn || booking.payment_status === 'rejected') return 'rejected';
-  if (['failed', 'cancelled'].includes(String(booking.payment_status)))
-    return String(booking.payment_status);
-  if (['cash_pending', 'pending_cash'].includes(String(booking.payment_status)))
-    return 'unpaid';
-  const money = moneyOf(booking);
-  if (money.refunded > 0 && money.paid <= 0.5) return 'refunded';
-  if (money.refunded > 0) return 'partially_refunded';
-  if (money.status === 'pending') return money.paid > 0 ? 'partial' : 'unpaid';
-  return money.status;
 }
 
 function badgeClasses(kind: 'booking' | 'payment', status: string) {
@@ -269,25 +99,6 @@ function badgeClasses(kind: 'booking' | 'payment', status: string) {
   return kind === 'payment'
     ? 'bg-slate-50 text-slate-700 border-slate-200'
     : 'bg-slate-100 text-slate-700 border-slate-200';
-}
-
-function statusLabel(status: string, kind: 'booking' | 'payment' = 'payment') {
-  if (kind === 'booking')
-    return status === 'referred' ? 'Partner Booking' : bookingStatusLabel(status);
-  if (status === 'pending_verification') return 'Pending Verification';
-  if (status === 'unpaid') return 'Not Collected';
-  if (status === 'partial') return 'Partial';
-  return titleCase(status || 'pending');
-}
-
-function bookingStatus(booking: Booking) {
-  if (isReferralBooking(booking) && booking.booking_status === 'referred')
-    return 'confirmed';
-  return effectiveBookingStatus(
-    booking.booking_status || 'pending',
-    departureDate(booking),
-    booking.trips?.end_date
-  );
 }
 
 function actionLabel(booking: Booking) {
@@ -2087,14 +1898,6 @@ export default function AdminBookingsPage() {
 }
 
 /* ───────────────────────── Small building blocks ───────────────────────── */
-
-const SORT_OPTIONS = [
-  { value: 'created_desc', label: 'Newest booked' },
-  { value: 'departure_asc', label: 'Departure date' },
-  { value: 'amount_desc', label: 'Highest total' },
-  { value: 'due_desc', label: 'Highest due' },
-  { value: 'status', label: 'Booking status' },
-];
 
 let scrollLocks = 0;
 let scrollPrev = '';

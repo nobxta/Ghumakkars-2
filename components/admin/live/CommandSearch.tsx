@@ -18,7 +18,7 @@ const GROUPS: { key: keyof DataResults; label: string; icon: LucideIcon }[] = [
 ];
 
 /** Ctrl/⌘ K — jump to a page, or find a booking, customer, trip or payment. */
-export default function CommandSearch({ open, onClose }: { open: boolean; onClose: () => void }) {
+export default function CommandSearch({ open, onClose, mapHref }: { open: boolean; onClose: () => void; /** Admin V2 sends results to its own pages. */ mapHref?: (href: string) => string }) {
   const router = useRouter();
   const [query, setQuery] = useState('');
   const [index, setIndex] = useState(0);
@@ -76,7 +76,7 @@ export default function CommandSearch({ open, onClose }: { open: boolean; onClos
   const go = (row?: Row) => {
     if (!row) return;
     onClose();
-    router.push(row.href);
+    router.push(mapHref ? mapHref(row.href) : row.href);
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {

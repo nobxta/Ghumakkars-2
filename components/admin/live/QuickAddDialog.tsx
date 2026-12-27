@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
+import { isV2, toV2 } from '@/components/admin-v2/nav';
 import { MapPin, Ticket, Tag, Search, X, ArrowLeft, CornerDownLeft } from 'lucide-react';
 import OfflineBookingForm from '@/components/admin/OfflineBookingForm';
 
@@ -25,6 +26,7 @@ export default function QuickAddDialog({
   onCreated: (msg: string) => void;
 }) {
   const router = useRouter();
+  const inV2 = isV2(usePathname());
   const [index, setIndex] = useState(0);
   const [mode, setMode] = useState<'menu' | 'offline'>('menu');
 
@@ -32,7 +34,7 @@ export default function QuickAddDialog({
     if (open) { setIndex(0); setMode('menu'); }
   }, [open]);
 
-  const go = (href: string) => { onClose(); router.push(href); };
+  const go = (href: string) => { onClose(); router.push(inV2 ? toV2(href) : href); };
 
   const items: Item[] = [
     { key: 'trip', label: 'New trip', hint: 'Create a trip or departure', icon: MapPin, shortcut: 'T', run: () => go('/admin/trips/create') },

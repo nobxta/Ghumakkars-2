@@ -7,6 +7,7 @@ import PaymentReviewDialog, { type ApprovalItem } from '@/components/admin/dashb
 import QuickAddDialog from './QuickAddDialog';
 import ShortcutsDialog from './ShortcutsDialog';
 import { type ActivityEvent, isTypingTarget } from './events';
+import { isV2, toV2 } from '@/components/admin-v2/nav';
 
 /* ───────────────────────────── Types ───────────────────────────── */
 
@@ -82,6 +83,10 @@ function chime() {
 export default function AdminLiveProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
+  // Admin V2 shares this provider: its links stay inside V2 where a V2 page exists.
+  const inV2 = useRef(false);
+  inV2.current = isV2(pathname);
+  const go = useCallback((href: string) => router.push(inV2.current ? toV2(href) : href), [router]);
 
   const [events, setEvents] = useState<ActivityEvent[]>([]);
   const [pendingReview, setPendingReview] = useState(0);
@@ -159,7 +164,7 @@ export default function AdminLiveProvider({ children }: { children: React.ReactN
           sub: e.meta,
           action: e.type === 'payment_pending' && e.approval
             ? { label: 'Review', onClick: () => setReviewing(e.approval) }
-            : { label: 'Open', onClick: () => router.push(e.href) },
+            : { label: 'Open', onClick: () => go(e.href) },
         });
       });
       if (fresh.length > 3) toast(`${fresh.length - 3} more updates`, 'info');
@@ -168,12 +173,12 @@ export default function AdminLiveProvider({ children }: { children: React.ReactN
         fresh.slice(0, 3).forEach((e) => {
           try {
             const n = new Notification(e.title, { body: e.meta, tag: e.id, icon: '/favicon.ico' });
-            n.onclick = () => { window.focus(); router.push(e.href); n.close(); };
+            n.onclick = () => { window.focus(); go(e.href); n.close(); };
           } catch { /* not allowed */ }
         });
       }
     } catch { /* offline — try again next tick */ }
-  }, [router, toast]);
+  }, [go, toast]);
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
@@ -232,7 +237,7 @@ export default function AdminLiveProvider({ children }: { children: React.ReactN
       if (pendingG && Date.now() - pendingG < 1200 && GO[k]) {
         e.preventDefault();
         pendingG = 0;
-        router.push(GO[k]);
+        go(GO[k]);
         return;
       }
       pendingG = 0;
@@ -242,7 +247,7 @@ export default function AdminLiveProvider({ children }: { children: React.ReactN
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [overlayOpen, router]);
+  }, [overlayOpen, go]);
 
   useEffect(() => { setQuickAdd(false); setShortcuts(false); }, [pathname]);
 

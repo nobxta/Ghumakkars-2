@@ -80,7 +80,7 @@ export async function GET(req: Request) {
     admin.from('profiles').select('*', { count: 'exact', head: true }).eq('email_verified', true),
     admin.from('profiles').select('*', { count: 'exact', head: true }).gte('created_at', todayIso),
     admin.from('profiles').select('*', { count: 'exact', head: true }).gte('created_at', rangeStart.toISOString()).lte('created_at', rangeEnd.toISOString()),
-    admin.from('profiles').select('*', { count: 'exact', head: true }).gte('created_at', prevStart.toISOString()).lte('created_at', prevEnd.toISOString()),
+    admin.from('profiles').select('created_at', { count: 'exact' }).gte('created_at', prevStart.toISOString()).lte('created_at', prevEnd.toISOString()).limit(20000),
     admin.from('profiles').select('first_name').eq('id', auth.user.id).single(),
     admin.from('trips')
       .select('id, title, destination, discounted_price, max_participants, start_date, end_date, is_recurring, recurrence_day, recurrence_weeks_ahead, custom_dates, duration_days, is_active, status, cover_image_url, image_url')
@@ -140,6 +140,11 @@ export async function GET(req: Request) {
   const collectedThisWeek = sumTxns((iso) => iso >= weekAgoIso);
 
   const newBookingsToday = active.filter((b: any) => b.created_at && b.created_at >= todayIso).length;
+  const yesterdayIso = new Date(today.getTime() - DAY).toISOString();
+  const collectedYesterday = sumTxns((iso) => iso >= yesterdayIso && iso < todayIso);
+  const newBookingsYesterday = active.filter((b: any) => b.created_at >= yesterdayIso && b.created_at < todayIso).length;
+  const monthIso = new Date(dayStart(istDay(today).slice(0, 8) + '01')).toISOString();
+  const collectedThisMonth = sumTxns((iso) => iso >= monthIso);
   const seatLockWithBalance = active.filter((b: any) => b.booking_status === 'seat_locked' && dueOf(b) > 1).length;
 
   // ── Period vs previous period ──
@@ -375,6 +380,49 @@ export async function GET(req: Request) {
     });
   }
 
+  // The other series, aligned the same way (Admin V2 trend chart).
+  const prevTrends = { bookings: series.map(() => 0), travellers: series.map(() => 0), users: series.map(() => 0) };
+  {
+    const base = dayStart(istDay(prevStart));
+    const add = (list: number[], iso: string, n: number) => {
+      const i = Math.floor((Date.parse(iso) - base) / (DAY * bucketDays));
+      if (i >= 0 && i < list.length) list[i] += n;
+    };
+    active.forEach((b: any) => {
+      if (!inPrev(b.created_at)) return;
+      add(prevTrends.bookings, b.created_at, 1);
+      if (SEATED.includes(b.booking_status)) add(prevTrends.travellers, b.created_at, Number(b.number_of_participants) || 1);
+    });
+    (usersPrevRes.data || []).forEach((u: any) => add(prevTrends.users, u.created_at, 1));
+  }
+
+  // ── Who books, how early and from where: active bookings made in the period ──
+  const made = active.filter((b: any) => inRange(b.created_at));
+  const sources = { website: 0, offline: 0, partner: 0 };
+  const groupSizes = [0, 0, 0, 0, 0]; // 1, 2, 3, 4, 5+ travellers
+  const leadTimes = [0, 0, 0, 0, 0]; // departs within 3, 7, 14, 30 days of booking, or later
+  made.forEach((b: any) => {
+    sources[isPartner(b) ? 'partner' : b.is_offline_booking ? 'offline' : 'website'] += 1;
+    groupSizes[Math.min(5, Math.max(1, Number(b.number_of_participants) || 1)) - 1] += 1;
+    const dep = departureOf(b);
+    if (!dep) return;
+    const days = Math.round((dayStart(dep) - dayStart(istDay(b.created_at))) / DAY);
+    if (days >= 0) leadTimes[days <= 3 ? 0 : days <= 7 ? 1 : days <= 14 ? 2 : days <= 30 ? 3 : 4] += 1;
+  });
+  // A returning customer had an earlier active booking, matched by account or phone number.
+  const customerOf = (b: any) => b.user_id || String(b.primary_passenger_phone || '').replace(/\D/g, '').slice(-10);
+  const firstBooked = new Map<string, number>();
+  active.forEach((b: any) => {
+    const who = customerOf(b), at = Date.parse(b.created_at);
+    if (who && at < (firstBooked.get(who) ?? Infinity)) firstBooked.set(who, at);
+  });
+  const buyers = new Map<string, boolean>();
+  made.forEach((b: any) => {
+    const who = customerOf(b);
+    if (who) buyers.set(who, !!buyers.get(who) || firstBooked.get(who)! < Date.parse(b.created_at));
+  });
+  const customers = { total: buyers.size, returning: Array.from(buyers.values()).filter(Boolean).length };
+
   // ── When people book: weekday (Mon=0) × 3-hour block, IST ──
   const bookingHeat: number[][] = Array.from({ length: 7 }, () => Array(8).fill(0));
   madeInRange.forEach((b: any) => {
@@ -409,5 +457,6 @@ export async function GET(req: Request) {
     inbox: { approvals, cashPending, dueSoon, lowFill },
     departures,
     topTrips, pipeline, paymentMix, recentBookings, avgBookingValue, prevSeries, bookingHeat,
+    collectedYesterday, newBookingsYesterday, collectedThisMonth, prevTrends, sources, groupSizes, leadTimes, customers,
   });
 }

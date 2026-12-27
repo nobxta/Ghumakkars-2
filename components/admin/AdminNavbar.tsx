@@ -15,8 +15,10 @@ import {
   Settings,
   Plus,
   Keyboard,
+  LayoutGrid,
 } from 'lucide-react';
 import { adminBreadcrumb } from '@/components/admin/adminNav';
+import { V2, V2_PAGES, toV2 } from '@/components/admin-v2/nav';
 import CommandSearch from '@/components/admin/live/CommandSearch';
 import NotificationBell from '@/components/admin/live/NotificationBell';
 import { ThemeToggle } from '@/components/admin/AdminTheme';
@@ -123,6 +125,9 @@ export default function AdminNavbar({ onMenuToggle, isCollapsed = false }: Admin
       .join('') || 'A';
 
   const crumbs = adminBreadcrumb(pathname);
+  // The same page in Admin V2, or its dashboard when V2 has no such page.
+  const v2Page = toV2(pathname || '/admin');
+  const v2Href = V2_PAGES.some((p) => v2Page.startsWith(p.href)) ? v2Page : V2;
 
   return (
     <>
@@ -186,6 +191,14 @@ export default function AdminNavbar({ onMenuToggle, isCollapsed = false }: Admin
               <Search className="h-[18px] w-[18px]" />
             </button>
 
+            <Link
+              href={v2Href}
+              className="hidden h-9 items-center rounded-lg border border-slate-200 px-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 sm:flex"
+              title="Open this page in the new admin"
+            >
+              Try V2
+            </Link>
+
             <ThemeToggle />
 
             <NotificationBell />
@@ -244,6 +257,9 @@ export default function AdminNavbar({ onMenuToggle, isCollapsed = false }: Admin
                     {displayEmail && <p className="truncate text-xs text-slate-500">{displayEmail}</p>}
                   </div>
                   <div className="p-1.5">
+                    <Link href={v2Href} role="menuitem" className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-700 transition hover:bg-slate-100 sm:hidden">
+                      <LayoutGrid className="h-4 w-4 text-slate-400" /> Try Admin V2
+                    </Link>
                     <Link href="/admin/settings" role="menuitem" className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-700 transition hover:bg-slate-100">
                       <Settings className="h-4 w-4 text-slate-400" /> Settings
                     </Link>
