@@ -2,6 +2,7 @@ import { ArrowRight } from 'lucide-react';
 import Link from 'next/link';
 import DestinationsSwiper from './DestinationsSwiperLazy';
 import ScrollAnimation from './ScrollAnimation';
+import SnowCap from '@/components/winter/SnowCap'; // WINTER: remove after the season
 
 export default function Trips() {
 
@@ -31,13 +32,14 @@ export default function Trips() {
         <DestinationsSwiper />
 
         {/* View All Trips Link */}
-        <div className="text-center mt-12 md:mt-16">
+        <div className="text-center mt-2 md:mt-4">
           <Link
             href="/trips"
-            className="inline-flex items-center text-purple-600 hover:text-purple-700 font-medium text-base md:text-lg transition-colors group px-6 py-3 border-2 border-purple-200 rounded-xl hover:border-purple-300"
+            className="inline-flex items-center text-purple-600 hover:text-purple-700 font-medium text-base md:text-lg transition-colors group px-6 py-3 border-2 border-purple-200 rounded-full hover:border-purple-300 hover:bg-purple-50"
           >
             <span>View All Trips</span>
             <ArrowRight className="h-4 w-4 md:h-5 md:w-5 ml-2 group-hover:translate-x-1 transition-transform" />
+            <SnowCap small bare />{/* WINTER: remove after the season */}
           </Link>
         </div>
       </div>

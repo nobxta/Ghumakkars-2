@@ -1,0 +1,229 @@
+/* SEASONAL: see WinterScene.tsx for how to remove. */
+.scene {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* The hero's own blurred blobs are almost invisible behind the winter sky, but
+   animating them is the heaviest thing on the page, so they rest until spring.
+   The purple dots go too: next to white snow they look like specks of dirt. */
+:global(section):has(> .scene) :global(.animate-blob),
+:global(section):has(> .scene) :global(.animate-pulse.rounded-full) {
+  display: none;
+}
+
+/* Decorations rest while their section is off screen, which keeps scrolling smooth.
+   data-live is set in physics.ts. */
+[data-live] > .glint,
+[data-live] > .drop {
+  animation-play-state: running;
+}
+
+/* Tinted enough for white snow to show, light enough for the dark hero text. */
+.sky {
+  position: absolute;
+  inset: 0;
+  background:
+    /* A low winter sun with a soft halo. */
+    radial-gradient(circle at var(--sun, 84% 19%), #fffdf6 0 26px, rgb(255 250 232 / 0.75) 29px, rgb(255 246 220 / 0.38) 70px, transparent 260px),
+    linear-gradient(to bottom, rgb(172 190 238 / 0.92), rgb(216 226 251 / 0.92) 42%, rgb(230 236 253 / 0.92));
+}
+
+.mountains {
+  position: absolute;
+  inset: auto 0 0;
+  width: 100%;
+  height: 52%;
+  /* Follows the mouse a little: see data-tilt in WinterScene.tsx. */
+  transform: scale(1.03);
+  transform-origin: bottom;
+  will-change: transform;
+}
+
+.mist {
+  position: absolute;
+  inset: auto -20% 0;
+  height: 34%;
+  background: radial-gradient(50% 60% at 30% 70%, rgb(255 255 255 / 0.75), transparent),
+    radial-gradient(45% 55% at 75% 75%, rgb(255 255 255 / 0.7), transparent);
+}
+
+.ground {
+  position: absolute;
+  inset: auto 0 -1px;
+  width: 100%;
+  height: clamp(70px, 15%, 140px);
+}
+
+.pines {
+  position: absolute;
+  bottom: 0;
+  width: clamp(120px, 25vw, 380px);
+  height: auto;
+  overflow: visible;
+  will-change: transform;
+}
+
+.pinesLeft {
+  left: -1%;
+}
+
+.pinesRight {
+  right: -1%;
+}
+
+.snow {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* Hangs in the clear band between the hero buttons and the snow. */
+.ropeway {
+  position: absolute;
+  inset: 75% 0 auto;
+  height: 9%;
+}
+
+.ropeway > svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.cabin {
+  position: absolute;
+  top: -5px;
+  left: -22px;
+  visibility: hidden; /* shown once sceneMotion.ts has put it on the cable */
+  transform-origin: 22px 5px;
+  will-change: transform;
+}
+
+.snowman {
+  position: absolute;
+  bottom: 1.2%;
+  left: 66%;
+  width: clamp(64px, 8.6vw, 116px);
+  height: auto;
+}
+
+.snowman svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+/* Sunlight catching the snow. */
+.glint {
+  position: absolute;
+  width: 13px;
+  height: 13px;
+  background: #fff;
+  clip-path: polygon(50% 0, 57% 43%, 100% 50%, 57% 57%, 50% 100%, 43% 57%, 0 50%, 43% 43%);
+  opacity: 0;
+  animation: glint 6.8s ease-in-out infinite paused;
+}
+
+/* ---- Closing section ---- */
+.finale {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.icicles {
+  position: absolute;
+  inset: -1px 0 auto;
+  width: 100%;
+  height: clamp(44px, 6vw, 72px);
+}
+
+/* A drop swells at the tip, then falls faster and faster. */
+.drop {
+  position: absolute;
+  width: 4px;
+  height: 6px;
+  border-radius: 50% 50% 50% 50% / 65% 65% 35% 35%;
+  background: #eef3ff;
+  opacity: 0;
+  animation: drip 5.5s infinite paused;
+}
+
+.drift {
+  position: absolute;
+  inset: auto 0 -1px;
+  width: 100%;
+  height: clamp(36px, 7vw, 96px);
+}
+
+.finalePines {
+  position: absolute;
+  bottom: 0;
+  width: clamp(150px, 19vw, 280px);
+  height: auto;
+  overflow: visible;
+}
+
+@media (max-width: 767px) {
+  .ropeway,
+  .finalePines {
+    display: none;
+  }
+
+  .snowman {
+    left: 42%;
+  }
+
+  /* Clear of the headline, which is taller here. */
+  .sky {
+    --sun: 86% 10%;
+  }
+}
+
+@keyframes glint {
+  0%,
+  70%,
+  100% {
+    opacity: 0;
+    transform: scale(0.3) rotate(0);
+  }
+  82% {
+    opacity: 1;
+    transform: scale(1) rotate(35deg);
+  }
+}
+
+@keyframes drip {
+  0% {
+    opacity: 0;
+    transform: scale(0.2);
+    animation-timing-function: ease-out;
+  }
+  45% {
+    opacity: 0.95;
+    transform: scale(1);
+    animation-timing-function: cubic-bezier(0.5, 0, 1, 0.5); /* free fall */
+  }
+  62% {
+    opacity: 0.6;
+    transform: translateY(210px) scale(0.9, 1.35);
+  }
+  63%,
+  100% {
+    opacity: 0;
+    transform: translateY(210px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glint,
+  .drop {
+    animation: none;
+  }
+}

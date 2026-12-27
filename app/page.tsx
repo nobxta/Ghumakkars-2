@@ -9,7 +9,11 @@ import Testimonials from '@/components/Testimonials';
 import About from '@/components/About';
 import Newsletter from '@/components/Newsletter';
 import CTA from '@/components/CTA';
-import { getSiteUrl } from '@/lib/site-url';
+import { HOME_FAQS } from '@/lib/home-faqs';
+import WinterSeason from '@/components/winter/WinterSeason'; // WINTER: remove after the season
+import { isWinter } from '@/components/winter/season'; // WINTER: remove after the season
+
+export const revalidate = 3600; // WINTER: rebuilds the page hourly so the winter design ends on time
 
 export const metadata: Metadata = pageMetadata({
   title: 'Ghumakkars — Budget Group Trips Across India | From ₹2,999',
@@ -21,67 +25,20 @@ export const metadata: Metadata = pageMetadata({
 });
 
 export default function Home() {
-  const siteUrl = getSiteUrl();
-
   const faqJsonLd = {
     '@context': 'https://schema.org',
     '@type': 'FAQPage',
-    mainEntity: [
-      {
-        '@type': 'Question',
-        name: 'What is Ghumakkars?',
-        acceptedAnswer: {
-          '@type': 'Answer',
-          text: 'Ghumakkars is a budget travel platform that organises curated group trips across India. We take you to places like Manali, Goa, Rishikesh, Kashmir, and more — all at prices that actually make sense.',
-        },
-      },
-      {
-        '@type': 'Question',
-        name: 'How much do Ghumakkars trips cost?',
-        acceptedAnswer: {
-          '@type': 'Answer',
-          text: 'Our trips start from ₹2,999. We negotiate group rates and pass the savings directly to you. Lock your seat with a small deposit and pay the rest before departure.',
-        },
-      },
-      {
-        '@type': 'Question',
-        name: 'What is seat lock booking?',
-        acceptedAnswer: {
-          '@type': 'Answer',
-          text: 'Seat lock lets you reserve your spot by paying a small deposit (usually 20-30% of the trip cost). You pay the remaining amount before the trip departure date.',
-        },
-      },
-      {
-        '@type': 'Question',
-        name: 'How does the referral program work?',
-        acceptedAnswer: {
-          '@type': 'Answer',
-          text: 'Share your referral code with friends. When they sign up and complete their first booking, you earn ₹100 and your friend earns ₹50 as wallet credit — use it on your next trip!',
-        },
-      },
-      {
-        '@type': 'Question',
-        name: 'Which destinations does Ghumakkars cover?',
-        acceptedAnswer: {
-          '@type': 'Answer',
-          text: 'We cover popular destinations across India including Manali, Goa, Rishikesh, Kashmir, Meghalaya, Ladakh, Kerala, and many more. New trips are added regularly.',
-        },
-      },
-      {
-        '@type': 'Question',
-        name: 'Who can join Ghumakkars trips?',
-        acceptedAnswer: {
-          '@type': 'Answer',
-          text: 'Not at all! Our trips are open to everyone — solo travellers, couples, friend groups, families. If you love exploring new places without overpaying, you will fit right in.',
-        },
-      },
-    ],
+    mainEntity: HOME_FAQS.map((faq) => ({
+      '@type': 'Question',
+      name: faq.question,
+      acceptedAnswer: { '@type': 'Answer', text: faq.answer },
+    })),
   };
 
-
   return (
-    <div className="pt-16">
+    <div className="pt-16 [&_:is(h1,h2)]:[text-wrap:balance] [&_.text-center_p]:[text-wrap:balance]">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdString(faqJsonLd) }} />
+      <WinterSeason on={isWinter()}>{/* WINTER: remove after the season */}
       <Hero />
       <Stats />
       <Trips />
@@ -91,6 +48,7 @@ export default function Home() {
       <About />
       <Newsletter />
       <CTA />
+      </WinterSeason>{/* WINTER: remove after the season */}
     </div>
   );
 }

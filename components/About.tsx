@@ -15,13 +15,9 @@ export default function About() {
       <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 md:gap-16 items-center">
           <ScrollAnimation className="px-4 md:px-0">
-            <div className="flex items-center mb-4 md:mb-6">
-              <div className="h-px bg-purple-200 w-12 md:w-16"></div>
-              <h2 className="text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-light text-gray-900 mx-4 md:mx-6 tracking-tight">
-                Why Ghumakkars?
-              </h2>
-              <div className="h-px bg-purple-200 flex-1"></div>
-            </div>
+            <h2 className="text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-light text-gray-900 mb-5 md:mb-8 tracking-tight">
+              Why Ghumakkars?
+            </h2>
             <p className="text-base sm:text-lg md:text-xl text-gray-600 mb-5 md:mb-6 font-light leading-relaxed">
               We started Ghumakkars because we were tired of two things: overpriced tour packages that nickel-and-dime you, and the headache of planning a group trip where everyone has opinions but nobody wants to do the work.
             </p>

@@ -2,6 +2,7 @@
 
 import { Shield, Clock, Users, MapPin, Heart, Award, Sparkles, Zap } from 'lucide-react';
 import ScrollAnimation from './ScrollAnimation';
+import SnowCap from '@/components/winter/SnowCap'; // WINTER: remove after the season
 
 const features = [
   {
@@ -38,7 +39,7 @@ const features = [
 
 export default function Features() {
   return (
-    <section className="py-16 md:py-24 lg:py-32 bg-white border-t border-purple-100 relative overflow-hidden">
+    <section id="how-it-works" className="scroll-mt-16 md:scroll-mt-20 py-16 md:py-24 lg:py-32 bg-white border-t border-purple-100 relative overflow-hidden">
       {/* Decorative background elements */}
       <div className="absolute inset-0 opacity-5 pointer-events-none">
         <div className="absolute top-1/4 right-0 w-96 h-96 bg-purple-300 rounded-full blur-3xl"></div>
@@ -65,6 +66,7 @@ export default function Features() {
             const Icon = feature.icon;
             return (
               <ScrollAnimation key={index} delay={index * 100} className="group relative bg-gradient-to-br from-purple-50/50 to-white border-2 border-purple-100 rounded-xl md:rounded-2xl p-6 md:p-8 hover:border-purple-200 hover:shadow-xl transition-all duration-300">
+                <SnowCap />{/* WINTER: remove after the season */}
                 <div className="absolute top-4 right-4 opacity-0 group-hover:opacity-100 transition-opacity">
                   <div className="w-2 h-2 bg-purple-300 rounded-full"></div>
                 </div>

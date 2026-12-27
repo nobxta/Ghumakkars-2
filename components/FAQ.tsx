@@ -3,67 +3,22 @@
 import type React from 'react';
 import { useState } from 'react';
 import Link from 'next/link';
-import { ChevronDown, HelpCircle, User, Mail, MessageSquare, Send, Phone } from 'lucide-react';
+import { ChevronDown, HelpCircle, User, Mail, MessageSquare, Send } from 'lucide-react';
 import ScrollAnimation from './ScrollAnimation';
-
-type FAQItem = {
-  id: number;
-  question: string;
-  answer: React.ReactNode;
-};
-
-const faqs: FAQItem[] = [
-  {
-    id: 1,
-    question: 'How do I book?',
-    answer: 'Pick a trip, fill in your details, pay — that\'s it. Takes about 3 minutes. You can pay the full amount or just lock your seat with a deposit and pay the rest later. You\'ll get a confirmation email right after.',
-  },
-  {
-    id: 2,
-    question: 'How cheap are we talking?',
-    answer: 'A 4-day Manali trip runs about ₹4,999 — that covers your stay, transport, and meals. Goa starts around ₹3,499. We buy in bulk, skip the agents, and pass the savings to you. The price on the trip page is the final price. No "convenience fees" or whatever.',
-  },
-  {
-    id: 3,
-    question: 'What\'s included and what\'s not?',
-    answer: 'Every trip page lists exactly what you get — usually it\'s accommodation, transport between cities, sightseeing, and some meals. What\'s NOT included: your travel to the pickup point, personal shopping, alcohol, and any optional activities. It\'s all listed clearly before you book.',
-  },
-  {
-    id: 4,
-    question: 'What if I need to cancel?',
-    answer: 'Cancellation charges depend on how close the request is to departure, and seat-lock amounts are non-refundable once confirmed. Read the full Refund & Cancellation Policy before booking.',
-  },
-  {
-    id: 5,
-    question: 'What\'s this "seat lock" thing?',
-    answer: 'Can\'t pay the full amount right now? No problem. Pay 20-30% to lock your seat, then pay the rest before the trip. Your spot is guaranteed once you lock it. If you don\'t pay the balance in time, the seat gets released and the deposit isn\'t refunded.',
-  },
-  {
-    id: 6,
-    question: 'What if Ghumakkars cancels a trip?',
-    answer: 'If Ghumakkars cancels a trip before departure for operational reasons, we may offer a refund, credit, or transfer to another departure as per the Refund & Cancellation Policy. Weather, road closure, government restriction, and other force majeure cases are handled according to recoverable vendor costs and safety conditions.',
-  },
-  {
-    id: 7,
-    question: 'Can I come alone?',
-    answer: 'Honestly, about half our travellers come solo. That\'s kind of the point — you join a group of 10-25 people, and by day two you\'ve got a whole new friend circle. We\'ve seen people meet their best friends and even partners on our trips. It\'s not weird to come alone. It\'s normal here.',
-  },
-  {
-    id: 8,
-    question: 'Is it safe?',
-    answer: 'We\'ve done 200+ trips without a serious incident. Every stay is personally checked by our team. We have local contacts at every destination. Trip leaders carry first-aid kits and know the nearest hospitals. That said, adventure travel has inherent risks — we don\'t sugarcoat that. We just make sure the controllable stuff is handled.',
-  },
-];
+import SnowCap from '@/components/winter/SnowCap'; // WINTER: remove after the season
+import AfterHydration from './AfterHydration';
+import { CONTACT } from '@/lib/contact';
+import { HOME_FAQS } from '@/lib/home-faqs';
 
 export default function FAQ() {
-  const [openId, setOpenId] = useState<number | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [reason, setReason] = useState('');
   const [customReason, setCustomReason] = useState('');
   const [message, setMessage] = useState('');
 
-  const toggleFAQ = (id: number) => {
+  const toggleFAQ = (id: string) => {
     setOpenId(openId === id ? null : id);
   };
 
@@ -73,7 +28,7 @@ export default function FAQ() {
     const contactReason = reason === 'custom' ? customReason : reason;
     const whatsappMessage = `Hello! I'd like to get in touch.\n\n*Name:* ${name}\n*Email:* ${email}\n*Reason:* ${contactReason}\n*Message:* ${message}`;
     const encodedMessage = encodeURIComponent(whatsappMessage);
-    const whatsappUrl = `https://wa.me/918218020972?text=${encodedMessage}`;
+    const whatsappUrl = `${CONTACT.whatsappLink}?text=${encodedMessage}`;
     
     window.open(whatsappUrl, '_blank');
   };
@@ -100,13 +55,15 @@ export default function FAQ() {
         </ScrollAnimation>
 
         <div className="space-y-4 md:space-y-5">
-          {faqs.map((faq, index) => (
+          {HOME_FAQS.map((faq, index) => (
             <ScrollAnimation key={faq.id} delay={index * 50}>
+              <SnowCap bare />{/* WINTER: remove after the season */}
               <div className="bg-white border-2 border-purple-100 rounded-xl md:rounded-2xl overflow-hidden transition-all duration-300 hover:border-purple-200 hover:shadow-lg">
               <button
                 onClick={() => toggleFAQ(faq.id)}
                 className="w-full px-5 md:px-6 lg:px-8 py-4 md:py-5 flex items-center justify-between text-left group"
                 aria-expanded={openId === faq.id}
+                aria-controls={`faq-${faq.id}`}
               >
                 <h3 className="text-base md:text-lg lg:text-xl font-semibold text-gray-900 pr-4 tracking-tight group-hover:text-purple-600 transition-colors">
                   {faq.question}
@@ -118,25 +75,24 @@ export default function FAQ() {
                 />
               </button>
               <div
+                id={`faq-${faq.id}`}
                 className={`overflow-hidden transition-all duration-300 ease-in-out ${
-                  openId === faq.id ? 'max-h-96 opacity-100' : 'max-h-0 opacity-0'
+                  openId === faq.id ? 'max-h-[40rem] opacity-100' : 'invisible max-h-0 opacity-0'
                 }`}
               >
                 <div className="px-5 md:px-6 lg:px-8 pb-4 md:pb-5 lg:pb-6">
                   <div className="pt-2 border-t border-purple-100">
                     <p className="text-sm md:text-base text-gray-600 font-light leading-relaxed pt-4">
-                      {faq.id === 4 ? (
-                        <>
-                          Cancellation charges depend on how close the request is to departure, and seat-lock amounts are non-refundable once confirmed. Read the full{' '}
-                          <Link href="/refund-policy" className="font-semibold text-purple-700 underline underline-offset-2 hover:text-purple-900">
-                            Refund &amp; Cancellation Policy
-                          </Link>
-                          {' '}before booking.
-                        </>
-                      ) : (
-                        faq.answer
-                      )}
+                      {faq.answer}
                     </p>
+                    {faq.link && (
+                      <Link
+                        href={faq.link.href}
+                        className="mt-3 inline-block text-sm md:text-base font-semibold text-purple-700 underline underline-offset-2 hover:text-purple-900"
+                      >
+                        {faq.link.label}
+                      </Link>
+                    )}
                   </div>
                 </div>
               </div>
@@ -146,6 +102,7 @@ export default function FAQ() {
         </div>
 
         <ScrollAnimation className="mt-12 md:mt-16 lg:mt-20">
+          <SnowCap bare />{/* WINTER: remove after the season */}
           <div className="bg-gradient-to-br from-purple-50/50 to-white border-2 border-purple-100 rounded-xl md:rounded-2xl p-6 md:p-8 lg:p-10 shadow-lg">
             <div className="text-center mb-6 md:mb-8">
               <h3 className="text-xl md:text-2xl lg:text-3xl font-light text-gray-900 mb-2 tracking-tight">
@@ -156,6 +113,7 @@ export default function FAQ() {
               </p>
             </div>
 
+            <AfterHydration className="h-[502px] md:h-[590px]">
             <form onSubmit={handleSubmit} className="space-y-5 md:space-y-6">
               <div>
                 <label htmlFor="contact-name" className="block text-xs md:text-sm font-semibold text-gray-700 mb-2 uppercase tracking-wide">
@@ -262,11 +220,11 @@ export default function FAQ() {
                 type="submit"
                 className="w-full bg-purple-600 text-white py-3.5 md:py-4 text-sm md:text-base font-semibold tracking-wide uppercase hover:bg-purple-700 transition-all duration-200 flex items-center justify-center space-x-2 rounded-lg shadow-lg hover:shadow-xl"
               >
-                <Phone className="h-4 w-4 md:h-5 md:w-5" />
                 <span>Send via WhatsApp</span>
                 <Send className="h-4 w-4 md:h-5 md:w-5" />
               </button>
             </form>
+            </AfterHydration>
           </div>
         </ScrollAnimation>
       </div>

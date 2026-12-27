@@ -1,10 +1,12 @@
 'use client';
 
 import { MapPin } from 'lucide-react';
+import SnowCap from '@/components/winter/SnowCap'; // WINTER: remove after the season
+import WinterScene from '@/components/winter/WinterScene'; // WINTER: remove after the season
 
 export default function Hero() {
   return (
-    <section className="relative min-h-[85vh] sm:min-h-[90vh] md:min-h-screen flex items-center justify-center overflow-hidden bg-gradient-to-br from-white via-purple-50/30 to-purple-100/20">
+    <section className="relative min-h-[85vh] sm:min-h-[90vh] md:min-h-[calc(100svh-4rem)] flex items-center justify-center overflow-hidden bg-gradient-to-br from-white via-purple-50/30 to-purple-100/20">
       {/* Enhanced gradient background elements */}
       <div className="absolute inset-0 overflow-hidden">
         <div className="absolute top-0 left-1/4 w-72 h-72 sm:w-96 sm:h-96 bg-purple-200 rounded-full mix-blend-multiply filter blur-3xl opacity-50 animate-blob"></div>
@@ -31,6 +33,8 @@ export default function Hero() {
         <div className="absolute bottom-20 left-10 w-24 h-24 sm:w-32 sm:h-32 border border-purple-300/30 rounded-full opacity-20 hidden sm:block"></div>
       </div>
 
+      <WinterScene />{/* WINTER: remove after the season */}
+
       <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center py-12 sm:py-16 md:py-24 lg:py-32">
         {/* Main Heading — editorial serif */}
         <h1 className="font-display text-5xl sm:text-6xl md:text-7xl lg:text-8xl font-bold mb-6 sm:mb-7 md:mb-8 text-gray-900 tracking-tight animate-fade-in leading-[1.05] px-2">
@@ -46,18 +50,20 @@ export default function Hero() {
         </p>
 
         {/* CTA Buttons */}
-        <div className="flex flex-col sm:flex-row gap-3 sm:gap-4 justify-center items-center animate-fade-in-delay-2 px-2 sm:px-4">
+        <div className="flex flex-col sm:flex-row gap-4 justify-center items-center animate-fade-in-delay-2 px-2 sm:px-4">
           <a
             href="/trips"
             className="group w-full sm:w-auto bg-gradient-to-r from-purple-600 to-purple-700 text-white px-8 sm:px-10 py-3.5 sm:py-4 text-sm sm:text-base font-semibold tracking-wide hover:from-purple-700 hover:to-purple-800 transition-all duration-200 inline-flex items-center justify-center rounded-full shadow-lg hover:shadow-xl transform hover:scale-105 active:scale-100"
           >
+            <SnowCap small />{/* WINTER: remove after the season */}
             <MapPin className="h-4 w-4 sm:h-5 sm:w-5 mr-2 group-hover:animate-pulse" />
             Explore Trips
           </a>
           <a
-            href="/#about"
+            href="/#how-it-works"
             className="w-full sm:w-auto border-2 border-purple-600 text-purple-700 bg-white/90 backdrop-blur-sm px-8 sm:px-10 py-3.5 sm:py-4 text-sm sm:text-base font-semibold tracking-wide hover:bg-purple-50 hover:border-purple-700 transition-all duration-200 rounded-full shadow-md hover:shadow-lg transform hover:scale-105 active:scale-100"
           >
+            <SnowCap small />{/* WINTER: remove after the season */}
             How It Works
           </a>
         </div>

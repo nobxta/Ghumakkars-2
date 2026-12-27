@@ -1,6 +1,9 @@
 'use client';
 
+import { useEffect, useRef } from 'react';
+import type { Swiper as SwiperInstance } from 'swiper';
 import { Swiper, SwiperSlide } from 'swiper/react';
+import SnowCap from '@/components/winter/SnowCap'; // WINTER: remove after the season
 import { Autoplay, EffectCoverflow } from 'swiper/modules';
 import { MapPin } from 'lucide-react';
 import Link from 'next/link';
@@ -12,7 +15,7 @@ const destinations = [
     image: 'https://www.tripstorz.com/_astro/houses-surrounded-by-green-trees-in-manali-during-daytime.DAktkgeM_90jep.jpg?w=800&h=600&fit=crop',
   },
   {
-    name: 'Mussorie',
+    name: 'Mussoorie',
     slug: 'mussorie',
     image: 'https://hblimg.mmtcdn.com/content/hubble/img/destimg/mmt/destination/m_Mussorrie_main_tv_destination_img_1_l_639_958.jpg?w=800&h=600&fit=crop',
   },
@@ -54,9 +57,28 @@ const destinations = [
 ];
 
 export default function DestinationsSwiper() {
+  const boxRef = useRef<HTMLDivElement>(null);
+  const swiperRef = useRef<SwiperInstance | null>(null);
+
+  // Autoplay only while the slider is on screen, so it never slows down the rest of the page.
+  useEffect(() => {
+    if (!boxRef.current) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      const swiper = swiperRef.current;
+      if (!swiper || swiper.destroyed) return;
+      if (entry.isIntersecting) swiper.autoplay.start();
+      else swiper.autoplay.stop();
+    });
+    observer.observe(boxRef.current);
+    return () => observer.disconnect();
+  }, []);
+
   return (
-    <div className="w-full py-8 md:py-12">
+    <div ref={boxRef} className="w-full pt-4 pb-2 md:pt-6">
       <Swiper
+        onSwiper={(swiper) => {
+          swiperRef.current = swiper;
+        }}
         modules={[Autoplay, EffectCoverflow]}
         effect="coverflow"
         grabCursor={true}
@@ -103,7 +125,7 @@ export default function DestinationsSwiper() {
         {destinations.map((destination, index) => (
           <SwiperSlide key={index}>
             <Link href={`/destinations/${destination.slug}`}>
-              <div className="relative h-80 md:h-96 lg:h-[28rem] rounded-2xl overflow-hidden group cursor-pointer">
+              <div className="relative h-80 md:h-96 lg:h-[28rem] rounded-2xl overflow-hidden bg-gradient-to-br from-purple-400 to-purple-700 group cursor-pointer">
                 <div
                   className="absolute inset-0 bg-cover bg-center transition-transform duration-700 group-hover:scale-110"
                   style={{ backgroundImage: `url(${destination.image})` }}
@@ -129,19 +151,19 @@ export default function DestinationsSwiper() {
                 <div className="absolute inset-0 bg-gradient-to-br from-purple-600/20 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
               </div>
             </Link>
+            <SnowCap />{/* WINTER: remove after the season */}
           </SwiperSlide>
         ))}
       </Swiper>
       
       <style jsx global>{`
         .destinations-swiper {
-          padding: 20px 0 60px 0 !important;
+          padding: 20px 0 40px 0 !important;
           overflow: visible !important;
         }
         .destinations-swiper .swiper-slide {
           width: auto;
           height: auto;
-          transition: all 0.8s cubic-bezier(0.4, 0, 0.2, 1);
         }
         .destinations-swiper .swiper-slide-shadow-left,
         .destinations-swiper .swiper-slide-shadow-right {

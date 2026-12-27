@@ -12,12 +12,15 @@ export default function ScrollAnimation({ children, className = '', delay = 0 }:
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    let revealed: ReturnType<typeof setTimeout> | undefined;
     const observer = new IntersectionObserver(
       (entries) => {
         entries.forEach((entry) => {
           if (entry.isIntersecting) {
             entry.target.classList.add('visible');
             observer.unobserve(entry.target);
+            // The delay is only for the entrance. Left in place, it also delays every hover effect.
+            revealed = setTimeout(() => ref.current?.style.setProperty('transition-delay', '0ms'), delay + 800);
           }
         });
       },
@@ -32,11 +35,12 @@ export default function ScrollAnimation({ children, className = '', delay = 0 }:
     }
 
     return () => {
+      clearTimeout(revealed);
       if (ref.current) {
         observer.unobserve(ref.current);
       }
     };
-  }, []);
+  }, [delay]);
 
   return (
     <div

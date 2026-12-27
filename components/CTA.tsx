@@ -3,6 +3,8 @@
 import { ArrowRight, Sparkles, MapPin } from 'lucide-react';
 import Link from 'next/link';
 import ScrollAnimation from './ScrollAnimation';
+import SnowCap from '@/components/winter/SnowCap'; // WINTER: remove after the season
+import WinterFinale from '@/components/winter/WinterFinale'; // WINTER: remove after the season
 
 export default function CTA() {
   return (
@@ -12,6 +14,8 @@ export default function CTA() {
         <div className="absolute top-0 left-1/4 w-96 h-96 bg-white rounded-full blur-3xl"></div>
         <div className="absolute bottom-0 right-1/4 w-96 h-96 bg-white rounded-full blur-3xl"></div>
       </div>
+
+      <WinterFinale />{/* WINTER: remove after the season */}
 
       <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <ScrollAnimation className="max-w-4xl mx-auto text-center">
@@ -36,6 +40,7 @@ export default function CTA() {
             >
               <span>Create Account</span>
               <ArrowRight className="h-4 w-4 md:h-5 md:w-5 group-hover:translate-x-1 transition-transform" />
+              <SnowCap small />{/* WINTER: remove after the season */}
             </Link>
             <Link
               href="/trips"
@@ -43,10 +48,11 @@ export default function CTA() {
             >
               <MapPin className="h-4 w-4 md:h-5 md:w-5" />
               <span>Browse Trips</span>
+              <SnowCap small />{/* WINTER: remove after the season */}
             </Link>
           </div>
 
-          <div className="flex flex-wrap justify-center gap-6 md:gap-8 text-white/80">
+          <div className="flex flex-wrap justify-center gap-x-6 gap-y-3 md:gap-8 text-white/90">
             <div className="flex items-center space-x-2">
               <div className="w-2 h-2 bg-white rounded-full"></div>
               <span className="text-sm md:text-base font-light">No Hidden Fees</span>

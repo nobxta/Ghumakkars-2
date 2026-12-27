@@ -3,6 +3,8 @@
 import { useState } from 'react';
 import { Mail, Send, CheckCircle, Loader2 } from 'lucide-react';
 import ScrollAnimation from './ScrollAnimation';
+import SnowCap from '@/components/winter/SnowCap'; // WINTER: remove after the season
+import AfterHydration from './AfterHydration';
 
 export default function Newsletter() {
   const [email, setEmail] = useState('');
@@ -43,6 +45,7 @@ export default function Newsletter() {
       
       <div className="relative z-10 max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
         <ScrollAnimation className="bg-white/90 backdrop-blur-md border-2 border-purple-200 rounded-2xl p-8 md:p-12 text-center shadow-xl">
+          <SnowCap bare />{/* WINTER: remove after the season */}
           <div className="w-16 h-16 md:w-20 md:h-20 bg-purple-100 rounded-full flex items-center justify-center mx-auto mb-6 md:mb-8">
             <Mail className="h-8 w-8 md:h-10 md:w-10 text-purple-600" />
           </div>
@@ -65,6 +68,7 @@ export default function Newsletter() {
             </div>
           ) : (
             <>
+            <AfterHydration className="h-[104px] sm:h-12 md:h-14">
             <form onSubmit={handleSubmit} className="flex flex-col sm:flex-row gap-3 md:gap-4 max-w-md mx-auto">
               <input
                 type="text"
@@ -102,6 +106,7 @@ export default function Newsletter() {
                 <span className="text-sm md:text-base">{submitting ? 'Subscribing…' : 'Subscribe'}</span>
               </button>
             </form>
+            </AfterHydration>
             {error && (
               <p role="alert" className="mt-3 text-sm text-red-600">{error}</p>
             )}

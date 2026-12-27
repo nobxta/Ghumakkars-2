@@ -2,6 +2,7 @@
 
 import { Star, Quote } from 'lucide-react';
 import ScrollAnimation from './ScrollAnimation';
+import SnowCap from '@/components/winter/SnowCap'; // WINTER: remove after the season
 
 const testimonials = [
   {
@@ -47,7 +48,7 @@ export default function Testimonials() {
             <div className="flex-1 h-px bg-purple-200 max-w-16 md:max-w-24"></div>
           </div>
           <h2 className="text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-light text-gray-900 mb-4 md:mb-6 tracking-tight">
-            Stories from Our Travelers
+            Stories from Our Travellers
           </h2>
           <p className="text-base sm:text-lg md:text-xl text-gray-600 max-w-3xl mx-auto font-light leading-relaxed">
             Real experiences from travellers who explored India with us
@@ -57,9 +58,10 @@ export default function Testimonials() {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 md:gap-8">
           {testimonials.map((testimonial, index) => (
             <ScrollAnimation key={testimonial.id} delay={index * 100}>
-              <div className="group relative bg-white/90 backdrop-blur-sm border-2 border-purple-100 rounded-xl md:rounded-2xl p-6 md:p-8 hover:border-purple-200 hover:shadow-xl transition-all duration-300">
-              <div className="absolute top-4 left-4 opacity-10 group-hover:opacity-20 transition-opacity">
-                <Quote className="h-12 w-12 md:h-16 md:w-16 text-purple-600" />
+              <div className="group relative h-full flex flex-col bg-white/90 backdrop-blur-sm border-2 border-purple-100 rounded-xl md:rounded-2xl p-6 md:p-8 hover:border-purple-200 hover:shadow-xl transition-all duration-300">
+              <SnowCap />{/* WINTER: remove after the season */}
+              <div className="absolute top-6 right-5 md:top-7 md:right-6 opacity-10 group-hover:opacity-20 transition-opacity">
+                <Quote className="h-8 w-8 md:h-12 md:w-12 text-purple-600" />
               </div>
               
               <div className="flex items-center mb-4 md:mb-5">
@@ -72,7 +74,7 @@ export default function Testimonials() {
                 &quot;{testimonial.text}&quot;
               </p>
 
-              <div className="border-t border-purple-100 pt-4 md:pt-5">
+              <div className="mt-auto border-t border-purple-100 pt-4 md:pt-5">
                 <p className="text-sm md:text-base font-semibold text-gray-900 mb-1">
                   {testimonial.name}
                 </p>

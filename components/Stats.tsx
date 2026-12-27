@@ -2,12 +2,13 @@
 
 import { Users, MapPin, Heart, TrendingUp, Calendar, Award } from 'lucide-react';
 import ScrollAnimation from './ScrollAnimation';
+import SnowCap from '@/components/winter/SnowCap'; // WINTER: remove after the season
 
 const stats = [
   {
     icon: Users,
     value: '5,000+',
-    label: 'Happy Travelers',
+    label: 'Happy Travellers',
     description: 'Travellers who explored India with us',
   },
   {
@@ -26,7 +27,7 @@ const stats = [
     icon: TrendingUp,
     value: '24/7',
     label: 'Support Available',
-    description: 'Round-the-clock assistance for travelers',
+    description: 'Round-the-clock assistance for travellers',
   },
   {
     icon: Heart,
@@ -38,7 +39,7 @@ const stats = [
     icon: Award,
     value: '4.9/5',
     label: 'Average Rating',
-    description: 'From verified travelers',
+    description: 'From verified travellers',
   },
 ];
 
@@ -66,6 +67,7 @@ export default function Stats() {
             const Icon = stat.icon;
             return (
               <ScrollAnimation key={index} delay={index * 100} className="group text-center p-4 md:p-6 bg-white/80 backdrop-blur-sm border-2 border-purple-100 rounded-xl md:rounded-2xl hover:border-purple-200 hover:shadow-lg transition-all duration-300">
+                <SnowCap />{/* WINTER: remove after the season */}
                 <div className="flex justify-center mb-3 md:mb-4">
                   <div className="w-10 h-10 md:w-12 md:h-12 bg-purple-100 rounded-xl flex items-center justify-center group-hover:bg-purple-200 transition-colors">
                     <Icon className="h-5 w-5 md:h-6 md:w-6 text-purple-600" />
@@ -74,7 +76,7 @@ export default function Stats() {
                 <div className="text-2xl md:text-3xl lg:text-4xl font-light text-gray-900 mb-1 md:mb-2 tracking-tight">
                   {stat.value}
                 </div>
-                <div className="text-xs md:text-sm font-semibold text-gray-600 uppercase tracking-wide mb-1">
+                <div className="text-xs md:text-sm font-semibold text-gray-600 uppercase tracking-wide mb-1 lg:min-h-[2.5rem] lg:flex lg:items-center lg:justify-center">
                   {stat.label}
                 </div>
                 <div className="text-xs text-gray-500 font-light hidden lg:block">
