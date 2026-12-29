@@ -12,10 +12,10 @@ const destinationGuides = [
 
 export default function Footer() {
   return (
-    <footer className={styles.footer}>
+    <footer id="site-footer" className={styles.footer}>
       <div className={`bk-safe-x mx-auto max-w-7xl lg:px-8 ${styles.inner}`}>
-        <div className={styles.grid}>
-          <div className={styles.brand}>
+        <div className={styles.top}>
+          <div>
             <Link href="/" aria-label="Ghumakkars home" className={styles.wordmark}>
               <BrandWordmark className="h-7 md:h-8" />
             </Link>
@@ -24,23 +24,18 @@ export default function Footer() {
               <MapPin size={15} aria-hidden="true" />
               <span>{CONTACT.address}</span>
             </p>
+          </div>
+          <div className={styles.actions}>
             <Link href="/trips" className={styles.primary}>
               Browse trips <ArrowRight size={17} aria-hidden="true" />
             </Link>
-          </div>
-
-          <nav aria-labelledby="footer-support" className={styles.support}>
-            <h2 id="footer-support">Trip support</h2>
             <a className={styles.secondary} href={CONTACT.whatsappLink} target="_blank" rel="noopener noreferrer">
               <MessageCircle size={17} aria-hidden="true" /> Chat on WhatsApp
             </a>
-            <ul className={styles.links}>
-              <li><a href={CONTACT.phoneLink}>Call {CONTACT.phoneDisplay}</a></li>
-              <li><Link href="/contact#support-hours">Contact &amp; support hours</Link></li>
-              <li><Link href="/#faq">Trip FAQs</Link></li>
-            </ul>
-          </nav>
+          </div>
+        </div>
 
+        <div className={styles.grid}>
           <nav aria-labelledby="footer-explore">
             <h2 id="footer-explore">Explore</h2>
             <ul className={styles.links}>
@@ -60,6 +55,14 @@ export default function Footer() {
               {destinationGuides.map(({ slug, name }) => (
                 <li key={slug}><Link href={`/destinations/${slug}`}>{name}</Link></li>
               ))}
+            </ul>
+          </nav>
+          <nav aria-labelledby="footer-support" className={styles.support}>
+            <h2 id="footer-support">Trip support</h2>
+            <ul className={styles.links}>
+              <li><Link href="/#faq">Trip FAQs</Link></li>
+              <li><Link href="/contact#support-hours">Contact &amp; support hours</Link></li>
+              <li><a href={CONTACT.phoneLink}>Call {CONTACT.phoneDisplay}</a></li>
             </ul>
           </nav>
         </div>

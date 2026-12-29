@@ -1,0 +1,30 @@
+/* The playable snow (Snow.tsx, balls.ts). Balls are 100px boxes, scaled to their size. */
+.strip { position: absolute; top: -1.375rem; left: 0; right: 0; z-index: 5; height: 1.875rem; cursor: grab; touch-action: pan-y; -webkit-tap-highlight-color: transparent; }
+.layer { position: absolute; top: 0; left: 0; z-index: 41; width: 100%; overflow: clip; pointer-events: none; }
+
+.ball { position: absolute; display: block; pointer-events: auto; top: 0; left: 0; z-index: 6; width: 0; height: 0; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+.round { position: absolute; display: block; inset: -50px; width: 100px; height: 100px; border-radius: 50%; background: radial-gradient(circle at 36% 27%, #fff 0 34%, #f1eeff 56%, #d5cffa 80%, #b4aaf0); box-shadow: 0 0 0 1.5px rgb(150 140 225 / 0.42), 0 9px 10px -5px rgb(76 29 149 / 0.3); transform-origin: 50% 88%; }
+/* Lumps in the snow, so you can see it turn */
+.grain { position: absolute; display: block; inset: 0; border-radius: 50%; background:
+  radial-gradient(9px 6px at 26% 36%, rgb(150 138 226 / 0.3), transparent),
+  radial-gradient(7px 10px at 63% 20%, rgb(150 138 226 / 0.24), transparent),
+  radial-gradient(13px 8px at 74% 60%, rgb(150 138 226 / 0.28), transparent),
+  radial-gradient(8px 12px at 38% 76%, rgb(150 138 226 / 0.26), transparent),
+  radial-gradient(5px 4px at 47% 52%, rgb(150 138 226 / 0.3), transparent),
+  radial-gradient(5px 6px at 14% 58%, rgb(150 138 226 / 0.24), transparent),
+  radial-gradient(6px 4px at 60% 86%, rgb(150 138 226 / 0.26), transparent); }
+.held { cursor: grabbing; z-index: 7; }
+:global(html).holding, :global(html).holding * { cursor: grabbing !important; user-select: none !important; -webkit-user-select: none !important; }
+
+.dress { position: absolute; inset: -50px; width: 100px; height: 100px; max-width: none; overflow: visible; pointer-events: none; animation: pop 0.5s cubic-bezier(0.3, 1.7, 0.5, 1) backwards; }
+.arm { transform-origin: 42px -10px; }
+@keyframes pop { from { transform: scale(0.3) rotate(-14deg); opacity: 0; } }
+
+/* Thrown at the screen: hits, holds for a moment, slides off */
+.splat { position: fixed; z-index: 60; margin: 0; pointer-events: none; translate: -50% -50%; animation: hit 0.16s cubic-bezier(0.1, 0.8, 0.3, 1) backwards, slide 2.3s 0.8s cubic-bezier(0.6, 0, 0.8, 0.6) forwards; }
+.splat svg { width: 100%; height: 100%; overflow: visible; fill: #fff; filter: drop-shadow(0 2px 1px rgb(140 128 220 / 0.7)) drop-shadow(0 10px 14px rgb(76 29 149 / 0.25)); }
+.run { transform-box: fill-box; transform-origin: 50% 0; animation: run 1.7s ease-in backwards; }
+@keyframes hit { from { transform: scale(0.1); opacity: 0; } }
+@keyframes slide { to { transform: translateY(9rem) scaleY(1.15); opacity: 0; } }
+@keyframes run { from { transform: scaleY(0); } }
+@media (prefers-reduced-motion: reduce) { .dress, .splat, .run { animation: none; } }

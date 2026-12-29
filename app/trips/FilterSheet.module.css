@@ -1,0 +1,80 @@
+/* Phones: a sheet from the bottom that can be pulled down. From 640px: a centred window. */
+
+.sheet {
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: 100%;
+  height: fit-content;
+  max-height: 88vh;
+  max-height: 88dvh;
+  margin: auto 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 18px 18px 0 0;
+  background: #fff;
+  color: #21124d;
+  overflow: hidden;
+  transition: transform 0.26s var(--ease), opacity 0.2s ease-out;
+  animation: sheet-up 0.38s var(--ease);
+}
+
+.sheet[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.sheet::backdrop {
+  background: rgba(33, 18, 77, 0.35);
+  transition: opacity 0.24s ease-out;
+  animation: dim 0.24s ease-out;
+}
+
+.sheet[data-closing] {
+  transform: translateY(100%);
+}
+
+.sheet[data-closing]::backdrop {
+  opacity: 0;
+}
+
+/* The part the finger pulls. */
+.grab {
+  touch-action: none;
+}
+
+@media (min-width: 640px) {
+  .sheet {
+    width: 420px;
+    margin: auto;
+    border-radius: 18px;
+    animation-name: window-in;
+    animation-duration: 0.24s;
+  }
+
+  .sheet[data-closing] {
+    transform: scale(0.97);
+    opacity: 0;
+  }
+}
+
+@keyframes sheet-up {
+  from { transform: translateY(100%); }
+}
+
+@keyframes window-in {
+  from { transform: scale(0.96); opacity: 0; }
+}
+
+@keyframes dim {
+  from { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet,
+  .sheet::backdrop {
+    animation: none;
+    transition: none;
+  }
+}

@@ -82,7 +82,7 @@ export default function AdminSidebar({
     <>
       {/* ── Mobile drawer ── */}
       <div
-        className={`fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[2px] motion-safe:transition-opacity motion-safe:duration-300 md:hidden ${
+        className={`fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[2px] motion-safe:transition-opacity motion-safe:duration-200 md:hidden ${
           isOpen ? 'opacity-100' : 'pointer-events-none opacity-0'
         }`}
         onClick={onClose}

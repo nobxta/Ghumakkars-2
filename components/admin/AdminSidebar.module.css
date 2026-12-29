@@ -21,7 +21,7 @@
 .rail { width: 16rem; transition: width var(--admin-glide); }
 .rail[data-compact="true"] { width: 72px; --pad: 13px; --indent: 13px; }
 .drawer { --row: 44px; --heading: 28px; }
-.drawer { transition: transform var(--admin-glide), visibility 0s 300ms; }
+.drawer { transition: transform 220ms ease, visibility 0s 220ms; }
 .drawer[aria-hidden="false"] { transition-delay: 0s; }
 .brandBar {
   flex: none;
@@ -168,3 +168,5 @@
   }
   .row:hover > svg { transform: none; }
 }
+
+@media (prefers-reduced-motion: reduce) { .drawer { transition: none; } }

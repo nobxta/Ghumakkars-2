@@ -21,21 +21,24 @@ export default function AdminPanelLayout({
 }) {
   const pathname = usePathname();
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [savedCollapse, setSidebarCollapsed] = useState<boolean | null>(null);
+  const sidebarCollapsed = savedCollapse ?? (pathname === '/admin/users');
 
   // Remember the collapsed state per browser.
   useEffect(() => {
     try {
-      setSidebarCollapsed(localStorage.getItem(COLLAPSE_KEY) === '1');
+      const saved = localStorage.getItem(COLLAPSE_KEY);
+      if (saved !== null) setSidebarCollapsed(saved === '1');
     } catch { /* storage blocked */ }
   }, []);
 
   const toggleCollapsed = useCallback(() => {
-    setSidebarCollapsed((c) => {
+    setSidebarCollapsed(() => {
+      const c = sidebarCollapsed;
       try { localStorage.setItem(COLLAPSE_KEY, c ? '0' : '1'); } catch { /* ignore */ }
       return !c;
     });
-  }, []);
+  }, [sidebarCollapsed]);
 
   // "[" toggles the sidebar (ignored while typing in a field).
   useEffect(() => {

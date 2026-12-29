@@ -20,5 +20,10 @@ if (!supabaseUrl || !supabaseAnonKey) {
 export function createPublicClient() {
   return createClient(supabaseUrl as string, supabaseAnonKey as string, {
     auth: { persistSession: false, autoRefreshToken: false },
+    // Local site only: always read fresh. It shares the database with the live site, and a
+    // change made in the live admin can't tell this copy to drop its saved pages.
+    ...(process.env.NODE_ENV === 'development' && {
+      global: { fetch: (input: RequestInfo | URL, init?: RequestInit) => fetch(input, { ...init, cache: 'no-store' }) },
+    }),
   })
 }

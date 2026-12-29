@@ -16,7 +16,8 @@ export function effectivePerPersonPrice(trip: EarlyBirdTrip, now: Date = new Dat
   const regular = Number(trip.discounted_price) || 0;
   const eb = trip.early_bird_conditions;
   const ebPrice = Number(trip.early_bird_price) || 0;
-  if (!eb?.enabled || ebPrice <= 0) return regular;
+  // An "early bird" price that isn't lower is a mistake: nobody pays more for booking early.
+  if (!eb?.enabled || ebPrice <= 0 || ebPrice >= regular) return regular;
 
   const conditions: any[] = Array.isArray(eb.conditions) ? eb.conditions : [];
   if (conditions.length === 0) return regular;

@@ -1,12 +1,15 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { createClient, getSessionUser } from '@/lib/supabase/client';
+import { durationLabel } from '@/lib/regions';
+import { lengthInWords } from '@/lib/trip-text';
 import { ArrowLeft, ArrowRight, ChevronUp, CalendarDays, Clock, Plus, X, User, Mail, Phone, Users, AlertCircle, CreditCard, QrCode, IndianRupee, Save, ChevronDown, CheckCircle, Check, MapPin, Tag, Lock, Shield, Zap, Headphones, Info, Sparkles } from 'lucide-react';
 import { inrAmount } from '@/lib/booking-money';
 import { tripDepartures, formatDeparture } from '@/lib/recurrence';
+import { isClosedForBooking, seatsLeftOn } from '@/lib/trip-seats';
 import UpiPayButton from '@/components/UpiPayButton';
 import BrandWordmark from '@/components/BrandWordmark';
 import { upiNote } from '@/lib/upi';
@@ -67,11 +70,15 @@ interface Trip {
   custom_dates?: string[] | null;
   recurrence_weeks_ahead?: number;
   duration_days?: number;
+  duration_text?: string | null;
   pickup_points?: string[];
   addons_enabled?: boolean;
   cover_image_url?: string | null;
   image_url?: string | null;
   start_date?: string | null;
+  booking_disabled?: boolean | null;
+  is_active?: boolean | null;
+  status?: string | null;
 }
 
 // Removed college list — no longer needed
@@ -146,6 +153,10 @@ function BookSelect({ label, value, onChange, children, fieldId, invalid }: {
 
 export default function BookTripPage() {
   const params = useParams();
+  // Picked on the trip page: ?date=2027-01-16&pickup=Delhi
+  const query = useSearchParams();
+  const chosen = query.get('date') || '';
+  const chosenPickup = query.get('pickup') || '';
   const router = useRouter();
   const supabase = createClient();
   
@@ -159,6 +170,8 @@ export default function BookTripPage() {
   const [user, setUser] = useState<any>(null);
   const [profile, setProfile] = useState<any>(null);
   const [trip, setTrip] = useState<Trip | null>(null);
+  const [seatsTaken, setSeatsTaken] = useState<Record<string, number> | null>(null);
+  const [bookingsClosed, setBookingsClosed] = useState(false);
 
   // Primary Passenger Details (pre-filled from profile if logged in)
   const [primaryName, setPrimaryName] = useState('');
@@ -254,8 +267,7 @@ export default function BookTripPage() {
   }, [couponApplied, trip, passengers.length, paymentMethod, useWallet, walletBalance]);
 
   useEffect(() => {
-    checkUser();
-    fetchTrip();
+    checkUser(fetchTrip());
     fetchPaymentSettings();
   }, [params.id]);
 
@@ -336,6 +348,11 @@ export default function BookTripPage() {
   useEffect(() => {
     if (draftRestoredRef.current || !user || !trip) return;
     draftRestoredRef.current = true;
+    // A trip with only one date or pickup sends it along: it wins over the one in an old draft.
+    const chosenDate = tripDepartures(trip).includes(chosen) ? chosen : '';
+    if (chosenDate) setDepartureDate(chosenDate);
+    const keepPickup = !!chosenPickup && (trip.pickup_points || []).includes(chosenPickup);
+    if (keepPickup) setPickupPoint(chosenPickup);
     try {
       const raw = localStorage.getItem(draftKey());
       if (!raw) return;
@@ -353,8 +370,8 @@ export default function BookTripPage() {
       // Only restore a date / pickup that is still offered — a saved draft can
       // outlive its departure (or the admin may have edited the list), and a
       // stale value is invisible in the UI but rejected on submit.
-      if (d.departureDate && tripDepartures(trip).includes(d.departureDate)) setDepartureDate(d.departureDate);
-      if (d.pickupPoint && (trip.pickup_points || []).includes(d.pickupPoint)) setPickupPoint(d.pickupPoint);
+      if (!chosenDate && d.departureDate && tripDepartures(trip).includes(d.departureDate)) setDepartureDate(d.departureDate);
+      if (!keepPickup && d.pickupPoint && (trip.pickup_points || []).includes(d.pickupPoint)) setPickupPoint(d.pickupPoint);
       if (Array.isArray(d.passengers)) setPassengers(d.passengers.map((p: any) => ({ ...p, phone: normalizePhone(p.phone), pid: p.pid || makePid() })));
       if (Array.isArray(d.addonSelections)) setAddonSelections(d.addonSelections);
       if (d.paymentMethod) setPaymentMethod(d.paymentMethod);
@@ -467,10 +484,12 @@ export default function BookTripPage() {
     }
   };
 
-  const checkUser = async () => {
+  const checkUser = async (tripOpen: Promise<boolean>) => {
     const { data: { user: currentUser } } = await getSessionUser(supabase);
     if (!currentUser) {
-      router.push(`/auth/signin?redirect=/trips/${params.id}/book`);
+      // Nobody should sign in only to find out the trip can't be booked.
+      if (!(await tripOpen)) return;
+      router.push(`/auth/signin?redirect=${encodeURIComponent(`/trips/${params.id}/book${query.size ? `?${query}` : ''}`)}`);
       return;
     }
     setUser(currentUser);
@@ -487,17 +506,31 @@ export default function BookTripPage() {
     setLoading(false);
   };
 
-  const fetchTrip = async () => {
+  /** Loads the trip. False when it can't be booked, and the visitor is on the way to another page. */
+  const fetchTrip = async (): Promise<boolean> => {
     try {
       const idOrSlug = String(params.id);
       const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idOrSlug);
-      const query = supabase.from('trips').select('id, title, destination, discounted_price, seat_lock_price, max_participants, current_participants, early_bird_price, early_bird_conditions, is_recurring, recurrence_day, recurrence_weeks_ahead, custom_dates, duration_days, pickup_points, addons_enabled, cover_image_url, image_url, start_date');
+      const query = supabase.from('trips').select('id, title, destination, discounted_price, seat_lock_price, max_participants, current_participants, early_bird_price, early_bird_conditions, is_recurring, recurrence_day, recurrence_weeks_ahead, custom_dates, duration_days, duration_text, pickup_points, addons_enabled, cover_image_url, image_url, start_date, postponed_to_date, booking_deadline_date, booking_disabled, is_active, status');
       const { data, error } = isUuid
         ? await query.eq('id', idOrSlug).single()
         : await query.eq('slug', idOrSlug).single();
 
       if (error) throw error;
+      // Paused, ended or cancelled: the trip's own page says so and offers a way to ask us.
+      if (isClosedForBooking(data)) {
+        setBookingsClosed(true);
+        router.replace(`/trips/${params.id}`);
+        return false;
+      }
       setTrip(data);
+      // Seats left on each date. Without them every date stays open and the server decides.
+      if (data.is_recurring && Number(data.max_participants) > 0) {
+        fetch(`/api/trips/${data.id}/seats`, { cache: 'no-store' })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((r) => r?.seats_taken && setSeatsTaken(r.seats_taken))
+          .catch(() => {});
+      }
 
       // Load active add-ons for this trip (only when the feature is on).
       if (data?.addons_enabled && data?.id) {
@@ -510,9 +543,11 @@ export default function BookTripPage() {
           .order('created_at', { ascending: true });
         setAddons((addonRows || []) as TripAddon[]);
       }
+      return true;
     } catch (error) {
       console.error('Error fetching trip:', error);
       router.push('/trips');
+      return false;
     }
   };
 
@@ -1366,7 +1401,7 @@ export default function BookTripPage() {
     return () => { document.body.style.overflow = prev; };
   }, [anySheetOpen]);
 
-  if (loading) {
+  if (loading || bookingsClosed) {
     return <BookTripSkeleton />;
   }
 
@@ -1384,7 +1419,11 @@ export default function BookTripPage() {
   const totalPassengers = 1 + passengers.length;
   // If max_participants is null/0 → unlimited seats mode
   const unlimitedSeats = !trip.max_participants || trip.max_participants <= 0;
-  const availableSpots = unlimitedSeats ? Infinity : trip.max_participants - trip.current_participants;
+  // The limit is per departure, so a trip with several dates has seats once a date is chosen.
+  const seatsOn = (date: string) => seatsLeftOn({ ...trip, seats_taken: seatsTaken }, date) ?? Infinity;
+  const availableSpots = unlimitedSeats ? Infinity
+    : trip.is_recurring ? (departureDate ? seatsOn(departureDate) : Infinity)
+      : Math.max(0, trip.max_participants - trip.current_participants);
   const canBook = unlimitedSeats || availableSpots >= totalPassengers;
   const selectedManualMethod = (paymentSettings.manualMethods || []).find((m) => m.id === selectedManualMethodId) || paymentSettings.manualMethods?.[0];
 
@@ -1728,8 +1767,11 @@ export default function BookTripPage() {
        <div className="min-w-0">
         {!canBook && (
           <div className="mb-5 p-4 rounded-2xl" style={{ background: '#fef2f2', border: '1px solid #fecaca' }}>
-            <p className="font-semibold text-sm text-red-800">Not enough spots available</p>
-            <p className="text-xs mt-1 text-red-600">Only {availableSpots} spot(s) available, but you&apos;re trying to book {totalPassengers}.</p>
+            <p className="font-semibold text-sm text-red-800">{availableSpots > 0 ? 'Not enough seats' : trip.is_recurring ? 'This date is fully booked' : 'Fully booked'}</p>
+            <p className="text-xs mt-1 text-red-600">
+              {availableSpots > 0 && <>Only {availableSpots} {availableSpots === 1 ? 'seat is' : 'seats are'} left{trip.is_recurring ? ' on this date' : ''}, and you&apos;re booking for {totalPassengers}. </>}
+              {trip.is_recurring && 'Please choose another date.'}
+            </p>
           </div>
         )}
 
@@ -1758,7 +1800,7 @@ export default function BookTripPage() {
                 <div className="min-w-0 flex-1">
                   <p className="text-[13px] sm:text-sm font-bold text-[#0F172A] leading-snug line-clamp-2">{trip.title}</p>
                   <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-[#64748B]">
-                    {trip.duration_days ? <span className="inline-flex items-center gap-1"><Clock className="w-3 h-3" />{trip.duration_days} days</span> : null}
+                    {durationLabel(trip.duration_text, trip.duration_days) && <span className="inline-flex items-center gap-1"><Clock className="w-3 h-3" />{durationLabel(trip.duration_text, trip.duration_days)}</span>}
                     {tripDateLabel && <span className="inline-flex items-center gap-1"><CalendarDays className="w-3 h-3" />{tripDateLabel}</span>}
                   </div>
                 </div>
@@ -1777,18 +1819,22 @@ export default function BookTripPage() {
                     )}
                     {tripDepartures(trip).map((d) => {
                       const selected = departureDate === d;
+                      const full = seatsOn(d) === 0;
                       return (
                         <button
                           key={d}
                           type="button"
                           onClick={() => { setDepartureDate(d); haptic('tap'); if (errField === 'departure') clearErr(); }}
                           aria-pressed={selected}
-                          className="no-min-touch flex flex-col items-center justify-center gap-0.5 sm:gap-1 h-12 sm:h-[60px] rounded-xl sm:rounded-2xl transition-all active:scale-[0.97]"
-                          style={selected
+                          disabled={full}
+                          className="no-min-touch flex flex-col items-center justify-center gap-0.5 sm:gap-1 h-12 sm:h-[60px] rounded-xl sm:rounded-2xl transition-all enabled:active:scale-[0.97] disabled:cursor-not-allowed"
+                          style={full
+                            ? { background: '#f1f0f4', border: '1.5px solid #e4e1ea', color: '#6c6875' }
+                            : selected
                             ? { background: PURPLE_GRAD, color: '#fff', boxShadow: '0 6px 16px rgba(124,58,237,0.3)' }
                             : { background: '#fff', border: `1.5px solid ${errField === 'departure' ? '#f87171' : '#E2E8F0'}`, color: '#0F172A' }}
                         >
-                          <span className="text-[10px] font-semibold uppercase tracking-wide" style={{ opacity: 0.75 }}>{formatDeparture(d, { weekday: 'short' })}</span>
+                          <span className="text-[10px] font-semibold uppercase tracking-wide" style={{ opacity: full ? 1 : 0.75 }}>{full ? 'Full' : formatDeparture(d, { weekday: 'short' })}</span>
                           <span className="text-xs sm:text-[13px] font-bold leading-none whitespace-nowrap">{formatDeparture(d, { day: 'numeric', month: 'short' })}</span>
                         </button>
                       );
@@ -2319,7 +2365,7 @@ export default function BookTripPage() {
             <div className="p-5 space-y-4">
               <dl className="grid grid-cols-2 gap-x-3 gap-y-3 text-xs">
                 <SideFact Icon={CalendarDays} label="Departure" value={tripDateLabel || '—'} />
-                <SideFact Icon={Clock} label="Duration" value={trip.duration_days ? `${trip.duration_days} days` : '—'} />
+                <SideFact Icon={Clock} label="Duration" value={lengthInWords(trip.duration_text, trip.duration_days) || '—'} />
                 <SideFact Icon={MapPin} label="Pickup" value={pickupPoint || ((trip.pickup_points || []).length ? 'Not chosen' : '—')} />
                 <SideFact Icon={Users} label="Travellers" value={`${totalPassengers}`} />
               </dl>

@@ -1,36 +1,6 @@
 /* Scoped styles strictly for the Registered Users page (.admin-users-page) */
 .pageRoot {
   font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  color: #171923;
-  background-color: #F8F9FC;
-}
-
-.tableScrollbar::-webkit-scrollbar {
-  height: 6px;
-  width: 6px;
-}
-
-.tableScrollbar::-webkit-scrollbar-track {
-  background: #F8F9FC;
-}
-
-.tableScrollbar::-webkit-scrollbar-thumb {
-  background: #E8EAF0;
-  border-radius: 9999px;
-}
-
-.tableScrollbar::-webkit-scrollbar-thumb:hover {
-  background: #CBD5E1;
-}
-
-/* Refined SaaS card shadow */
-.cardShadow {
-  box-shadow: 0 1px 3px 0 rgba(16, 24, 40, 0.04), 0 1px 2px -1px rgba(16, 24, 40, 0.04);
-}
-
-/* Refined dropdown / menu shadow */
-.popoverShadow {
-  box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.08), 0 8px 10px -6px rgba(15, 23, 42, 0.04);
 }
 
 /* Focus styles */
@@ -42,6 +12,7 @@
 @media (prefers-reduced-motion: reduce) {
   .pageRoot,
   .pageRoot * {
+    animation-delay: 0s !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
@@ -57,14 +28,68 @@
 @keyframes popIn { from { opacity: 0; transform: translateY(-4px) scale(.97); } to { opacity: 1; transform: none; } }
 @keyframes toastIn { from { opacity: 0; transform: translateY(10px) scale(.97); } to { opacity: 1; transform: none; } }
 
-.rise { animation: rise .42s cubic-bezier(.2,.8,.2,1) both; }
+.rise { animation: rise .18s cubic-bezier(.2,.8,.2,1) both; }
 .fade { animation: fadeIn .25s ease both; }
 .backdrop { animation: fadeIn .2s ease both; }
 .backdrop[data-closing] { animation: fadeOut .18s ease both; }
-.sheet { animation: sheetIn .32s cubic-bezier(.2,.8,.2,1) both; }
+.sheet { animation: sheetIn .22s cubic-bezier(.2,.8,.2,1) both; }
 .sheet[data-closing] { animation: sheetOut .2s ease-in both; }
 .pop { transform-origin: top right; animation: popIn .16s cubic-bezier(.2,.8,.2,1) both; }
-.toast { animation: toastIn .28s cubic-bezier(.2,.8,.2,1) both; }
+.toast { animation: toastIn .2s cubic-bezier(.2,.8,.2,1) both; }
 
 .noScrollbar { scrollbar-width: none; }
 .noScrollbar::-webkit-scrollbar { display: none; }
+
+.tabs { position: relative; padding-bottom: 3px; }
+.tabs::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  width: 1px;
+  background: #7c3aed;
+  transform-origin: left;
+  transform: translateX(var(--tab-x, 0px)) scaleX(var(--tab-scale, 0));
+  transition: transform 190ms ease-out;
+}
+.results { animation: fadeIn 180ms ease backwards; }
+.tableWrap { container-type: inline-size; }
+.inlinePhone { display: none; }
+.tableWrap tr:nth-child(n+5):nth-last-child(-n+3) [role="menu"] { top: auto; bottom: calc(100% + 4px); transform-origin: bottom right; }
+.tableWrap tbody tr { transition: background-color 150ms ease; }
+.tableWrap td:nth-child(4) span { white-space: normal; overflow-wrap: anywhere; }
+.pageRoot button { transition: transform 150ms, color 150ms, background-color 150ms, border-color 150ms; }
+.pageRoot button:active:enabled:not([class*="active:scale"]) { transform: scale(.97); }
+.pageRoot button:focus-visible { outline: 2px solid #8b5cf6; outline-offset: -2px; }
+.pageRoot nav button { min-width: 36px; min-height: 36px; }
+.refresh { animation: turn 240ms ease-out; }
+@keyframes turn { to { transform: rotate(360deg); } }
+
+@container (max-width: 835px) {
+  .tableWrap :is(col, th, td):nth-child(2) { display: none; }
+  .inlinePhone { display: block; font-size: 12px; opacity: .8; }
+}
+@container (max-width: 620px) {
+  .tableWrap :is(th, td) { padding-inline: 4px; }
+  .tableWrap col:nth-child(3) { width: 94px; }
+  .tableWrap col:nth-child(4) { width: 78px; }
+  .tableWrap col:nth-child(5) { width: 102px; }
+  .tableWrap col:last-child { width: 44px; }
+  .tableWrap td:first-child > div > div:first-child { display: none; }
+  .tableWrap td:nth-child(5) div { white-space: normal; }
+}
+@media (max-width: 767px) {
+  .tabs { padding-bottom: 6px; }
+  .pageRoot [data-static] > div { gap: 4px; }
+  .pageRoot [data-static] > div span:last-child { font-size: 11px; }
+}
+@media (pointer: coarse) {
+  .pageRoot button, .pageRoot [role="menuitem"] { min-height: 44px; }
+  .pageRoot nav button { min-width: 44px; }
+  .pageRoot nav > div { flex-wrap: wrap; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tabs::after { transition: none; }
+  .pageRoot button:active:enabled { scale: none; --tw-scale-x: 1; --tw-scale-y: 1; }
+}

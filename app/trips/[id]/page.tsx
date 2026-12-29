@@ -4,7 +4,9 @@ import { redirect } from 'next/navigation';
 import { createPublicClient } from '@/lib/supabase/public';
 import { ORG_ID, absoluteUrl, breadcrumbJsonLd, jsonLdString, pageMetadata } from '@/lib/seo';
 import { regionOf, neighboursOf } from '@/lib/regions';
-import { upcomingDepartures, todayInIndia } from '@/lib/trip-dates';
+import { todayInIndia } from '@/lib/trip-dates';
+import { isClosedForBooking, isFull, openDepartures } from '@/lib/trip-seats';
+import { withSeats } from '@/lib/trip-seats-server';
 import TripDetailClient, { type NearbyGroup } from './TripDetailClient';
 
 // ISR: trip detail is public and identical for everyone. Render on the server
@@ -22,12 +24,12 @@ const getTrip = cache(async (idOrSlug: string) => {
   const { data } = UUID_RE.test(idOrSlug)
     ? await query.eq('id', idOrSlug).single()
     : await query.eq('slug', idOrSlug).single();
-  return data as any;
+  return data ? (await withSeats([data as any]))[0] : null;
 });
 
 // Only what a trip card needs.
 const CARD_COLUMNS =
-  'id,slug,title,short_description,description,destination,original_price,discounted_price,discount_percentage,duration_days,duration_text,max_participants,current_participants,start_date,end_date,image_url,cover_image_url,is_active,status,booking_disabled,seat_lock_price,is_recurring,recurrence_day,recurrence_weeks_ahead,custom_dates,is_featured,created_at';
+  'id,slug,title,short_description,description,destination,original_price,discounted_price,discount_percentage,duration_days,duration_text,max_participants,current_participants,start_date,end_date,image_url,cover_image_url,gallery_images,is_active,status,booking_disabled,seat_lock_price,early_bird_price,is_recurring,recurrence_day,recurrence_weeks_ahead,custom_dates,postponed_to_date,booking_deadline_date,pickup_points,is_featured,created_at';
 const PAST_STATUSES = ['completed', 'cancelled', 'postponed'];
 
 /**
@@ -44,9 +46,8 @@ async function getNearby(trip: any): Promise<NearbyGroup[]> {
     .neq('id', trip.id)
     .limit(60);
   const today = todayInIndia();
-  const others = ((data || []) as any[])
-    .filter((t) => !PAST_STATUSES.includes(t.status || ''))
-    .map((t) => ({ t, next: upcomingDepartures(t, today)[0] || '9999-12-31', open: !t.booking_disabled }))
+  const others = (await withSeats(((data || []) as any[]).filter((t) => !PAST_STATUSES.includes(t.status || ''))))
+    .map((t) => ({ t, next: openDepartures(t, today)[0] || '9999-12-31', open: !isClosedForBooking(t) && !isFull(t, today) }))
     // Bookable trips first, then by the next departure.
     .sort((a, b) => Number(b.open) - Number(a.open) || a.next.localeCompare(b.next))
     .map((x) => x.t);
@@ -105,10 +106,9 @@ function tripJsonLd(trip: any) {
   const gallery: string[] = Array.isArray(trip.gallery_images) ? trip.gallery_images.filter(Boolean) : [];
   const images = [trip.cover_image_url || trip.image_url, ...gallery].filter(Boolean).slice(0, 6);
   const past = PAST_STATUSES.includes(trip.status || '');
-  const full = trip.max_participants > 0 && trip.current_participants >= trip.max_participants;
   const availability = past
     ? 'https://schema.org/Discontinued'
-    : full || trip.booking_disabled
+    : isClosedForBooking(trip) || isFull(trip)
       ? 'https://schema.org/SoldOut'
       : 'https://schema.org/InStock';
   const highlights: string[] = Array.isArray(trip.highlights) ? trip.highlights.filter(Boolean) : [];

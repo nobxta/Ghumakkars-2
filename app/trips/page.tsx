@@ -1,7 +1,9 @@
 import type { Metadata } from 'next';
 import { createPublicClient } from '@/lib/supabase/public';
 import { absoluteUrl, breadcrumbJsonLd, jsonLdString, pageMetadata } from '@/lib/seo';
+import { withSeats } from '@/lib/trip-seats-server';
 import TripsBrowser from './TripsBrowser';
+import styles from './trips.module.css';
 
 // ISR: the public trips list is the same for everyone, so render it on the
 // server and revalidate every 10 minutes instead of fetching client-side on
@@ -27,7 +29,7 @@ export const metadata: Metadata = pageMetadata({
 });
 
 const TRIP_COLUMNS =
-  'id,slug,title,short_description,description,destination,original_price,discounted_price,discount_percentage,duration_days,duration_text,max_participants,current_participants,start_date,end_date,image_url,cover_image_url,included_features,highlights,is_active,status,completed_at,postponed_to_date,booking_deadline_date,seat_lock_price,early_bird_price,booking_disabled,is_recurring,recurrence_day,recurrence_weeks_ahead,custom_dates,is_featured,created_at,updated_at';
+  'id,slug,title,short_description,description,destination,original_price,discounted_price,discount_percentage,duration_days,duration_text,max_participants,current_participants,start_date,end_date,image_url,cover_image_url,included_features,highlights,is_active,status,completed_at,postponed_to_date,booking_deadline_date,seat_lock_price,early_bird_price,booking_disabled,is_recurring,recurrence_day,recurrence_weeks_ahead,custom_dates,pickup_points,is_featured,created_at,updated_at';
 
 const PAST_STATUSES = ['completed', 'cancelled', 'postponed'];
 
@@ -54,9 +56,9 @@ export default async function TripsPage() {
 
   const pastIds = new Set(pastData.map((t) => t.id));
   // Ensure completed/cancelled/postponed never show under Available.
-  const availableOnly = activeData.filter(
+  const availableOnly = await withSeats(activeData.filter(
     (t) => !PAST_STATUSES.includes(t.status || '') && !pastIds.has(t.id)
-  );
+  ));
 
   // ItemList of the open trips so search engines discover every trip page
   // from the listing, plus a breadcrumb trail.
@@ -78,18 +80,9 @@ export default async function TripsPage() {
   ];
 
   return (
-    <div className="min-h-screen bg-gray-50 pt-16 pb-24 md:pb-12">
+    <div className={`${styles.page} bk-app min-h-screen pb-16 pt-16 md:pb-24 md:pt-20`}>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdString(listJsonLd) }} />
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 sm:pt-8">
-        <div className="mb-4 sm:mb-6">
-          <h1 className="text-2xl sm:text-[32px] font-bold text-slate-900 tracking-tight leading-tight">
-            Explore trips
-          </h1>
-          <p className="mt-1 text-sm sm:text-[15px] text-slate-500">
-            Small-group trips across India. Reserve your seat with a small amount and pay the rest later.
-          </p>
-        </div>
-
+      <div className="mx-auto max-w-[70rem] px-4 pt-5 sm:px-6 md:pt-8 lg:px-8">
         <TripsBrowser trips={availableOnly} completedTrips={pastData} />
       </div>
     </div>

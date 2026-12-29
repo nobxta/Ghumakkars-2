@@ -1,0 +1,195 @@
+/* The page behind the cards: brand purple at the top, fading to a quiet grey-violet, so white cards stand out. */
+.page {
+  background: #f4f2f8 linear-gradient(#dccffa, #e9e2f8 150px, #f4f2f8 520px) no-repeat;
+}
+
+/* Search and Filter in one bar. Phones: across the page. From 640px: larger and in the middle. */
+.bar {
+  display: flex;
+  align-items: center;
+  height: 54px;
+  margin-bottom: 18px;
+  padding: 0 7px 0 16px;
+  border-radius: 17px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgb(69 20 155 / 0.06), 0 2px 4px rgb(45 16 105 / 0.04), 0 16px 32px -16px rgb(45 16 105 / 0.3);
+  color: #1b1036;
+  transition: box-shadow 0.2s ease-out;
+}
+
+.bar:has(input:focus) {
+  box-shadow: 0 0 0 2px #6d28d9, 0 16px 32px -16px rgb(45 16 105 / 0.3);
+}
+
+.bar svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+}
+
+.bar .glass {
+  color: #6d28d9;
+  transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.bar:has(input:focus) .glass {
+  transform: rotate(-12deg) scale(1.1);
+}
+
+.field {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+}
+
+.field input {
+  width: 100%;
+  height: 100%;
+  padding: 0 8px 0 12px;
+  background: none;
+  font-size: 16px; /* smaller makes iPhones zoom in */
+  font-weight: 500;
+  color: inherit;
+  outline: none;
+}
+
+.field input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.hint {
+  position: absolute;
+  inset: 0 0 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 16px;
+  color: #6f6785;
+  pointer-events: none;
+}
+
+.hint b {
+  font-weight: 600;
+  color: #3b2a66;
+}
+
+.turn {
+  animation: turn 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes turn {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+
+.clear,
+.filter {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  height: 40px;
+  border-radius: 12px;
+  transition: background-color 0.15s, color 0.15s, transform 0.15s;
+}
+
+.clear {
+  width: 36px;
+  margin-right: 4px;
+  color: #6f6785;
+}
+
+.filter {
+  gap: 7px;
+  width: 42px;
+  background: #f0eafd;
+  font-size: 15px;
+  font-weight: 600;
+  color: #5b21b6;
+}
+
+/* Phones show the icon alone. */
+.filter span {
+  display: none;
+}
+
+/* A filter or another order is in use. */
+.filter.on {
+  background: #6d28d9;
+  color: #fff;
+}
+
+/* A finger can miss the button by a few pixels and still hit it. */
+.filter::after {
+  content: '';
+  position: absolute;
+  inset: -7px -7px -7px -4px;
+}
+
+.clear:active,
+.filter:active {
+  transform: scale(0.94);
+}
+
+.clear:focus-visible,
+.filter:focus-visible {
+  outline: 3px solid #7c3aed;
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .clear:hover {
+    color: #1b1036;
+  }
+
+  .filter:hover {
+    background: #e4d9fb;
+  }
+
+  .filter.on:hover {
+    background: #5b21b6;
+  }
+}
+
+@media (min-width: 640px) {
+  .bar {
+    max-width: 580px;
+    height: 60px;
+    margin: 4px auto 32px;
+    padding: 0 9px 0 20px;
+    border-radius: 20px;
+  }
+
+  .filter {
+    width: auto;
+    height: 42px;
+    padding: 0 16px 0 13px;
+  }
+
+  .filter span {
+    display: inline;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bar,
+  .bar .glass,
+  .clear,
+  .filter {
+    transition: none;
+  }
+
+  .turn {
+    animation: none;
+  }
+}

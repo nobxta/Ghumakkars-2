@@ -1,39 +1,29 @@
-// Streamed instantly while the trips list renders/revalidates on the server.
-// Mirrors the real layout (header + filter row + 6 cards) so there is no
-// layout shift when content arrives.
+import cardStyles from '@/components/trips/TripCard.module.css';
+import styles from './trips.module.css';
+
+// Shown the moment someone taps "Trips": the search bar and empty cards
+// in their real places, so nothing jumps when the trips arrive.
 export default function Loading() {
   return (
-    <div className="min-h-screen pt-16 pb-8 bg-gradient-to-b from-white via-purple-50/30 to-white">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
-        {/* Header */}
-        <div className="text-center mb-6 sm:mb-8">
-          <div className="h-10 sm:h-12 w-64 bg-gray-200 rounded-lg mx-auto mb-4 animate-pulse" />
-          <div className="h-4 w-80 max-w-full bg-gray-100 rounded mx-auto animate-pulse" />
-        </div>
-
-        {/* Filter row */}
-        <div className="mb-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-          <div className="flex-1 h-9 bg-gray-100 rounded-md animate-pulse" />
-          <div className="sm:w-36 h-9 bg-gray-100 rounded-md animate-pulse" />
-          <div className="sm:w-32 h-9 bg-gray-100 rounded-md animate-pulse" />
-        </div>
-
-        {/* Cards grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <div key={i} className="bg-white border border-gray-200 rounded-xl overflow-hidden">
-              <div className="h-48 sm:h-56 bg-gray-200 animate-pulse" />
-              <div className="p-4 sm:p-5">
-                <div className="h-6 w-3/4 bg-gray-200 rounded mb-3 animate-pulse" />
-                <div className="h-4 w-1/3 bg-gray-100 rounded mb-3 animate-pulse" />
-                <div className="h-4 w-full bg-gray-100 rounded mb-2 animate-pulse" />
-                <div className="h-4 w-5/6 bg-gray-100 rounded mb-4 animate-pulse" />
-                <div className="h-10 w-full bg-gray-100 rounded-lg mb-4 animate-pulse" />
-                <div className="h-16 w-full bg-purple-50 rounded-lg mb-4 animate-pulse" />
-                <div className="flex gap-2">
-                  <div className="flex-1 h-10 bg-gray-100 rounded-lg animate-pulse" />
-                  <div className="flex-1 h-10 bg-purple-100 rounded-lg animate-pulse" />
+    <div className={`${styles.page} min-h-screen pb-16 pt-16 md:pb-24 md:pt-20`} aria-busy="true">
+      <span className="sr-only" role="status">Loading trips</span>
+      <div aria-hidden className="mx-auto max-w-[70rem] px-4 pt-5 sm:px-6 md:pt-8 lg:px-8">
+        <div className={styles.bar} />
+        <div className={`${cardStyles.list} animate-pulse motion-reduce:animate-none`}>
+          {Array.from({ length: 8 }).map((_, i) => (
+            <div key={i} className={cardStyles.card}>
+              <div className={cardStyles.photo} />
+              <div className={cardStyles.text}>
+                <div className="h-5 w-4/5 rounded bg-[#ece6f8]" />
+                <div className="mt-3 h-3.5 w-3/5 rounded bg-[#f3eff9]" />
+                <div className="mt-2 h-3.5 w-1/2 rounded bg-[#f3eff9]" />
+              </div>
+              <div className={cardStyles.buy}>
+                <div className={cardStyles.money}>
+                  <div className="mt-2 h-6 w-24 rounded bg-[#ece6f8]" />
+                  <div className="mt-2 h-3.5 w-28 rounded bg-[#f3eff9]" />
                 </div>
+                <div className={`${cardStyles.button} !bg-[#ece6f8]`}>&nbsp;</div>
               </div>
             </div>
           ))}

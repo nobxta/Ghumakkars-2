@@ -30,3 +30,11 @@ export const CONTACT = {
   domain: 'ghumakkars.in',
   siteUrl: 'https://www.ghumakkars.in',
 } as const;
+
+/** WhatsApp chat with us, already asking when a trip that can't be booked runs next. */
+export const askAboutTripLink = (title: string) =>
+  `${CONTACT.whatsappLink}?text=${encodeURIComponent(`Hi Ghumakkars, when can I book "${title.trim()}"?`)}`;
+
+/** WhatsApp chat with us about a trip that is open. */
+export const tripQuestionLink = (title: string) =>
+  `${CONTACT.whatsappLink}?text=${encodeURIComponent(`Hi Ghumakkars, I have a question about "${title.trim()}".`)}`;

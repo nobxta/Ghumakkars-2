@@ -2,7 +2,6 @@
 
 import { ValuePlaceholder } from '@/components/admin/SkeletonParts';
 import { UsersSkeleton } from '@/components/admin/PageSkeletons';
-import { AdminPageReveal } from '@/components/admin/AdminPageReveal';
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -313,6 +312,7 @@ export default function AdminUsersPage() {
   // Filter users based on search and filters
   const filteredUsers = useMemo(() => {
     const searchLower = searchTerm.toLowerCase().trim();
+    const digits = /^[+()\d .-]+$/.test(searchLower) ? searchLower.replace(/\D/g, '') : '';
 
     return users.filter((user) => {
       if (chipFilter === 'google' && !user.google_linked) return false;
@@ -323,7 +323,7 @@ export default function AdminUsersPage() {
         const lastNameMatch = user.last_name?.toLowerCase().includes(searchLower);
         const fullNameMatch = user.full_name?.toLowerCase().includes(searchLower);
         const phoneMatch =
-          user.phone?.includes(searchTerm) || user.phone_number?.includes(searchTerm);
+          digits && [user.phone, user.phone_number].some(phone => phone?.replace(/\D/g, '').includes(digits));
 
         if (!emailMatch && !firstNameMatch && !lastNameMatch && !fullNameMatch && !phoneMatch) {
           return false;
@@ -386,11 +386,12 @@ export default function AdminUsersPage() {
   const totalPages = Math.max(1, Math.ceil(sortedUsers.length / PAGE_SIZE));
   const safePage = Math.min(currentPage, totalPages);
   const pageStartIndex = (safePage - 1) * PAGE_SIZE;
-  const paginatedUsers = sortedUsers.slice(pageStartIndex, pageStartIndex + PAGE_SIZE);
+  const paginatedUsers = useMemo(() => sortedUsers.slice(pageStartIndex, pageStartIndex + PAGE_SIZE), [sortedUsers, pageStartIndex]);
   const showPagination = sortedUsers.length > PAGE_SIZE || safePage > 1;
 
   // Toggle sort order
   const handleSort = (field: SortField) => {
+    setCurrentPage(1);
     if (sortBy === field) {
       setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'));
     } else {
@@ -419,6 +420,8 @@ export default function AdminUsersPage() {
   useEffect(() => {
     setMobileCount(PAGE_SIZE);
   }, [searchTerm, chipFilter, dateFilter, bookingFilter, sortBy, sortOrder]);
+
+  const mobileUsers = useMemo(() => sortedUsers.slice(0, mobileCount), [sortedUsers, mobileCount]);
 
   // Filter sheet (phones) animates out before unmounting.
   const [sheetClosing, setSheetClosing] = useState(false);
@@ -458,13 +461,26 @@ export default function AdminUsersPage() {
   const anyFilter = Boolean(searchTerm) || hasActiveAdvancedFilters || chipFilter !== 'all';
   const advancedCount = (dateFilter !== 'all' ? 1 : 0) + (bookingFilter !== 'all' && chipFilter !== 'with_bookings' && chipFilter !== 'no_bookings' ? 1 : 0);
 
-  // Loading view
+  const tabs = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const group = tabs.current;
+    if (!group) return;
+    const update = () => {
+      const active = group.querySelector<HTMLElement>('button[aria-pressed="true"]');
+      group.style.setProperty('--tab-x', (active?.offsetLeft ?? 0) + 'px');
+      group.style.setProperty('--tab-scale', String(active?.offsetWidth ?? 0));
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    for (const button of group.querySelectorAll('button')) observer.observe(button);
+    return () => observer.disconnect();
+  }, [chipFilter, hasActiveAdvancedFilters, error]);
 
   // Error state
   if (error && users.length === 0) {
     return (
       <div
-        className={`admin-users-page ${styles.pageRoot} -m-4 sm:-m-6 min-h-[calc(100vh-3.5rem)] bg-[#F7F8FC] p-4 sm:p-6 lg:p-8 flex items-center justify-center`}
+        className={`admin-users-page ${styles.pageRoot} -mx-3 -my-4 sm:-m-6 min-h-[calc(100vh-3.5rem)] bg-[#F7F8FC] p-4 sm:p-6 lg:p-8 flex items-center justify-center`}
       >
         <div className="text-center p-8 bg-white rounded-2xl border border-[#FECACA] shadow-sm max-w-md w-full">
           <div className="w-12 h-12 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center mx-auto mb-4">
@@ -493,7 +509,6 @@ export default function AdminUsersPage() {
   ];
   const chipActive = (key: ChipFilter) => (key === 'all' ? chipFilter === 'all' && !hasActiveAdvancedFilters : chipFilter === key);
 
-  const mobileUsers = sortedUsers.slice(0, mobileCount);
 
   const renderAvatar = (user: UserProfile, size: 'sm' | 'md') => (
     <div className="relative shrink-0">
@@ -538,12 +553,13 @@ export default function AdminUsersPage() {
   const filterFields = (
     <div className="space-y-5">
       <div>
-        <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#8A8D99]">Joined</p>
+        <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#6B6F7D]">Joined</p>
         <div className="flex flex-wrap gap-1.5">
           {DATE_OPTIONS.map((o) => (
             <button
               key={o.value}
               type="button"
+              aria-pressed={dateFilter === o.value}
               onClick={() => {
                 setDateFilter(o.value);
                 setCurrentPage(1);
@@ -558,12 +574,13 @@ export default function AdminUsersPage() {
         </div>
       </div>
       <div>
-        <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#8A8D99]">Bookings</p>
+        <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#6B6F7D]">Bookings</p>
         <div className="flex flex-wrap gap-1.5">
           {BOOKING_OPTIONS.map((o) => (
             <button
               key={o.value}
               type="button"
+              aria-pressed={bookingFilter === o.value}
               onClick={() => {
                 setBookingFilter(o.value);
                 if (o.value === 'has') setChipFilter('with_bookings');
@@ -585,9 +602,8 @@ export default function AdminUsersPage() {
 
   return (
     <div
-      className={`admin-users-page ${styles.pageRoot} -m-4 sm:-m-6 min-h-[calc(100vh-3.5rem)] bg-[#F7F8FC] px-3 pb-24 pt-3 sm:p-6 md:pb-8 lg:p-8 font-sans text-[#171923]`}
+      className={`admin-users-page ${styles.pageRoot} -mx-3 -my-4 sm:-m-6 min-h-[calc(100vh-3.5rem)] bg-[#F7F8FC] px-3 pb-24 pt-3 sm:p-6 md:pb-8 lg:p-8 font-sans text-[#171923]`}
     >
-      {!loading && <AdminPageReveal />}
       {/* Toast */}
       {toastMessage && (
         <div
@@ -607,19 +623,13 @@ export default function AdminUsersPage() {
         {`Showing ${paginatedUsers.length} of ${sortedUsers.length} filtered users.`}
       </div>
 
-      <div className="mx-auto max-w-[1280px]">
+      <div className="mx-auto max-w-[1600px]">
         {/* ── Heading ─────────────────────────────── */}
         <header className={`${styles.rise} mb-4 flex items-end justify-between gap-3 sm:mb-5`}>
           <div className="min-w-0">
             <h1 className="text-[24px] font-bold leading-tight tracking-[-0.02em] text-[#171923] sm:text-[26px]">Users</h1>
             <p className="mt-0.5 text-[13px] text-[#6B6F7D] sm:text-[14px]">
-              <span className="font-semibold tabular-nums text-[#171923]">{loading ? <ValuePlaceholder /> : users.length.toLocaleString('en-IN')}</span> registered
-              {stats.new7 > 0 && (
-                <>
-                  {' · '}
-                  <span className="font-semibold text-emerald-600">+{stats.new7}</span> this week
-                </>
-              )}
+              {loading ? <ValuePlaceholder /> : <>{stats.new7.toLocaleString('en-IN')} joined this week</>}
             </p>
           </div>
           <button
@@ -630,7 +640,7 @@ export default function AdminUsersPage() {
             aria-label="Refresh user list"
             title="Refresh"
           >
-            <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
+            <RefreshCw className={`h-4 w-4 ${refreshing ? styles.refresh : ''}`} aria-hidden="true" />
             <span className="hidden sm:inline">Refresh</span>
           </button>
         </header>
@@ -638,7 +648,7 @@ export default function AdminUsersPage() {
         {/* ── Key numbers ─────────────────────────── */}
         <section
           aria-label="User numbers"
-          className={`${styles.rise} ${styles.noScrollbar} -mx-3 mb-4 flex snap-x gap-2.5 overflow-x-auto px-3 pb-1 sm:mx-0 sm:mb-5 sm:grid sm:grid-cols-2 sm:gap-3 sm:overflow-visible sm:px-0 lg:grid-cols-4`}
+          className={`${styles.rise} grid grid-cols-2 gap-2 mb-4 sm:gap-3 lg:grid-cols-4`}
           style={{ animationDelay: '50ms' }}
         >
           <StatCard loading={loading} icon={<UserIcon />} tone="violet" label="Total users" value={users.length.toLocaleString('en-IN')} sub={`${stats.new30} joined in 30 days`} />
@@ -652,7 +662,7 @@ export default function AdminUsersPage() {
           <section
             aria-label="Registered users"
             className={`${styles.rise} md:rounded-t-2xl md:border md:border-b-0 md:border-[#E8EAF0] md:bg-white md:px-5 md:pt-4`}
-            style={{ animationDelay: '100ms' }}
+            style={{ animationDelay: '65ms' }}
           >
             <div className="flex items-center gap-2">
               <div className="relative min-w-0 flex-1 md:max-w-md">
@@ -668,7 +678,7 @@ export default function AdminUsersPage() {
                     setCurrentPage(1);
                   }}
                   placeholder="Search name, email or phone"
-                  className="h-11 w-full rounded-xl border border-[#E5E7EE] bg-white pl-10 pr-10 text-[14px] text-[#171923] shadow-sm outline-none transition placeholder:text-[#9AA1AF] focus:border-[#7C3AED] focus:ring-4 focus:ring-[#7C3AED]/10 md:h-10 md:bg-[#F7F8FC] md:text-[13px] md:shadow-none md:focus:bg-white [&::-webkit-search-cancel-button]:hidden"
+                  className="h-11 w-full rounded-xl border border-[#E5E7EE] bg-white pl-10 pr-10 text-base text-[#171923] shadow-sm outline-none transition placeholder:text-[#9AA1AF] focus:border-[#7C3AED] focus:ring-4 focus:ring-[#7C3AED]/10 md:h-10 md:bg-[#F7F8FC] md:text-[13px] md:shadow-none md:focus:bg-white [&::-webkit-search-cancel-button]:hidden"
                 />
                 {searchTerm.length > 0 && (
                   <button
@@ -677,7 +687,7 @@ export default function AdminUsersPage() {
                       setSearchTerm('');
                       setCurrentPage(1);
                     }}
-                    className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full bg-[#EEF0F4] text-[#6B6F7D] transition hover:bg-[#E3E5EB] active:scale-90"
+                    className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-[#EEF0F4] text-[#6B6F7D] transition hover:bg-[#E3E5EB] active:scale-90"
                     aria-label="Clear search"
                   >
                     <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -688,6 +698,7 @@ export default function AdminUsersPage() {
               <div className="relative shrink-0 md:ml-auto">
                 <button
                   ref={filterButtonRef}
+                  aria-label="User filters"
                   type="button"
                   onClick={() => (isFilterOpen ? closeFilters() : setIsFilterOpen(true))}
                   aria-expanded={isFilterOpen}
@@ -714,7 +725,7 @@ export default function AdminUsersPage() {
                     id="advanced-filters-panel"
                     role="dialog"
                     aria-label="Filter users"
-                    className={`${styles.pop} absolute right-0 top-full z-30 mt-2 hidden w-[340px] rounded-2xl border border-[#E8EAF0] bg-white p-4 shadow-[0_16px_48px_rgba(23,23,28,0.14)] md:block`}
+                    className={`${styles.pop} absolute right-0 top-full z-30 mt-2 hidden w-[340px] max-h-[min(65dvh,440px)] overflow-y-auto rounded-2xl border border-[#E8EAF0] bg-white p-4 shadow-[0_16px_48px_rgba(23,23,28,0.14)] md:block`}
                   >
                     <div className="mb-4 flex items-center justify-between">
                       <span className="text-[14px] font-semibold text-[#171923]">Filter users</span>
@@ -747,18 +758,18 @@ export default function AdminUsersPage() {
             </div>
 
             {/* Quick filter chips */}
-            <div role="group" aria-label="Quick user filters" className={`${styles.noScrollbar} -mx-3 mt-2.5 flex items-center gap-1.5 overflow-x-auto px-3 md:mx-0 md:mt-3.5 md:gap-1 md:border-b md:border-[#EEF0F4] md:px-0`}>
+            <div ref={tabs} role="group" aria-label="Quick user filters" className={`${styles.noScrollbar} ${styles.tabs} -mx-3 mt-2.5 flex items-center gap-1.5 overflow-x-auto px-3 md:mx-0 md:mt-3.5 md:gap-1 md:border-b md:border-[#EEF0F4] md:px-0`}>
               {chips.map((chip) => {
                 const active = chipActive(chip.key);
                 return (
                   <button
                     key={chip.key}
                     type="button"
-                    onClick={() => handleChipClick(chip.key)}
+                    onClick={(event) => { handleChipClick(chip.key); event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }}
                     aria-pressed={active}
                     className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-medium transition active:scale-95 md:-mb-px md:h-10 md:rounded-none md:border-0 md:border-b-2 md:bg-transparent md:px-3 md:shadow-none md:active:scale-100 ${
                       active
-                        ? 'border-[#7C3AED] bg-[#7C3AED] text-white shadow-[0_4px_10px_rgba(124,58,237,0.25)] md:border-[#7C3AED] md:text-[#6D28D9]'
+                        ? 'border-[#7C3AED] bg-[#7C3AED] text-white shadow-[0_4px_10px_rgba(124,58,237,0.25)] md:border-transparent md:text-[#6D28D9]'
                         : 'border-[#E5E7EE] bg-white text-[#4B5060] hover:text-[#171923] md:border-transparent md:text-[#6B6F7D]'
                     } ${styles.focusable}`}
                   >
@@ -787,7 +798,7 @@ export default function AdminUsersPage() {
         {loading ? <UsersSkeleton dataOnly /> : <>
         <div className="md:hidden">
           {sortedUsers.length > 0 && (
-            <p className="mb-2 px-1 text-[12px] font-medium text-[#8A8D99]">
+            <p className="mb-2 px-1 text-[12px] font-medium text-[#6B6F7D]">
               {sortedUsers.length.toLocaleString('en-IN')} {sortedUsers.length === 1 ? 'user' : 'users'}
               {activeSort ? ` · ${activeSort.label}` : ''}
             </p>
@@ -804,11 +815,11 @@ export default function AdminUsersPage() {
                     <div className="min-w-0 flex-1">
                       <div className="flex items-baseline justify-between gap-2">
                         <p className="truncate text-[15px] font-semibold text-[#171923]">{name}</p>
-                        <span className={`shrink-0 text-[13px] tabular-nums ${spending > 0 ? 'font-semibold text-[#171923]' : 'text-[#B0B4BF]'}`}>{formatCurrency(spending)}</span>
+                        <span className={`shrink-0 text-[13px] tabular-nums ${spending > 0 ? 'font-semibold text-[#171923]' : 'text-[#6B6F7D]'}`}>{formatCurrency(spending)}</span>
                       </div>
                       <p className="mt-0.5 truncate text-[12.5px] text-[#6B6F7D]">{user.email || formatPhone(user.phone || user.phone_number)}</p>
-                      <div className="mt-1 flex items-center gap-1.5 text-[11.5px] text-[#8A8D99]">
-                        <span className={`inline-flex items-center gap-1 rounded-full px-1.5 py-px font-semibold ${bookingCount > 0 ? 'bg-[#F1EAFF] text-[#6D28D9]' : 'bg-[#F1F3F7] text-[#8A8D99]'}`}>
+                      <div className="mt-1 flex items-center gap-1.5 text-[11.5px] text-[#6B6F7D]">
+                        <span className={`inline-flex items-center gap-1 rounded-full px-1.5 py-px font-semibold ${bookingCount > 0 ? 'bg-[#F1EAFF] text-[#6D28D9]' : 'bg-[#F1F3F7] text-[#6B6F7D]'}`}>
                           <Ticket className="h-3 w-3" aria-hidden="true" />
                           {bookingCount}
                         </span>
@@ -828,7 +839,7 @@ export default function AdminUsersPage() {
               className="mt-3 flex h-12 w-full items-center justify-center gap-1.5 rounded-2xl border border-[#E5E7EE] bg-white text-[14px] font-semibold text-[#6D28D9] shadow-sm transition active:scale-[0.98]"
             >
               Show more
-              <span className="font-medium text-[#8A8D99]">({(sortedUsers.length - mobileCount).toLocaleString('en-IN')} left)</span>
+              <span className="font-medium text-[#6B6F7D]">({(sortedUsers.length - mobileCount).toLocaleString('en-IN')} left)</span>
             </button>
           )}
         </div>
@@ -836,22 +847,22 @@ export default function AdminUsersPage() {
         {/* ── Desktop: table ───────────────────────── */}
         <section
           aria-label="Registered users table"
-          className={`${styles.rise} hidden overflow-hidden rounded-b-2xl border border-t-0 border-[#E8EAF0] bg-white shadow-[0_8px_24px_rgba(23,23,28,0.04)] md:block`}
-          style={{ animationDelay: '100ms' }}
+          className={`${styles.results} hidden rounded-b-2xl border border-t-0 border-[#E8EAF0] bg-white shadow-[0_8px_24px_rgba(23,23,28,0.04)] md:block`}
+          style={{ animationDelay: '65ms' }}
         >
           {sortedUsers.length > 0 && (
-            <div className={`overflow-x-auto ${styles.tableScrollbar}`}>
-              <table className="w-full min-w-[860px] border-collapse text-left">
+            <div className={styles.tableWrap}>
+              <table className="w-full table-fixed border-collapse text-left">
                 <colgroup>
                   <col />
-                  <col className="w-[160px]" />
-                  <col className="w-[110px]" />
+                  <col className="w-[164px]" />
+                  <col className="w-[118px]" />
                   <col className="w-[130px]" />
-                  <col className="w-[150px]" />
-                  <col className="w-[64px]" />
+                  <col className="w-[128px]" />
+                  <col className="w-[56px]" />
                 </colgroup>
                 <thead>
-                  <tr className="h-11 border-b border-[#EEF0F4] text-[11px] font-semibold uppercase tracking-[0.06em] text-[#8A8D99]">
+                  <tr className="h-11 border-b border-[#EEF0F4] text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B6F7D]">
                     <th scope="col" className="pl-5 pr-3">{sortHeader('name', 'User')}</th>
                     <th scope="col" className="px-3">Phone</th>
                     <th scope="col" className="px-3 text-center">{sortHeader('bookings', 'Bookings')}</th>
@@ -860,7 +871,7 @@ export default function AdminUsersPage() {
                     <th scope="col" className="pr-4"><span className="sr-only">Actions</span></th>
                   </tr>
                 </thead>
-                <tbody key={`${safePage}-${chipFilter}-${sortBy}-${sortOrder}`} className={styles.fade}>
+                <tbody>
                   {paginatedUsers.map((user) => {
                     const name = getUserName(user);
                     const phone = user.phone || user.phone_number;
@@ -872,9 +883,9 @@ export default function AdminUsersPage() {
                       <tr
                         key={user.id}
                         onClick={() => router.push(`/admin/users/${user.id}`)}
-                        className={`group h-[64px] cursor-pointer border-b border-[#F1F2F6] transition-colors last:border-0 hover:bg-[#FAF8FF] ${isMenuOpen ? 'bg-[#FAF8FF]' : ''}`}
+                        className={`group h-14 cursor-pointer border-b border-[#F1F2F6] transition-colors last:border-0 hover:bg-[#FAF8FF] ${isMenuOpen ? 'bg-[#FAF8FF]' : ''}`}
                       >
-                        <td className="py-2.5 pl-5 pr-3">
+                        <td className="py-2 pl-5 pr-3">
                           <div className="flex items-center gap-3">
                             {renderAvatar(user, 'sm')}
                             <div className="min-w-0">
@@ -885,28 +896,28 @@ export default function AdminUsersPage() {
                               >
                                 {name}
                               </Link>
-                              <div className="max-w-[320px] truncate text-[12.5px] text-[#6B6F7D]">{user.email || '—'}</div>
+                              <div className="max-w-[320px] truncate text-[12.5px] text-[#6B6F7D]">{user.email !== name && user.email}</div>
+                              {phone && <div className={styles.inlinePhone}>{prettyPhone(phone)}</div>}
                             </div>
                           </div>
                         </td>
-                        <td className="px-3 py-2.5">
+                        <td className="px-3 py-2">
                           {phone ? (
                             <span className="whitespace-nowrap text-[13px] tabular-nums text-[#33363F]">{prettyPhone(phone)}</span>
                           ) : (
-                            <span className="text-[13px] text-[#B0B4BF]">—</span>
+                            <span className="text-[13px] text-[#6B6F7D]">—</span>
                           )}
                         </td>
-                        <td className="px-3 py-2.5 text-center">
+                        <td className="px-3 py-2 text-center">
                           <span className={`inline-flex h-6 min-w-[28px] items-center justify-center rounded-full px-2 text-[12px] font-semibold tabular-nums ${bookingCount > 0 ? 'bg-[#F1EAFF] text-[#6D28D9]' : 'bg-[#F1F3F7] text-[#9AA1AF]'}`}>
                             {bookingCount}
                           </span>
                         </td>
-                        <td className="px-3 py-2.5 text-right">
-                          <span className={`whitespace-nowrap text-[13px] tabular-nums ${spending > 0 ? 'font-semibold text-[#171923]' : 'text-[#B0B4BF]'}`}>{formatCurrency(spending)}</span>
+                        <td className="px-3 py-2 text-right">
+                          <span className={`whitespace-nowrap text-[13px] tabular-nums ${spending > 0 ? 'font-semibold text-[#171923]' : 'text-[#6B6F7D]'}`}>{formatCurrency(spending)}</span>
                         </td>
-                        <td className="px-3 py-2.5">
+                        <td className="px-3 py-2">
                           <div className="whitespace-nowrap text-[13px] tabular-nums text-[#33363F]">{formatRegistrationDate(user.created_at)}</div>
-                          <div className="text-[11.5px] text-[#9AA1AF]">{joinedAgo(user.created_at)}</div>
                         </td>
                         <td className="pr-4 text-right">
                           <div className="relative inline-flex" data-menu-container onClick={(e) => e.stopPropagation()}>
@@ -916,7 +927,7 @@ export default function AdminUsersPage() {
                               aria-expanded={isMenuOpen}
                               aria-haspopup="menu"
                               aria-label={`More actions for ${name}`}
-                              className={`flex h-8 w-8 items-center justify-center rounded-lg text-[#8A8D99] transition hover:bg-[#F1EAFF] hover:text-[#6D28D9] ${isMenuOpen ? 'bg-[#F1EAFF] text-[#6D28D9] opacity-100' : 'opacity-60 group-hover:opacity-100'} ${styles.focusable}`}
+                              className={`flex h-10 w-10 items-center justify-center rounded-lg text-[#6B6F7D] transition hover:bg-[#F1EAFF] hover:text-[#6D28D9] ${isMenuOpen ? 'bg-[#F1EAFF] text-[#6D28D9] opacity-100' : 'opacity-90 group-hover:opacity-100'} ${styles.focusable}`}
                             >
                               <MoreVertical className="h-4 w-4" aria-hidden="true" />
                             </button>
@@ -945,13 +956,13 @@ export default function AdminUsersPage() {
           {sortedUsers.length === 0 && <EmptyUsers filtered={anyFilter} onReset={resetAllFilters} />}
 
           {showPagination && sortedUsers.length > 0 && (
-            <nav aria-label="Users pagination" className="flex items-center justify-between gap-3 border-t border-[#EEF0F4] px-5 py-3">
+            <nav aria-label="Users pagination" className="flex flex-wrap items-center justify-between gap-3 border-t border-[#EEF0F4] px-5 py-3">
               <p className="text-[13px] text-[#6B6F7D]">
                 <span className="font-semibold tabular-nums text-[#171923]">{(pageStartIndex + 1).toLocaleString('en-IN')}–{Math.min(pageStartIndex + PAGE_SIZE, sortedUsers.length).toLocaleString('en-IN')}</span>
                 {' '}of <span className="font-semibold tabular-nums text-[#171923]">{sortedUsers.length.toLocaleString('en-IN')}</span>
               </p>
               <div className="flex items-center gap-1">
-                <PageButton disabled={safePage === 1} onClick={() => setCurrentPage((p) => Math.max(1, p - 1))} label="Previous page">
+                <PageButton disabled={safePage === 1} onClick={() => setCurrentPage(safePage - 1)} label="Previous page">
                   <ChevronLeft className="h-4 w-4" aria-hidden="true" />
                 </PageButton>
                 {paginationRange.map((pageItem, idx) =>
@@ -1016,7 +1027,7 @@ export default function AdminUsersPage() {
             </div>
             <div className="space-y-6 px-5 pt-1">
               <div>
-                <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#8A8D99]">Sort by</p>
+                <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#6B6F7D]">Sort by</p>
                 <div className="overflow-hidden rounded-2xl border border-[#EEF0F4]">
                   {SORT_OPTIONS.map((o) => {
                     const active = activeSort === o;
@@ -1131,13 +1142,13 @@ const STAT_TONES = {
 
 function StatCard({ loading, icon, tone, label, value, sub }: { loading: boolean; icon: React.ReactNode; tone: keyof typeof STAT_TONES; label: string; value: string; sub: string }) {
   return (
-    <div data-static className="min-w-[156px] shrink-0 snap-start rounded-2xl border border-[#E8EAF0] bg-white p-3.5 shadow-[0_8px_24px_rgba(23,23,28,0.04)] sm:min-w-0 sm:p-4">
+    <div data-static className="min-w-0 rounded-2xl border border-[#E8EAF0] bg-white p-2.5 shadow-[0_8px_24px_rgba(23,23,28,0.04)] sm:min-w-0 sm:p-4">
       <div className="flex items-center gap-2">
-        <span className={`flex h-8 w-8 items-center justify-center rounded-[10px] [&>svg]:h-4 [&>svg]:w-4 ${STAT_TONES[tone]}`}>{icon}</span>
+        <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-[10px] sm:h-8 sm:w-8 [&>svg]:h-4 [&>svg]:w-4 ${STAT_TONES[tone]}`}>{icon}</span>
         <span className="truncate text-[12px] font-medium text-[#6B6F7D]">{label}</span>
       </div>
-      <p className="mt-2.5 truncate text-[22px] font-bold leading-none tracking-[-0.02em] tabular-nums text-[#171923]">{loading ? <ValuePlaceholder /> : value}</p>
-      <p className="mt-1.5 truncate text-[11.5px] text-[#8A8D99]">{loading && label !== 'Total paid' ? <ValuePlaceholder /> : sub}</p>
+      <p className="mt-2 break-words text-lg sm:text-[22px] font-bold leading-none tracking-[-0.02em] tabular-nums text-[#171923]">{loading ? <ValuePlaceholder /> : value}</p>
+      <p className="mt-1 truncate text-[11.5px] text-[#6B6F7D]">{loading && label !== 'Total paid' ? <ValuePlaceholder /> : sub}</p>
     </div>
   );
 }
@@ -1145,7 +1156,7 @@ function StatCard({ loading, icon, tone, label, value, sub }: { loading: boolean
 function MenuButton({ icon, children, onClick }: { icon: React.ReactNode; children: React.ReactNode; onClick: () => void }) {
   return (
     <button type="button" role="menuitem" onClick={onClick} className="flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] font-medium text-[#171923] transition hover:bg-[#F5F1FF] hover:text-[#6D28D9]">
-      <span className="text-[#8A8D99]">{icon}</span>
+      <span className="text-[#6B6F7D]">{icon}</span>
       {children}
     </button>
   );
@@ -1159,7 +1170,7 @@ function MenuLink({ href, icon, children, external = false }: { href: string; ic
       {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
       className="flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-[13px] font-medium text-[#171923] transition hover:bg-[#F5F1FF] hover:text-[#6D28D9]"
     >
-      <span className="text-[#8A8D99]">{icon}</span>
+      <span className="text-[#6B6F7D]">{icon}</span>
       {children}
     </a>
   );

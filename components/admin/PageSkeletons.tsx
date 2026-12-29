@@ -77,8 +77,8 @@ const four = 'grid grid-cols-2 gap-3 lg:grid-cols-4';
 const inset = '-m-4 sm:-m-6 min-h-[calc(100vh-4rem)] bg-[#F7F8FC] p-4 sm:p-8 space-y-5';
 
 export function UsersSkeleton({ dataOnly }: LoadingProps = {}) {
-  return <Page dataOnly={dataOnly} name="Users" layout="-m-4 sm:-m-6 space-y-4 p-3 sm:p-6 lg:p-8">
-    {!dataOnly && <Summary count={4} swipe layout="flex gap-2.5 overflow-hidden sm:grid sm:grid-cols-2 sm:gap-3 lg:grid-cols-4" />}
+  return <Page dataOnly={dataOnly} name="Users" layout="-mx-3 -my-4 sm:-m-6 space-y-4 p-3 sm:p-6 lg:p-8">
+    {!dataOnly && <Summary count={4} layout="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4" />}
     <Records columns={['user','pill','pair','amount','text','actions']} />
   </Page>;
 }

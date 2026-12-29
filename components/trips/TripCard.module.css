@@ -1,0 +1,589 @@
+/*
+ * An upright card. Only in .list (the /trips page) on phones it turns into a
+ * row: photo on the left, details on the right.
+ */
+
+.card {
+  --ink: #1b1036;
+  --soft: #625a75;
+  --hair: #e9e4f3;
+  --paper: #fff;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  padding: 8px;
+  border-radius: 18px;
+  background: var(--paper);
+  box-shadow: 0 0 0 1px rgb(69 20 155 / 0.07), 0 1px 2px rgb(45 16 105 / 0.05), 0 10px 24px -14px rgb(45 16 105 / 0.22);
+  color: var(--soft);
+  font-size: 14px;
+  line-height: 20px;
+  transition: box-shadow 0.3s ease-out, transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.closed {
+  --ink: #5f5b68;
+  --soft: #6c6875;
+  --hair: #e4e2e8;
+  --paper: #f3f1f5;
+  box-shadow: 0 0 0 1px #e2dfe7; /* flat: it lies on the page, the open trips float above it */
+}
+
+.photo {
+  position: relative;
+  flex: none;
+  overflow: hidden;
+  aspect-ratio: 16 / 9; /* the shape of the posters, so their text is not cut */
+  border-radius: 11px;
+  background: #ebe5f8;
+}
+
+/* A slow sheen until the photo arrives and covers it. */
+.photo::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / 0.55) 50%, transparent 70%);
+  transform: translateX(-100%);
+  animation: sheen 1.5s ease-in-out 6;
+}
+
+@keyframes sheen {
+  to { transform: translateX(100%); }
+}
+
+.photo img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.7s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.closed .photo {
+  background: #e4e2e8;
+}
+
+.closed .photo img {
+  filter: grayscale(1);
+  opacity: 0.7;
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+  margin: 12px 6px 0;
+  container-type: inline-size;
+}
+
+/* Trips starred by admin: a small luggage tag, pointed at the left end. */
+.tag {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  height: 22px;
+  margin-bottom: 6px;
+  padding: 0 9px 0 11px;
+  border-radius: 0 5px 5px 0;
+  clip-path: polygon(8px 0, 100% 0, 100% 100%, 8px 100%, 0 50%);
+  background: #4c1d95;
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+  color: #fff;
+}
+
+.tag svg {
+  width: 11px;
+  height: 11px;
+  fill: currentColor;
+}
+
+.closed .tag {
+  background: #6c6875;
+}
+
+.name {
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 21px;
+  letter-spacing: -0.017em;
+  text-wrap: balance;
+  color: var(--ink);
+}
+
+.name a {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  color: inherit;
+  outline: none;
+  transition: color 0.2s;
+}
+
+.name a::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+/* "5D / 4N | 30 Dec + 10 more", then "From Delhi" on its own line. */
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 5px;
+}
+
+.facts > div {
+  display: flex;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.facts > div:not(.from) + div:not(.from) {
+  margin-left: 8px;
+  padding-left: 8px;
+  border-left: 1px solid #d3cbe2;
+}
+
+.facts > div:not(.from) dt {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.facts dd {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.facts .from {
+  flex: 0 0 100%;
+  gap: 4px;
+}
+
+.narrow {
+  display: none;
+}
+
+.few {
+  font-weight: 600;
+  color: #b4400a;
+}
+
+@container (max-width: 199px) {
+  .wide {
+    display: none;
+  }
+
+  .narrow {
+    display: inline;
+  }
+}
+
+.buy {
+  margin: 12px 6px 6px;
+}
+
+.money {
+  min-height: 46px; /* with or without an old price, prices line up */
+}
+
+.price {
+  white-space: nowrap;
+  font-size: 13px;
+  line-height: 26px;
+}
+
+.price b {
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.was {
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.was span:last-child {
+  margin-left: 4px;
+  font-weight: 600;
+  color: #0b7a4b;
+}
+
+.lock {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 10px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: #f5f1fe;
+  white-space: nowrap;
+  font-size: 13px;
+  line-height: 18px;
+  color: #4a3f66;
+}
+
+.lock b {
+  font-weight: 700;
+  color: #5b21b6;
+}
+
+.button {
+  display: block;
+  margin-top: 10px;
+  border-radius: 10px;
+  background: #6d28d9;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 40px;
+  text-align: center;
+  white-space: nowrap;
+  color: #fff;
+  transition: background-color 0.2s, box-shadow 0.2s;
+}
+
+/* A small arrow that moves forward when the card is pointed at. */
+.button::after {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 7px;
+  border: solid currentColor;
+  border-width: 1.75px 1.75px 0 0;
+  transform: translateY(-1px) rotate(45deg);
+  transition: translate 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* Trips that can't be booked: the last price and a way to ask, instead of price, lock price and View. */
+.ask {
+  margin: 12px 6px 6px;
+  font-size: 13px;
+}
+
+.ask p {
+  white-space: nowrap;
+}
+
+.ask p b {
+  margin-left: 3px;
+  font-size: 15px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.ask a {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 40px;
+  margin-top: 10px;
+  padding: 0 12px;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: inset 0 0 0 1px #d5d1dc;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: #3f3a4a;
+  transition: background-color 0.2s, box-shadow 0.2s, color 0.2s;
+}
+
+.ask svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: #0b7a4b;
+  stroke-width: 1.7;
+  stroke-linejoin: round;
+}
+
+.ask a:focus-visible {
+  outline: 3px solid #7c3aed;
+  outline-offset: 2px;
+}
+
+.card:has(h3 a:focus-visible) {
+  outline: 3px solid #7c3aed;
+  outline-offset: 3px;
+}
+
+@media (hover: hover) {
+  .card:not(.closed):hover {
+    transform: translateY(-4px);
+    box-shadow: 0 0 0 1px rgb(109 40 217 / 0.2), 0 2px 4px rgb(45 16 105 / 0.05), 0 22px 36px -18px rgb(69 20 155 / 0.42);
+  }
+
+  .card:hover .photo img {
+    transform: scale(1.05);
+  }
+
+  .card:not(.closed):hover .name a {
+    color: #5b21b6;
+  }
+
+  .card:not(.closed):hover .button {
+    background: #5b21b6;
+    box-shadow: 0 6px 14px -6px rgb(91 33 182 / 0.6);
+  }
+
+  .closed:hover {
+    box-shadow: 0 0 0 1px #cdc8d6;
+  }
+
+  .ask a:hover {
+    box-shadow: inset 0 0 0 1px #0b7a4b;
+    color: #0b7a4b;
+  }
+
+  .card:hover .button::after {
+    translate: 3px 0;
+  }
+}
+
+/* A tap presses the whole card in a little. */
+.card:active,
+.card:not(.closed):active {
+  transform: scale(0.985);
+  transition-duration: 0.12s;
+}
+
+/* Cards rise into place as they scroll in (browsers without this simply show them). Uses translate, so hover and tap still work. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .list .card {
+      animation: rise linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 55%;
+    }
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0.35;
+    translate: 0 26px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card,
+  .card:active,
+  .card:not(.closed):active,
+  .card:not(.closed):hover {
+    transform: none;
+    transition: none;
+  }
+
+  .photo::before {
+    animation: none;
+  }
+
+  .photo img,
+  .name a,
+  .button,
+  .button::after {
+    transition: none;
+  }
+}
+
+/* ── .list: /trips. A grid on tablets and computers, one row per trip on phones ── */
+
+.list {
+  display: grid;
+  gap: 12px;
+}
+
+@media (min-width: 640px) {
+  .list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 20px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .list {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* Phones: photo beside the name and facts; price and button below, across the whole card. */
+@media (max-width: 639.98px) {
+  .list {
+    gap: 16px;
+  }
+
+  .list .card {
+    display: grid;
+    grid-template-columns: 36% minmax(0, 1fr);
+    column-gap: 14px;
+    height: auto;
+    padding: 14px;
+  }
+
+  .list .photo {
+    min-height: 104px;
+    aspect-ratio: auto;
+  }
+
+  .list .text {
+    align-self: center;
+    margin: 0;
+  }
+
+  .list .name {
+    font-size: 17px;
+    line-height: 23px;
+  }
+
+  .list .facts {
+    row-gap: 3px;
+    margin-top: 8px;
+  }
+
+  /* Only the next date; the trip page has the rest. */
+  .list .facts > div:not(.from) .wide {
+    display: none;
+  }
+
+  .list .buy {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, 1fr) 132px;
+    column-gap: 14px;
+    margin: 14px 0 0;
+    padding-top: 14px;
+    border-top: 1px solid var(--hair);
+  }
+
+  /* Trips that can't be booked are smaller than the ones that can. */
+  .list .closed {
+    grid-template-columns: 92px minmax(0, 1fr);
+  }
+
+  .list .closed .photo {
+    min-height: 92px;
+  }
+
+  .list .closed .name {
+    font-size: 16px;
+    line-height: 21px;
+  }
+
+  .list .closed .facts {
+    margin-top: 4px;
+  }
+
+  .list .ask {
+    display: flex;
+    grid-column: 1 / -1;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 12px 0 0;
+  }
+
+  .list .ask p b {
+    display: block;
+    margin-left: 0;
+  }
+
+  .list .ask a {
+    margin: 0;
+  }
+
+  .list .money {
+    grid-row: 1 / 3;
+    align-self: center;
+    min-height: 0;
+  }
+
+  .list .price b {
+    font-size: 23px;
+  }
+
+  .list .was {
+    margin-top: 3px;
+  }
+
+  .list .button {
+    grid-area: 1 / 2;
+    margin: 0;
+    line-height: 42px;
+    font-size: 15px;
+  }
+
+  .list .lock {
+    grid-area: 2 / 2;
+    justify-content: center;
+    gap: 5px;
+    margin: 8px 0 0;
+    padding: 0;
+    background: none;
+  }
+}
+
+/* Small phones: a narrower button, so the price never touches it. */
+@media (max-width: 374.98px) {
+  .list .card {
+    padding: 12px;
+    column-gap: 12px;
+  }
+
+  .list .buy {
+    grid-template-columns: minmax(0, 1fr) 112px;
+    column-gap: 8px;
+  }
+
+  .list .price b {
+    font-size: 20px;
+  }
+
+  .list .lock {
+    font-size: 12.5px;
+  }
+}
+
+/* ── .rail: more trips on a trip page. Swipes sideways, four in a row from 1024px up ── */
+
+.rail {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+/* Without this tag no card in the row is taller than its neighbours need. */
+.rail .card:not(.closed) .tag {
+  display: none;
+}
+
+.rail > * {
+  min-width: 0;
+}
+
+@media (max-width: 1023.98px) {
+  .rail {
+    gap: 12px;
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: 224px;
+  }
+}

@@ -1,15 +1,8 @@
 'use client';
 
 /**
- * SEASONAL: winter backdrop for the home page hero.
- *
- * It switches itself off after the date in season.ts.
- *
- * To delete the code completely:
- *   1. Delete every line marked "WINTER" in app/page.tsx and in components/
- *      Hero, Stats, Trips, DestinationsSwiper, Features, FAQ, Testimonials,
- *      Newsletter and CTA
- *   2. Delete the components/winter folder
+ * SEASONAL: the home page hero's drawn scene, for visitors whose browser can't run
+ * the 3D one (components/home/AlpineHero.tsx). It ends after the date in season.ts.
  */
 import { useEffect, useRef } from 'react';
 import Pine from './Pine';

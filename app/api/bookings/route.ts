@@ -8,6 +8,7 @@ import { validateAndPriceAddons, writeBookingAddons, passengerNameMap } from '@/
 import { withErrorLog } from '@/lib/error-log';
 import { checkCoupon } from '@/lib/coupons';
 import { effectivePerPersonPrice } from '@/lib/early-bird';
+import { isClosedForBooking } from '@/lib/trip-seats';
 import { SEAT_STATUSES } from '@/lib/booking-admin-sync';
 import { expireStaleOnlineBookings, ONLINE_CHECKOUT_TTL_MS } from '@/lib/booking-holds';
 import { notifyBookingStatus } from '@/lib/booking-notify';
@@ -99,7 +100,7 @@ async function handlePOST(request: NextRequest) {
 
     const { data: trip, error: tripError } = await adminClient
       .from('trips')
-      .select('id, max_participants, current_participants, is_active, booking_disabled, discounted_price, seat_lock_price, early_bird_price, early_bird_conditions, is_recurring, recurrence_day, recurrence_weeks_ahead, custom_dates, duration_days, addons_enabled')
+      .select('id, max_participants, current_participants, is_active, status, booking_disabled, discounted_price, seat_lock_price, early_bird_price, early_bird_conditions, is_recurring, recurrence_day, recurrence_weeks_ahead, custom_dates, duration_days, addons_enabled, start_date, postponed_to_date, booking_deadline_date')
       .eq('id', trip_id)
       .single();
 
@@ -107,9 +108,10 @@ async function handlePOST(request: NextRequest) {
       return NextResponse.json({ error: 'Trip not found' }, { status: 404 });
     }
 
-    if (trip.booking_disabled) {
+    // Also stops a form that was already open when the trip was paused or cancelled.
+    if (isClosedForBooking(trip)) {
       return NextResponse.json(
-        { error: 'Booking is currently disabled for this trip' },
+        { error: 'This trip is not taking bookings right now.' },
         { status: 400 }
       );
     }
