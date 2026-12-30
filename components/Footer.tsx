@@ -50,11 +50,12 @@ export default function Footer() {
           </nav>
 
           <nav aria-labelledby="footer-destinations">
-            <h2 id="footer-destinations">Destination guides</h2>
+            <h2 id="footer-destinations">Travel guides</h2>
             <ul className={styles.links}>
               {destinationGuides.map(({ slug, name }) => (
                 <li key={slug}><Link href={`/destinations/${slug}`}>{name}</Link></li>
               ))}
+              <li><Link href="/destinations">All travel guides</Link></li>
             </ul>
           </nav>
           <nav aria-labelledby="footer-support" className={styles.support}>

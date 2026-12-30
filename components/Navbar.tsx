@@ -70,6 +70,7 @@ export default function Navbar() {
   const navLinks = [
     { href: '/', label: 'Home' },
     { href: '/trips', label: 'Trips' },
+    { href: '/destinations', label: 'Travel guides' },
   ];
 
   // Auth pages have their own full-screen split layout — no site navbar.

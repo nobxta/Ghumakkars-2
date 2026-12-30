@@ -1,0 +1,377 @@
+/* /destinations: the travel guides as cards. Each card is one solid colour; Cards.tsx turns the photos. */
+
+.page {
+  --ink: #1d1033;
+  background: #fff;
+  color: var(--ink);
+}
+
+.wrap {
+  width: 100%;
+  max-width: 78rem;
+  margin-inline: auto;
+  padding-inline: 1.25rem;
+}
+
+.head {
+  padding-block: 36px 28px;
+}
+
+.head h1 {
+  font-size: clamp(3rem, 8vw, 6.5rem);
+  font-weight: 800;
+  line-height: 0.95;
+  letter-spacing: -0.05em;
+}
+
+.head p {
+  max-width: 34rem;
+  margin-top: 16px;
+  font-size: 17px;
+  line-height: 26px;
+  text-wrap: pretty;
+}
+
+/* ── Cards ── */
+
+.cards {
+  display: grid;
+  gap: 20px;
+}
+
+.card {
+  --turn: 0ms;
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 24px;
+  background: var(--colour);
+  transition: transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.45s;
+}
+
+.photos {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  background: rgb(29 16 51 / 0.12);
+}
+
+.photo {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
+.photo img {
+  object-fit: cover;
+  transition: transform 0.9s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.was {
+  z-index: 1;
+  visibility: visible;
+}
+
+.now {
+  z-index: 2;
+  visibility: visible;
+}
+
+.text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 14px 22px 22px;
+  font-size: 15px;
+  line-height: 23px;
+}
+
+/* What the photo shows. It changes together with the photo. */
+.spot {
+  display: flex;
+  height: 20px;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.text h2 {
+  margin-block: 6px 8px;
+  font-size: 36px;
+  font-weight: 800;
+  line-height: 38px;
+  letter-spacing: -0.04em;
+}
+
+/* The whole card opens the guide. */
+.text h2 a::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+}
+
+.card:has(a:focus-visible) {
+  outline: 3px solid var(--ink);
+  outline-offset: 4px;
+}
+
+.text h2 a:focus-visible {
+  outline: none;
+}
+
+.read {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: auto;
+  padding: 11px 18px;
+  border-radius: 12px;
+  background: var(--ink);
+  font-weight: 700;
+  color: #fff;
+  translate: 0 0;
+}
+
+.text p:has(+ .read) {
+  margin-bottom: 18px;
+}
+
+.read svg {
+  transition: transform 0.45s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+
+.card:active {
+  transform: scale(0.975);
+  transition-duration: 0.12s;
+}
+
+@media (hover: hover) {
+  .card:hover {
+    transform: translateY(-8px);
+    box-shadow: 0 26px 36px -22px rgb(29 16 51 / 0.55);
+  }
+
+  .card:hover:active {
+    transform: translateY(-3px) scale(0.985);
+  }
+
+  .card:hover .photo img {
+    transform: scale(1.07);
+  }
+
+  .card:hover .read svg {
+    transform: translateX(7px);
+  }
+}
+
+@media (min-width: 640px) {
+  .cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .card:nth-child(2n) {
+    --turn: 110ms;
+  }
+}
+
+/* Two in a row leaves one over: that one goes the full width. */
+@media (min-width: 640px) and (max-width: 999.98px) {
+  .card:last-child:nth-child(odd) {
+    grid-column: span 2;
+    flex-direction: row;
+  }
+
+  .card:last-child:nth-child(odd) > * {
+    flex: 1;
+  }
+}
+
+@media (min-width: 1000px) {
+  .head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 48px;
+    padding-block: 56px 40px;
+  }
+
+  .head p {
+    max-width: 25rem;
+    margin: 0 0 6px;
+  }
+
+  .cards {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 26px;
+  }
+
+  .card {
+    grid-column: span 2;
+  }
+
+  /* Two in the last row: half the width each, with wider photos */
+  .card:last-child:nth-child(3n + 2),
+  .card:nth-last-child(2):nth-child(3n + 1) {
+    grid-column: span 3;
+  }
+
+  .card:last-child:nth-child(3n + 2) .photos,
+  .card:nth-last-child(2):nth-child(3n + 1) .photos {
+    aspect-ratio: 2;
+  }
+
+  .card:nth-child(3n + 1) {
+    --turn: 0ms;
+  }
+
+  /* Alone in the last row: the full width, with a large photo */
+  .card:last-child:nth-child(3n + 1) {
+    grid-column: 1 / -1;
+    flex-direction: row;
+  }
+
+  .card:last-child:nth-child(3n + 1) .photos {
+    flex: 2;
+    aspect-ratio: 2.1;
+  }
+
+  .card:last-child:nth-child(3n + 1) .text {
+    padding: 22px 28px 28px;
+  }
+
+  .card:nth-child(3n + 2) {
+    --turn: 110ms;
+  }
+
+  .card:nth-child(3n) {
+    --turn: 220ms;
+  }
+}
+
+/* ── After the cards ── */
+
+.end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px 32px;
+  padding-block: 56px 48px;
+}
+
+.end p {
+  font-size: clamp(1.75rem, 3.6vw, 2.75rem);
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.04em;
+}
+
+.trips {
+  padding: 14px 24px;
+  border-radius: 14px;
+  background: #6d28d9;
+  font-weight: 700;
+  color: #fff;
+  transition: background-color 0.2s, transform 0.2s;
+}
+
+.trips:hover {
+  background: #5b21b6;
+}
+
+.trips:active {
+  transform: scale(0.97);
+}
+
+.credits {
+  padding-bottom: 40px;
+  font-size: 13px;
+  line-height: 21px;
+}
+
+.credits summary {
+  width: fit-content;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.credits p {
+  max-width: 60rem;
+  margin-top: 8px;
+}
+
+.credits a {
+  text-decoration: underline;
+}
+
+/* ── Movement ── */
+
+@media (prefers-reduced-motion: no-preference) {
+  /* A new photo is drawn up over the old one, settling as it comes. */
+  .moving.now {
+    animation: wipe 0.95s cubic-bezier(0.7, 0, 0.15, 1);
+  }
+
+  .moving.now img {
+    animation: settle 1.5s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+
+  .swap {
+    animation: swap 0.5s 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  }
+
+  /* Without scripts the cards are simply there. */
+  @media (scripting: enabled) {
+    .card:not([data-in]) {
+      opacity: 0;
+    }
+
+    .card[data-in] {
+      animation: rise 0.85s var(--turn) cubic-bezier(0.16, 1, 0.3, 1) backwards;
+    }
+
+    .card[data-in] .photos {
+      animation: open 1s calc(var(--turn) + 80ms) cubic-bezier(0.65, 0, 0.15, 1) backwards;
+    }
+
+    .card[data-in] :is(h2, .read) {
+      animation: lift 0.7s calc(var(--turn) + 260ms) cubic-bezier(0.16, 1, 0.3, 1) backwards;
+    }
+
+    .card[data-in] .read {
+      animation-delay: calc(var(--turn) + 400ms);
+    }
+  }
+}
+
+@keyframes wipe {
+  from { clip-path: inset(100% 0 0 0); }
+  to { clip-path: inset(0); }
+}
+
+@keyframes settle {
+  from { transform: scale(1.3) translateY(9%); }
+}
+
+@keyframes swap {
+  from { transform: translateY(100%); }
+}
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(90px) scale(0.93); }
+}
+
+@keyframes open {
+  from { clip-path: inset(0 0 100% 0); }
+  to { clip-path: inset(0); }
+}
+
+@keyframes lift {
+  from { opacity: 0; translate: 0 28px; }
+}
