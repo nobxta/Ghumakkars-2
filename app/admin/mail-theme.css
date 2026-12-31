@@ -1,0 +1,153 @@
+/*
+ * Mailbox colours. One set of names, two sets of values, so light and dark are
+ * both chosen by hand. Tailwind reads them as bg-mail-card, text-mail-ink, …
+ * Purple is only for the main button, the active place and small accents.
+ */
+.gk-admin, .gk-mail {
+  --m-bg: #faf9f7;
+  --m-card: #ffffff;
+  --m-sunk: #f4f2ee;
+  --m-hover: #f8f6f3;
+  --m-select: #f1eee8;
+  --m-ink: #1b1a1f;
+  --m-soft: #55535d;
+  --m-mute: #6e6b76;
+  --m-line: #ebe8e2;
+  --m-edge: #d9d5cc;
+  --m-accent: #6f3fe0;
+  --m-accent-hover: #6034c9;
+  --m-accent-press: #522bb0;
+  --m-tint: #f2eefd;
+  --m-tint-ink: #5b30c4;
+  --m-ok: #1c7347;  --m-ok-bg: #e8f4ed;
+  --m-warn: #8a5200; --m-warn-bg: #fdf2de;
+  --m-bad: #b52a24; --m-bad-bg: #fcebe9;
+  --m-star: #dd9410;
+  --m-solid: #26242c;
+  --m-solid-ink: #ffffff;
+  --m-shadow: 0 1px 2px rgb(30 25 45 / .05), 0 8px 24px rgb(30 25 45 / .06);
+  --m-float: 0 2px 6px rgb(30 25 45 / .08), 0 24px 64px rgb(30 25 45 / .22);
+  --m-pop: 0 1px 3px rgb(30 25 45 / .08), 0 12px 32px rgb(30 25 45 / .16);
+}
+html[data-admin-theme="dark"] :is(.gk-admin, .gk-mail) {
+  --m-bg: #0b1018;
+  --m-card: #121822;
+  --m-sunk: #0e141d;
+  --m-hover: #18202c;
+  --m-select: #1e2735;
+  --m-ink: #edf0f5;
+  --m-soft: #b7c0ce;
+  --m-mute: #929db0;
+  --m-line: #222b39;
+  --m-edge: #35415a;
+  --m-accent: #7a4cf0;
+  --m-accent-hover: #6b3fe0;
+  --m-accent-press: #5f35cd;
+  --m-tint: #251f42;
+  --m-tint-ink: #c3b1ff;
+  --m-ok: #6fd3a0;  --m-ok-bg: #12291f;
+  --m-warn: #f0bd66; --m-warn-bg: #2d2413;
+  --m-bad: #ff9b94; --m-bad-bg: #341a1c;
+  --m-star: #f2b33d;
+  --m-solid: #edf0f5;
+  --m-solid-ink: #121822;
+  --m-shadow: 0 1px 2px rgb(0 0 0 / .3), 0 8px 24px rgb(0 0 0 / .25);
+  --m-float: 0 2px 6px rgb(0 0 0 / .4), 0 24px 64px rgb(0 0 0 / .6);
+  --m-pop: 0 1px 3px rgb(0 0 0 / .4), 0 12px 32px rgb(0 0 0 / .5);
+}
+
+.gk-mail { color: var(--m-ink); accent-color: var(--m-accent); -webkit-tap-highlight-color: transparent; }
+.gk-mail ::selection { background: color-mix(in srgb, var(--m-accent) 26%, transparent); }
+.gk-mail :is(input, textarea, .m-editor) { caret-color: var(--m-tint-ink); }
+.gk-mail :is(button, a, input, select, [role="option"], [role="separator"], [tabindex]):focus-visible { outline: 2px solid var(--m-accent); outline-offset: 1px; }
+.gk-mail [data-bare]:focus-visible { outline: none; }
+.gk-mail .m-scroll { scrollbar-width: thin; scrollbar-color: var(--m-edge) transparent; overscroll-behavior: contain; }
+.gk-mail .m-strip { scrollbar-width: none; overscroll-behavior-x: contain; }
+.gk-mail .m-strip::-webkit-scrollbar { display: none; }
+
+/* People are recognised by the colour of their initials: quiet tones, same strength. */
+.gk-mail .m-avatar { background: hsl(var(--h) 32% 90%); color: hsl(var(--h) 38% 28%); }
+html[data-admin-theme="dark"] .gk-mail .m-avatar { background: hsl(var(--h) 22% 24%); color: hsl(var(--h) 45% 82%); }
+
+/* The written mail */
+.gk-mail .m-editor:empty::before { content: attr(data-placeholder); color: var(--m-mute); pointer-events: none; }
+.gk-mail .m-editor a { color: var(--m-tint-ink); text-decoration: underline; }
+.gk-mail .m-editor :is(p, ul, ol) { margin-bottom: 12px; }
+.gk-mail .m-editor ul { list-style: disc; } .gk-mail .m-editor ol { list-style: decimal; }
+.gk-mail .m-editor li { margin-left: 20px; }
+.gk-mail .m-editor h3 { margin: 14px 0 6px; font-weight: 650; font-size: 1.1em; }
+.gk-mail .m-editor table[data-gk="details"] { width: 100%; margin: 4px 0 14px; border-radius: 10px; background: var(--m-sunk); border-collapse: separate; border-spacing: 0; padding: 6px 14px; }
+.gk-mail .m-editor table[data-gk="details"] td { padding: 6px 0; }
+.gk-mail .m-editor table[data-gk="details"] td:first-child { color: var(--m-mute); width: 42%; }
+.gk-mail .m-editor table[data-gk="details"] td:last-child { text-align: right; font-weight: 600; }
+.gk-mail .m-editor a[data-gk="button"] { display: inline-block; padding: 10px 20px; border-radius: 10px; background: var(--m-accent); color: #fff; text-decoration: none; font-weight: 600; }
+
+@keyframes m-in { from { opacity: 0; transform: translateY(6px); } }
+@keyframes m-tip { from { opacity: 0; } }
+@keyframes m-pop { from { opacity: 0; transform: scale(.96); } }
+@keyframes m-listen { from { opacity: .35; } to { opacity: 0; transform: scale(1.3); } }
+.gk-mail .m-listen { opacity: 0; pointer-events: none; }
+/* Buttons give way a little under the finger. */
+.gk-mail .m-press { transition: color 150ms, background-color 150ms, border-color 150ms, opacity 150ms, transform 120ms cubic-bezier(.2, .8, .3, 1); }
+.gk-mail .m-press:active { transform: scale(.95); }
+/* Buttons that are off only for a blink, while a mail opens, do not flicker. */
+.gk-mail .m-reader .m-press:disabled { transition-delay: 250ms; }
+/* Mails from before the last choice, until the right ones are there. */
+.gk-mail .m-stale { opacity: .55; pointer-events: none; }
+.gk-mail .m-appear { transition: opacity 160ms ease-out; }
+/* Expand and "Show the list": one layout melts into the other. */
+.m-melt::view-transition-group(root), .m-melt::view-transition-old(root), .m-melt::view-transition-new(root) { animation-duration: 200ms; }
+/* In and out of the mailbox. Two names, or the second one would not start. */
+@keyframes mail-enter { from { opacity: 0; } }
+@keyframes mail-exit { from { opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) {
+  .mail-enter { animation: mail-enter 220ms ease-out; }
+  .mail-exit { animation: mail-exit 220ms ease-out; }
+}
+/* Grey placeholders wait a moment: fast answers never show them. */
+.gk-mail .m-wait { animation: m-tip 200ms ease-out 160ms backwards; }
+@media (prefers-reduced-motion: no-preference) {
+  .gk-mail .m-in { animation: m-in 180ms cubic-bezier(.2, .8, .3, 1); }
+  .gk-mail .m-tip { animation: m-tip 120ms ease-out; }
+  .gk-mail .m-appear { animation: m-tip 180ms ease-out; }
+  .gk-mail .m-pop { animation: m-pop 140ms cubic-bezier(.2, .8, .3, 1); }
+  .gk-mail .m-listen { animation: m-listen 1.6s ease-out infinite; }
+  .gk-mail .m-row :is(.m-on-hover, .m-off-hover) { transition: opacity 110ms; }
+  .gk-mail .m-swipe { transition: transform 160ms cubic-bezier(.3, 1.5, .5, 1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gk-mail, .gk-mail * { transition-duration: .01ms !important; animation-duration: .01ms !important; }
+}
+
+/* Row actions appear on hover or keyboard focus; touch screens swipe and long-press instead. */
+.gk-mail .m-row .m-on-hover { opacity: 0; pointer-events: none; }
+.gk-mail .m-row:has(:focus-visible) .m-on-hover { opacity: 1; pointer-events: auto; }
+.gk-mail .m-row:has(:focus-visible) .m-off-hover { opacity: 0; }
+@media (hover: hover) {
+  .gk-mail .m-row:hover .m-on-hover { opacity: 1; pointer-events: auto; }
+  .gk-mail .m-row:hover .m-off-hover { opacity: 0; }
+  .gk-mail .m-touch-only { display: none; }
+}
+
+/* Swiped far enough: the sign grows. */
+.gk-mail [data-far="1"] .m-swipe { transform: scale(1.35); }
+
+/* A narrow reading pane keeps Reply and Forward only in the bar at the bottom. */
+.gk-mail .m-reader { container-type: inline-size; }
+@container (max-width: 470px) { .gk-mail .m-reader .m-wide { display: none; } }
+
+/* The tick box of a file shows when it is useful; touch screens always show it. */
+@media (hover: hover) {
+  .gk-mail .m-file .m-tick { opacity: 0; transition: opacity 120ms; }
+  .gk-mail .m-file:is(:hover, :focus-within, [data-on]) .m-tick { opacity: 1; }
+}
+
+/* Phones and tablets: a row that goes on to the right fades out there, so it is clear that more follows. */
+@media (max-width: 1100px) {
+  .gk-mail .m-fade { padding-right: 18px; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent); }
+}
+
+/* "Needs you": a stack of cards that expands into the normal rows. */
+.gk-mail .m-layer { transition: transform 200ms cubic-bezier(.2, .8, .3, 1); }
+.gk-mail .m-stack:focus-visible .m-top { outline: 2px solid var(--m-accent); outline-offset: 1px; }
+.gk-mail .m-stack:active .m-top { transform: scale(.992); }

@@ -36,6 +36,22 @@ const GROUPS: { title: string; rows: [string[], string][] }[] = [
     ],
   },
   {
+    title: 'Mailbox',
+    rows: [
+      [['C'], 'Write a mail'],
+      [['/'], 'Search mails or ask AI'],
+      [['J'], 'Next mail'],
+      [['K'], 'Previous mail'],
+      [['R'], 'Reply'],
+      [['A'], 'Reply all'],
+      [['F'], 'Forward'],
+      [['S'], 'Star'],
+      [['U'], 'Mark as unread'],
+      [['#'], 'Move to Trash'],
+      [['Ctrl', 'Enter'], 'Send the mail you are writing'],
+    ],
+  },
+  {
     title: 'Payment review popup',
     rows: [
       [['A'], 'Approve'],

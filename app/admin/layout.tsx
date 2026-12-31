@@ -4,6 +4,7 @@ import { notFound, redirect } from 'next/navigation';
 import AdminPanelLayout from '@/components/admin/AdminPanelLayout';
 import './admin-styles.css';
 import './admin-dark.css';
+import './mail-theme.css';
 
 export const metadata: Metadata = {
   robots: { index: false, follow: false },

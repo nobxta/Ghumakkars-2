@@ -5,12 +5,12 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Bell, CheckCheck, Settings2, Volume2, VolumeX, MonitorSmartphone } from 'lucide-react';
 import { useAdminLive } from './AdminLiveProvider';
-import { EventIcon } from './events';
+import { EventIcon, isNewEvent } from './events';
 import { timeAgo } from '@/components/admin/dashboard/utils';
 
 export default function NotificationBell() {
   const router = useRouter();
-  const { events, unread, lastSeen, markAllRead, openReview, settings, setSettings, setOverlay, toast } = useAdminLive();
+  const { notices, unread, lastSeen, markAllRead, openReview, settings, setSettings, setOverlay, toast } = useAdminLive();
   const [open, setOpen] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -34,7 +34,7 @@ export default function NotificationBell() {
     else toast('Notifications are blocked for this site in your browser settings', 'error');
   };
 
-  const list = events.slice(0, 25);
+  const list = notices.slice(0, 40);
 
   return (
     <div className="relative" ref={ref}>
@@ -95,7 +95,7 @@ export default function NotificationBell() {
               </li>
             )}
             {list.map((e) => {
-              const isNew = new Date(e.at).getTime() > lastSeen;
+              const isNew = isNewEvent(e, lastSeen);
               return (
                 <li key={e.id} className={`flex items-start gap-3 px-4 py-2.5 transition-colors hover:bg-slate-50 ${isNew ? 'bg-violet-50/40' : ''}`}>
                   <EventIcon type={e.type} />
@@ -119,8 +119,11 @@ export default function NotificationBell() {
           </ul>
 
           <div className="flex items-center justify-between border-t border-slate-100 px-4 py-2 text-xs">
-            <Link href="/admin/bookings" onClick={() => setOpen(false)} className="font-medium text-violet-600 hover:text-violet-700">All bookings</Link>
-            <span className="text-slate-400">Checks every 15 seconds</span>
+            <span className="flex gap-4">
+              <Link href="/admin/bookings" onClick={() => setOpen(false)} className="font-medium text-violet-600 hover:text-violet-700">All bookings</Link>
+              <Link href="/admin/mail" onClick={() => setOpen(false)} className="font-medium text-violet-600 hover:text-violet-700">Mailbox</Link>
+            </span>
+            <span className="text-slate-500">Mails are checked every minute</span>
           </div>
         </div>
       )}

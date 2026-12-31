@@ -1,8 +1,8 @@
 'use client';
 
-import { UserPlus, Ticket, Receipt, Wallet, XCircle, Ban } from 'lucide-react';
+import { UserPlus, Ticket, Receipt, Wallet, XCircle, Ban, Mail } from 'lucide-react';
 
-export type ActivityType = 'signup' | 'booking' | 'payment_pending' | 'payment_received' | 'payment_rejected' | 'cancelled';
+export type ActivityType = 'signup' | 'booking' | 'payment_pending' | 'payment_received' | 'payment_rejected' | 'cancelled' | 'mail';
 
 export interface ActivityEvent {
   id: string;
@@ -13,7 +13,11 @@ export interface ActivityEvent {
   href: string;
   amount?: number;
   approval?: any;
+  /** Mails only: already opened, so never counted as new. */
+  read?: boolean;
 }
+
+export const isNewEvent = (e: ActivityEvent, lastSeen: number) => !e.read && new Date(e.at).getTime() > lastSeen;
 
 export const EVENT_STYLE: Record<ActivityType, { icon: React.ComponentType<{ className?: string }>; tone: string }> = {
   signup: { icon: UserPlus, tone: 'bg-violet-50 text-violet-600' },
@@ -22,6 +26,7 @@ export const EVENT_STYLE: Record<ActivityType, { icon: React.ComponentType<{ cla
   payment_received: { icon: Wallet, tone: 'bg-emerald-50 text-emerald-600' },
   payment_rejected: { icon: XCircle, tone: 'bg-rose-50 text-rose-600' },
   cancelled: { icon: Ban, tone: 'bg-slate-100 text-slate-500' },
+  mail: { icon: Mail, tone: 'bg-indigo-50 text-indigo-600' },
 };
 
 export function EventIcon({ type, size = 'h-8 w-8' }: { type: ActivityType; size?: string }) {

@@ -1,10 +1,10 @@
 import nodemailer from 'nodemailer';
-import { renderEmail, renderPlainText, BRAND } from './email-templates';
+import { renderEmail, renderPlainText, BRAND, styleRichText } from './email-templates';
 import { getSiteUrl } from './site-url';
 import { logError } from './error-log';
 
 const smtpPort = parseInt(process.env.SMTP_PORT || '465');
-const transporter = nodemailer.createTransport({
+export const transporter = nodemailer.createTransport({
   host: process.env.SMTP_HOST || 'smtp.hostinger.com',
   port: smtpPort,
   secure: smtpPort === 465,
@@ -540,15 +540,8 @@ function textToHtmlEmail(text: string, subject: string) {
   });
 }
 
-function richTextToHtmlEmail(html: string, text: string, subject: string) {
-  const styled = html
-    .replace(/<p(?:\s[^>]*)?>/gi, '<p style="margin:0 0 16px;font-size:15px;line-height:1.65;color:#334155;">')
-    .replace(/<h2(?:\s[^>]*)?>/gi, '<h2 style="margin:20px 0 10px;font-size:22px;line-height:1.3;color:#111827;">')
-    .replace(/<h3(?:\s[^>]*)?>/gi, '<h3 style="margin:18px 0 8px;font-size:18px;line-height:1.4;color:#111827;">')
-    .replace(/<a\s/gi, '<a style="color:#7040dd;text-decoration:underline;" ')
-    .replace(/<(ul|ol)(?:\s[^>]*)?>/gi, '<$1 style="margin:0 0 16px;padding-left:24px;color:#334155;">')
-    .replace(/<li(?:\s[^>]*)?>/gi, '<li style="margin:5px 0;font-size:15px;line-height:1.6;">');
-  return renderEmail({ theme: 'brand', preheader: text.slice(0, 120), title: subject || 'A message from Ghumakkars', bodyHtml: styled });
+export function richTextToHtmlEmail(html: string, text: string, subject: string, footerNote?: string) {
+  return renderEmail({ theme: 'brand', preheader: text.slice(0, 120), title: subject || 'A message from Ghumakkars', bodyHtml: styleRichText(html), footerNote });
 }
 
 async function send(mailOptions: { from: string; to: string; subject: string; html: string; text: string; replyTo?: string; attachments?: Array<{ filename: string; content: string; encoding: 'base64'; contentType: string }> }) {
@@ -587,7 +580,7 @@ async function send(mailOptions: { from: string; to: string; subject: string; ht
   }
 }
 
-function smtpErrorHint(error: any): string {
+export function smtpErrorHint(error: any): string {
   if (!process.env.SMTP_USER || !process.env.SMTP_PASS) return 'SMTP_USER / SMTP_PASS env vars are missing on this server';
   if (error?.code === 'EAUTH' || error?.responseCode === 535) return 'SMTP login rejected: check SMTP_USER / SMTP_PASS';
   if (error?.code === 'EENVELOPE' || [550, 553, 554].includes(error?.responseCode)) {

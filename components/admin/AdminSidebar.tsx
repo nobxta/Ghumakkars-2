@@ -6,6 +6,7 @@ import Link from 'next/link';
 import BrandWordmark from '@/components/BrandWordmark';
 import { usePathname } from 'next/navigation';
 import { MapPin, X, ChevronsLeft, ExternalLink } from 'lucide-react';
+import { useAdminLive } from '@/components/admin/live/AdminLiveProvider';
 import { ADMIN_NAV, isAdminNavActive } from '@/components/admin/adminNav';
 
 interface AdminSidebarProps {
@@ -37,6 +38,7 @@ export default function AdminSidebar({
 }: AdminSidebarProps) {
   const pathname = usePathname();
   const [openErrors, setOpenErrors] = useState(0);
+  const { unreadMail } = useAdminLive();
 
   // Badge: open website problems (customer typos and declined cards are not counted). Re-checked on navigation.
   useEffect(() => {
@@ -104,7 +106,7 @@ export default function AdminSidebar({
             <X className="h-5 w-5" />
           </button>
         </div>
-        <Navigation errors={openErrors} onClose={onClose} />
+        <Navigation errors={openErrors} mails={unreadMail} onClose={onClose} />
         <div className="border-t border-slate-100 p-3">
           <Link
             onClick={onClose}
@@ -122,7 +124,7 @@ export default function AdminSidebar({
       <aside className={styles.rail + ' fixed inset-y-0 left-0 z-40 hidden flex-col border-r border-slate-200/80 bg-white md:flex'}
         data-compact={isCollapsed}>
         <div className={styles.brandBar + ' border-b border-slate-100'}><Brand /></div>
-        <Navigation errors={openErrors} compact={isCollapsed} />
+        <Navigation errors={openErrors} mails={unreadMail} compact={isCollapsed} />
         <div className={styles.footer + ' border-t border-slate-100'}>
           <Link href="/" target="_blank" aria-label="View website" title="View website" className={styles.row}>
             <ExternalLink size={18} />
@@ -143,8 +145,8 @@ export default function AdminSidebar({
   );
 }
 
-function Navigation({ compact = false, onClose, errors }: {
-  compact?: boolean; onClose?: () => void; errors: number;
+function Navigation({ compact = false, onClose, errors, mails }: {
+  compact?: boolean; onClose?: () => void; errors: number; mails: number;
 }) {
   const pathname = usePathname();
   const list = useRef<HTMLDivElement>(null);
@@ -203,7 +205,7 @@ function Navigation({ compact = false, onClose, errors }: {
               <ul aria-label={group.label}>
                 {group.items.map(({ href, label, icon: Icon }) => {
                   const active = isAdminNavActive(pathname, href);
-                  const count = href === '/admin/error-logs' ? errors : 0;
+                  const count = href === '/admin/error-logs' ? errors : href === '/admin/mail' ? mails : 0;
                   return (
                     <li key={href}>
                       <Link href={href} className={styles.row} aria-current={active ? 'page' : undefined}

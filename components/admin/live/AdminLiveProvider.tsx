@@ -6,19 +6,24 @@ import { CheckCircle2, AlertCircle, Info, X } from 'lucide-react';
 import PaymentReviewDialog, { type ApprovalItem } from '@/components/admin/dashboard/PaymentReviewDialog';
 import QuickAddDialog from './QuickAddDialog';
 import ShortcutsDialog from './ShortcutsDialog';
-import { type ActivityEvent, isTypingTarget } from './events';
+import { type ActivityEvent, isNewEvent, isTypingTarget } from './events';
+import { useMailNotices } from './useMailNotices';
 import { isV2, toV2 } from '@/components/admin-v2/nav';
 
 /* ───────────────────────────── Types ───────────────────────────── */
 
 type ToastTone = 'success' | 'error' | 'info';
 interface ToastAction { label: string; onClick: () => void }
-interface Toast { id: number; msg: string; sub?: string; tone: ToastTone; action?: ToastAction }
+interface Toast { id: number; msg: string; sub?: string; tone: ToastTone; action?: ToastAction; leaving?: boolean }
 
 interface LiveSettings { sound: boolean; desktop: boolean }
 
 interface AdminLiveCtx {
+  /** Bookings, payments and sign-ups. */
   events: ActivityEvent[];
+  /** What the bell lists: the events plus new inbox mails. */
+  notices: ActivityEvent[];
+  unreadMail: number;
   unread: number;
   lastSeen: number;
   pendingReview: number;
@@ -124,14 +129,45 @@ export default function AdminLiveProvider({ children }: { children: React.ReactN
   }, []);
 
   /* ── toasts ── */
+  /** It fades and closes its gap before it is gone. */
+  const dismiss = useCallback((id: number) => {
+    setToasts((t) => t.map((x) => (x.id === id ? { ...x, leaving: true } : x)));
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 220);
+  }, []);
   const toast = useCallback<AdminLiveCtx['toast']>((msg, tone = 'success', opts) => {
     const id = Date.now() + Math.random();
     setToasts((t) => [...t.slice(-3), { id, msg, tone, sub: opts?.sub, action: opts?.action }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), opts?.action ? 9000 : 4500);
-  }, []);
+    setTimeout(() => dismiss(id), opts?.action ? 9000 : 4500);
+  }, [dismiss]);
 
   const openReview = useCallback((item: ApprovalItem) => setReviewing(item), []);
   const notifyChanged = useCallback(() => setDataVersion((v) => v + 1), []);
+
+  /** Pop-ups on the page, and on the desktop while this tab is in the background. */
+  const announce = useCallback((fresh: ActivityEvent[]) => {
+    fresh.slice(0, 3).reverse().forEach((e) => {
+      toast(e.title, e.type === 'cancelled' || e.type === 'payment_rejected' ? 'error' : e.type === 'signup' || e.type === 'mail' ? 'info' : 'success', {
+        sub: e.meta,
+        action: e.type === 'payment_pending' && e.approval
+          ? { label: 'Review', onClick: () => setReviewing(e.approval) }
+          : { label: 'Open', onClick: () => go(e.href) },
+      });
+    });
+    if (fresh.length > 3) toast(`${fresh.length - 3} more updates`, 'info');
+
+    if (settingsRef.current.desktop && document.visibilityState === 'hidden' && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+      fresh.slice(0, 3).forEach((e) => {
+        try {
+          const n = new Notification(e.title, { body: e.meta, tag: e.id, icon: '/favicon.ico' });
+          n.onclick = () => { window.focus(); go(e.href); n.close(); };
+        } catch { /* not allowed */ }
+      });
+    }
+  }, [go, toast]);
+
+  const inMailbox = pathname === '/admin/mail';
+  // The mailbox belongs to the classic admin, so Admin V2 does not announce mails.
+  const { mails, unreadMail } = useMailNotices(!isV2(pathname), inMailbox, (mail) => announce([mail]));
 
   /* ── polling ── */
   /** `quiet`: learn new events without announcing them (used after the admin's own actions). */
@@ -156,29 +192,10 @@ export default function AdminLiveProvider({ children }: { children: React.ReactN
       if (quiet) { setDataVersion((v) => v + 1); return; }
 
       setDataVersion((v) => v + 1);
-      const s = settingsRef.current;
-      if (s.sound && fresh.some((e) => e.type === 'payment_pending' || e.type === 'booking' || e.type === 'payment_received')) chime();
-
-      fresh.slice(0, 3).reverse().forEach((e) => {
-        toast(e.title, e.type === 'cancelled' || e.type === 'payment_rejected' ? 'error' : e.type === 'signup' ? 'info' : 'success', {
-          sub: e.meta,
-          action: e.type === 'payment_pending' && e.approval
-            ? { label: 'Review', onClick: () => setReviewing(e.approval) }
-            : { label: 'Open', onClick: () => go(e.href) },
-        });
-      });
-      if (fresh.length > 3) toast(`${fresh.length - 3} more updates`, 'info');
-
-      if (s.desktop && document.visibilityState === 'hidden' && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-        fresh.slice(0, 3).forEach((e) => {
-          try {
-            const n = new Notification(e.title, { body: e.meta, tag: e.id, icon: '/favicon.ico' });
-            n.onclick = () => { window.focus(); go(e.href); n.close(); };
-          } catch { /* not allowed */ }
-        });
-      }
+      if (settingsRef.current.sound && fresh.some((e) => e.type === 'payment_pending' || e.type === 'booking' || e.type === 'payment_received')) chime();
+      announce(fresh);
     } catch { /* offline — try again next tick */ }
-  }, [go, toast]);
+  }, [announce]);
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
@@ -197,7 +214,8 @@ export default function AdminLiveProvider({ children }: { children: React.ReactN
   }, [fetchActivity]);
 
   /* ── unread ── */
-  const unread = useMemo(() => events.filter((e) => new Date(e.at).getTime() > lastSeen).length, [events, lastSeen]);
+  const notices = useMemo(() => [...events, ...mails].sort((a, b) => Date.parse(b.at) - Date.parse(a.at)), [events, mails]);
+  const unread = useMemo(() => notices.filter((e) => isNewEvent(e, lastSeen)).length, [notices, lastSeen]);
   const markAllRead = useCallback(() => {
     const now = Date.now();
     setLastSeen(now);
@@ -252,7 +270,7 @@ export default function AdminLiveProvider({ children }: { children: React.ReactN
   useEffect(() => { setQuickAdd(false); setShortcuts(false); }, [pathname]);
 
   const value: AdminLiveCtx = {
-    events, unread, lastSeen, pendingReview, loaded, dataVersion,
+    events, notices, unreadMail, unread, lastSeen, pendingReview, loaded, dataVersion,
     markAllRead, refresh: () => fetchActivity(true), notifyChanged, toast, openReview,
     overlayOpen, setOverlay,
     openQuickAdd: () => setQuickAdd(true),
@@ -281,13 +299,15 @@ export default function AdminLiveProvider({ children }: { children: React.ReactN
       />
       <ShortcutsDialog open={shortcuts} onClose={() => setShortcuts(false)} />
 
-      {/* Toast stack — above the mobile bottom nav */}
-      <div className="pointer-events-none fixed bottom-20 right-3 z-[95] flex w-[calc(100%-1.5rem)] max-w-sm flex-col gap-2 md:bottom-5 md:right-5" aria-live="polite">
+      {/* Toast stack — above the mobile bottom nav, and above the reply buttons of the mailbox */}
+      <div className={`pointer-events-none fixed right-3 z-[95] flex w-[calc(100%-1.5rem)] max-w-sm flex-col md:right-5 ${inMailbox ? 'bottom-[168px] md:bottom-[132px]' : 'bottom-20 md:bottom-5'}`} aria-live="polite">
         {toasts.map((t) => {
           const Icon = t.tone === 'success' ? CheckCircle2 : t.tone === 'error' ? AlertCircle : Info;
           const tone = t.tone === 'success' ? 'text-emerald-600' : t.tone === 'error' ? 'text-rose-600' : 'text-violet-600';
           return (
-            <div key={t.id} className="pointer-events-auto flex items-start gap-2.5 rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-sm shadow-lg shadow-slate-900/5 admin-result">
+            <div key={t.id} className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none ${t.leaving ? 'pointer-events-none grid-rows-[0fr] opacity-0' : 'grid-rows-[1fr]'}`}>
+            <div className={`min-h-0 ${t.leaving ? 'overflow-hidden' : ''}`}>
+            <div className="pointer-events-auto mt-2 flex items-start gap-2.5 rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-sm shadow-lg shadow-slate-900/5 admin-result">
               <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${tone}`} />
               <div className="min-w-0 flex-1">
                 <p className="font-medium text-slate-900">{t.msg}</p>
@@ -295,15 +315,17 @@ export default function AdminLiveProvider({ children }: { children: React.ReactN
               </div>
               {t.action && (
                 <button
-                  onClick={() => { t.action!.onClick(); setToasts((x) => x.filter((y) => y.id !== t.id)); }}
+                  onClick={() => { t.action!.onClick(); dismiss(t.id); }}
                   className="shrink-0 rounded-md bg-violet-50 px-2 py-1 text-xs font-semibold text-violet-700 hover:bg-violet-100"
                 >
                   {t.action.label}
                 </button>
               )}
-              <button onClick={() => setToasts((x) => x.filter((y) => y.id !== t.id))} className="shrink-0 text-slate-400 hover:text-slate-700" aria-label="Dismiss">
+              <button onClick={() => dismiss(t.id)} className="shrink-0 text-slate-400 hover:text-slate-700" aria-label="Dismiss">
                 <X className="h-3.5 w-3.5" />
               </button>
+            </div>
+            </div>
             </div>
           );
         })}

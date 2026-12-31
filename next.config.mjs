@@ -34,7 +34,7 @@ const nextConfig = {
     instrumentationHook: true,
     // Node-only libs used by the in-process WhatsApp service — load them from
     // node_modules at runtime instead of bundling them.
-    serverComponentsExternalPackages: ['@whiskeysockets/baileys', 'pino', 'qrcode', 'jimp', 'link-preview-js', 'sharp', 'unpdf'],
+    serverComponentsExternalPackages: ['@whiskeysockets/baileys', 'pino', 'qrcode', 'jimp', 'link-preview-js', 'sharp', 'unpdf', 'imapflow', 'mailparser'],
   },
   async headers() {
     return [

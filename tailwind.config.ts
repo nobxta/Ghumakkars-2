@@ -9,6 +9,33 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
+        // The admin mailbox; values and dark theme in app/admin/mail-theme.css
+        mail: {
+          'bg': 'var(--m-bg)',
+          'card': 'var(--m-card)',
+          'sunk': 'var(--m-sunk)',
+          'hover': 'var(--m-hover)',
+          'select': 'var(--m-select)',
+          'ink': 'var(--m-ink)',
+          'soft': 'var(--m-soft)',
+          'mute': 'var(--m-mute)',
+          'line': 'var(--m-line)',
+          'edge': 'var(--m-edge)',
+          'accent': 'var(--m-accent)',
+          'accent-hover': 'var(--m-accent-hover)',
+          'accent-press': 'var(--m-accent-press)',
+          'tint': 'var(--m-tint)',
+          'tint-ink': 'var(--m-tint-ink)',
+          'ok': 'var(--m-ok)',
+          'ok-bg': 'var(--m-ok-bg)',
+          'warn': 'var(--m-warn)',
+          'warn-bg': 'var(--m-warn-bg)',
+          'bad': 'var(--m-bad)',
+          'bad-bg': 'var(--m-bad-bg)',
+          'star': 'var(--m-star)',
+          'solid': 'var(--m-solid)',
+          'solid-ink': 'var(--m-solid-ink)',
+        },
         primary: {
           50: '#F8F6FF',
           100: '#F3F0FF',

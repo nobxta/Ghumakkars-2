@@ -27,11 +27,13 @@ import { useAdminLive } from '@/components/admin/live/AdminLiveProvider';
 interface AdminNavbarProps {
   onMenuToggle: () => void;
   isCollapsed?: boolean;
+  /** The mailbox has no top bar. Only the Ctrl K search stays. */
+  searchOnly?: boolean;
 }
 
 /* ───────────────────────────────── Navbar ───────────────────────────────── */
 
-export default function AdminNavbar({ onMenuToggle, isCollapsed = false }: AdminNavbarProps) {
+export default function AdminNavbar({ onMenuToggle, isCollapsed = false, searchOnly = false }: AdminNavbarProps) {
   const [profile, setProfile] = useState<any>(null);
   const [email, setEmail] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
@@ -131,7 +133,7 @@ export default function AdminNavbar({ onMenuToggle, isCollapsed = false }: Admin
 
   return (
     <>
-      <header
+      {!searchOnly && <header
         className={`fixed top-0 right-0 left-0 z-[45] h-14 border-b border-slate-200/80 bg-white/85 backdrop-blur-xl admin-shell-motion transition-[left] md:h-16 ${
           isCollapsed ? 'md:left-[72px]' : 'md:left-64'
         }`}
@@ -284,7 +286,7 @@ export default function AdminNavbar({ onMenuToggle, isCollapsed = false }: Admin
             </div>
           </div>
         </div>
-      </header>
+      </header>}
 
       <CommandSearch open={searchOpen} onClose={() => setSearchOpen(false)} />
     </>

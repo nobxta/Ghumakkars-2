@@ -14,6 +14,7 @@ import {
   Sparkles,
   Handshake,
   Mail,
+  Inbox,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -53,6 +54,7 @@ export const ADMIN_NAV: AdminNavGroup[] = [
     label: 'Customers',
     items: [
       { href: '/admin/users', label: 'Users', icon: Users, keywords: 'customers accounts registered' },
+      { href: '/admin/mail', label: 'Mailbox', icon: Inbox, keywords: 'email inbox sent compose write reply gmail' },
       { href: '/admin/contacts', label: 'Contacts', icon: BookUser, keywords: 'leads enquiries messages' },
     ],
   },
