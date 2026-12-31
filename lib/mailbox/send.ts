@@ -161,7 +161,7 @@ export async function sendMail(mail: OutgoingMail): Promise<{ warning: string | 
     rejected = (info.rejected || []).map((r: any) => (typeof r === 'string' ? r : r.address));
   } catch (error: any) {
     const hint = smtpErrorHint(error);
-    await logError({ category: 'email', process: 'Mailbox: send mail', error, details: { hint, from: mail.fromEmail, smtpResponse: error?.response } });
+    await logError({ category: 'email', process: 'Mailbox: send mail', error, details: { hint, from: mail.fromEmail, to: envelope.to.join(', '), smtpCommand: error?.command, smtpResponse: error?.response } });
     throw new MailboxError(`The mail was not sent. ${hint}.`);
   }
 

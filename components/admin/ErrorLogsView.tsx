@@ -10,7 +10,7 @@ import {
   Monitor, MoreHorizontal, RefreshCw, RotateCcw, Search, Server, Shield, Smartphone, Sparkles, Tablet, Ticket,
   Trash2, User, UserX, Webhook, X,
 } from 'lucide-react';
-import { explainLog, issueKey, KIND_META, type LogExplanation, type LogKind } from '@/lib/log-explain';
+import { explainLog, issueKey, KIND_META, whereInCode, type LogExplanation, type LogKind } from '@/lib/log-explain';
 
 export interface ErrorLog {
   id: string;
@@ -98,8 +98,10 @@ function dayLabel(d: Date) {
 function who(log: ErrorLog) {
   if (log.user_email) return log.user_email;
   if (log.category === 'admin') return 'An admin';
+  if (log.booking_id) return `Customer of booking ${log.booking_id.slice(0, 8).toUpperCase()}`;
   if (log.category === 'webhook') return 'An outside service';
-  return 'A visitor (not logged in)';
+  // Only a logged request tells us nobody was logged in; otherwise we simply don't know.
+  return log.ip ? 'A visitor (not logged in)' : 'Not recorded';
 }
 
 function DeviceIcon({ device, className }: { device: string | null; className?: string }) {
@@ -160,7 +162,8 @@ function developerReport(issue: Issue) {
     `Happened ${issue.logs.length} time(s), last ${fullFmt.format(new Date(latest.created_at))}`,
     '',
     `Area: ${areaOf(latest.category).label} · Process: ${latest.process}`,
-    `Raw message: ${latest.message}`,
+    `Exact error: ${latest.message}`,
+    whereInCode(latest) && `Where: ${whereInCode(latest)}`,
     latest.code && `Code: ${latest.code}`,
     latest.route && `Request: ${[latest.method, latest.route].filter(Boolean).join(' ')}`,
     latest.user_email && `User: ${latest.user_email}`,
@@ -192,7 +195,7 @@ export default function ErrorLogsView({
   logs, loading, refreshing, lastUpdated, onRefresh, onSetResolved, onResolveAll, onClearResolved, onClearRoutine, onClearAll,
 }: ErrorLogsViewProps) {
   const [tab, setTab] = useState<Tab>('problem');
-  const [range, setRange] = useState<RangeKey>('7');
+  const [range, setRange] = useState<RangeKey>('30'); // everything we keep, so the list matches the badge
   const [area, setArea] = useState('all');
   const [search, setSearch] = useState('');
   const [showFixed, setShowFixed] = useState(false);
@@ -254,8 +257,8 @@ export default function ErrorLogsView({
   const allIssues = useMemo(() => buildIssues(explained), [explained]);
   const selected = selectedKey ? allIssues.find((i) => i.key === selectedKey) || null : null;
 
-  const filtersActive = area !== 'all' || search.trim() !== '' || range !== '7';
-  const clearFilters = () => { setArea('all'); setSearch(''); setRange('7'); };
+  const filtersActive = area !== 'all' || search.trim() !== '' || range !== '30';
+  const clearFilters = () => { setArea('all'); setSearch(''); setRange('30'); };
 
 
   const tabs: { key: Tab; label: string; count: number }[] = [
@@ -273,7 +276,7 @@ export default function ErrorLogsView({
         <div className="min-w-0">
           <h1 className="text-2xl font-bold tracking-tight text-[#17171C] sm:text-[28px]">Error Logs</h1>
           <p className="mt-1 text-sm text-[#666873]">
-            What went wrong on the website, explained in plain English.
+            What went wrong on the website: the exact error, and what it means.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -517,7 +520,16 @@ function IssueCard({ issue, onOpen, onSetResolved }: {
             )}
           </div>
 
-          <p className="mt-1 line-clamp-2 text-sm leading-relaxed text-[#55575F]">{x.summary}</p>
+          <p className="mt-1 text-sm leading-relaxed text-[#55575F]">{x.summary}</p>
+
+          {x.kind !== 'routine' && x.summary !== issue.logs[0].message && (
+            <p className="mt-2.5 line-clamp-3 break-words rounded-lg border border-[#FBD5D6] bg-[#FFF5F5] px-3 py-2 font-mono text-[12px] leading-relaxed text-[#C62A2F]">
+              {issue.logs[0].message}
+            </p>
+          )}
+          {x.why && x.kind !== 'routine' && (
+            <p className="mt-2 text-sm leading-relaxed text-[#3A3B42]"><span className="font-semibold text-[#17171C]">Why: </span>{x.why}</p>
+          )}
 
           <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#8A8C96]">
             <span className="inline-flex items-center gap-1"><Clock className="h-3 w-3" />Last {ago(issue.last)}</span>
@@ -757,7 +769,7 @@ function IssueDrawer({ issue, onClose, onSetResolved }: {
   const people = useMemo(() => {
     const map = new Map<string, { label: string; userId: string | null; count: number }>();
     for (const l of issue.logs) {
-      const k = l.user_email || 'anon';
+      const k = who(l);
       const cur = map.get(k);
       if (cur) cur.count += 1;
       else map.set(k, { label: l.user_email || who(l), userId: l.user_id, count: 1 });
@@ -766,7 +778,9 @@ function IssueDrawer({ issue, onClose, onSetResolved }: {
   }, [issue.logs]);
 
   const occurrences = showAll ? issue.logs : issue.logs.slice(0, 8);
-  const { stack, hint, ...details } = latest.details || {};
+  // `hint` was a guess on older mail errors; "Why" replaces it.
+  const { stack, hint: _hint, ...details } = latest.details || {};
+  const where = whereInCode(latest);
 
   const copy = async () => {
     try {
@@ -809,17 +823,29 @@ function IssueDrawer({ issue, onClose, onSetResolved }: {
 
         {/* Body */}
         <div className="flex-1 space-y-6 overflow-y-auto px-5 py-5 sm:px-6">
-          <Section title="What happened">
+          <Section title="Exact error">
+            <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-[#17171C] p-3 font-mono text-[11.5px] leading-relaxed text-[#E7E8EE]">{latest.message}</pre>
+            <dl className="mt-3 grid grid-cols-[96px_1fr] gap-x-3 gap-y-1.5 text-[13px]">
+              <Tech label="During" value={latest.process} />
+              <Tech label="Code" value={latest.code} mono />
+              <Tech label="Page or API" value={latest.route ? [latest.method, latest.route].filter(Boolean).join(' ') : null} mono />
+              <Tech label="File" value={where} mono />
+              <Tech label="Time" value={fullFmt.format(new Date(latest.created_at))} />
+            </dl>
+          </Section>
+
+          <Section title="What it means">
             <p className="text-sm leading-relaxed text-[#17171C]">{x.summary}</p>
-            {x.summary !== latest.message && latest.message && (
-              <p className="mt-2 text-[13px] text-[#8A8C96]">Message shown: &ldquo;{latest.message}&rdquo;</p>
+            {x.why ? (
+              <p className="mt-2 text-sm leading-relaxed text-[#17171C]"><span className="font-semibold">Why: </span>{x.why}</p>
+            ) : x.kind === 'problem' && (
+              <p className="mt-2 text-[13px] leading-relaxed text-[#666873]">The error does not say more than what is shown above, so the reason is not known yet.</p>
             )}
           </Section>
 
           <div className={`rounded-xl border p-4 ${x.kind === 'problem' ? 'border-[#E4D8FF] bg-[#F7F2FF]' : 'border-[#E7E8EE] bg-[#F7F8FC]'}`}>
             <p className={`text-xs font-bold uppercase tracking-[0.08em] ${x.kind === 'problem' ? 'text-[#6D3FE0]' : 'text-[#666873]'}`}>What to do</p>
             <p className="mt-1.5 text-sm leading-relaxed text-[#17171C]">{x.action}</p>
-            {typeof hint === 'string' && hint && <p className="mt-2 text-[13px] leading-relaxed text-[#55575F]">Tip: {hint}</p>}
           </div>
 
           <Section title={`Who was affected (${people.length})`}>
@@ -854,6 +880,7 @@ function IssueDrawer({ issue, onClose, onSetResolved }: {
                   </span>
                   <span className="min-w-0 flex-1 text-[13px]">
                     <span className={`block truncate text-[#17171C] ${l.resolved ? 'line-through decoration-[#C6C8D0]' : ''}`}>{who(l)}</span>
+                    {l.message !== latest.message && <span className="mt-0.5 block break-words font-mono text-[11.5px] text-[#C62A2F]">{l.message}</span>}
                     <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-[#8A8C96]">
                       {l.device && (
                         <span className="inline-flex items-center gap-1"><DeviceIcon device={l.device} className="h-3 w-3" />{l.device}</span>
@@ -882,12 +909,8 @@ function IssueDrawer({ issue, onClose, onSetResolved }: {
             </summary>
             <div className="space-y-3 border-t border-[#E7E8EE] px-4 py-3">
               <dl className="grid grid-cols-[96px_1fr] gap-x-3 gap-y-1.5 text-[13px]">
-                <Tech label="Process" value={latest.process} />
-                <Tech label="Raw message" value={latest.message} />
-                <Tech label="Code" value={latest.code} mono />
-                <Tech label="Request" value={latest.route ? [latest.method, latest.route].filter(Boolean).join(' ') : null} mono />
                 <Tech label="IP" value={latest.ip} mono />
-                <Tech label="Time" value={fullFmt.format(new Date(latest.created_at))} />
+                <Tech label="Device" value={latest.device} />
                 <Tech label="Browser" value={latest.user_agent} />
               </dl>
               {Object.keys(details).length > 0 && (

@@ -1,5 +1,7 @@
 /**
  * Turns raw error_logs rows into plain English for the admin Logs page.
+ * The exact error is always shown next to this text. `why` is only filled in
+ * when the error itself proves the reason: never guess here.
  * Shared by the page (client) and the summary/dashboard counts (server), so
  * "needs attention" means the same thing everywhere.
  *
@@ -27,13 +29,15 @@ export interface LogExplanation {
   title: string;
   /** One or two sentences: what happened, without jargon. */
   summary: string;
+  /** The reason, only when the error proves it. */
+  why: string | null;
   /** What the admin should do about it. */
   action: string;
 }
 
 interface Rule {
   when: (l: LogLike, p: string, m: string) => boolean;
-  explain: (l: LogLike) => Omit<LogExplanation, 'summary'> & { summary?: string };
+  explain: (l: LogLike) => Omit<LogExplanation, 'summary' | 'why'> & { summary?: string; why?: string };
 }
 
 const has = (text: string, ...words: string[]) => words.some((w) => text.includes(w));
@@ -94,10 +98,14 @@ const RULES: Rule[] = [
     }),
   },
   {
-    when: (l, p) => has(p, 'razorpay checkout', 'razorpay payment failed') || l.code === 'GATEWAY_ERROR' || l.code === 'BAD_REQUEST_ERROR',
-    explain: () => ({
+    // Razorpay also answers our own bad requests with these codes; those are 5xx and are our problem.
+    when: (l, p) => has(p, 'razorpay checkout', 'razorpay payment failed')
+      || ((l.status ?? 0) < 500 && (l.code === 'GATEWAY_ERROR' || l.code === 'BAD_REQUEST_ERROR')),
+    explain: (l) => ({
       kind: 'customer',
-      title: "Customer's payment was declined",
+      title: l.details?.reason === 'payment_timed_out' ? "Customer didn't finish the payment in time" : "Customer's payment did not go through",
+      summary: l.message,
+      why: razorpayReason(l),
       action: 'Nothing to fix on the website. If the booking matters, contact the customer and suggest UPI or a different card.',
     }),
   },
@@ -159,12 +167,9 @@ const RULES: Rule[] = [
     when: (l) => l.category === 'email',
     explain: (l) => ({
       kind: 'problem',
-      title: `Email not sent: ${l.process.replace(/^Email:\s*/i, '')}`,
-      action: /auth|535|credential|login/i.test(l.message)
-        ? 'The email login (SMTP password) seems wrong or expired. Update it in the server settings.'
-        : /quota|limit|421|450|452/i.test(l.message)
-          ? 'The email provider is limiting how many emails we send. Wait a bit, or upgrade the email plan.'
-          : 'Check the email settings. If the customer needed this email, send the information by hand.',
+      title: l.process === 'Mailbox: send mail' ? 'A mail from the admin mailbox was not sent' : `Email not sent: ${l.process.replace(/^Email:\s*/i, '')}`,
+      summary: 'The website tried to send this email and the mail server did not accept it.',
+      action: 'If the customer needed this email, send the information by hand.',
     }),
   },
 
@@ -175,7 +180,7 @@ const RULES: Rule[] = [
       kind: 'problem',
       title: 'Instagram auto-replies are switched off',
       summary: 'Instagram sent us a new message or comment, but the website ignored it because a required setting is missing.',
-      action: 'Add INSTAGRAM_APP_SECRET in the Vercel environment variables, then redeploy.',
+      action: 'Add INSTAGRAM_APP_SECRET to the environment variables in Coolify, then redeploy.',
     }),
   },
   {
@@ -211,32 +216,101 @@ const RULES: Rule[] = [
     when: (_, p) => has(p, 'notification'),
     explain: () => ({
       kind: 'problem',
-      title: 'Booking confirmation message not sent',
-      summary: 'The booking went through, but the confirmation email/message to the customer failed.',
-      action: 'Open the booking and resend the confirmation, or message the customer yourself.',
+      title: 'Customer was not sent their booking message',
+      summary: 'The booking itself was saved, but the email and WhatsApp message about it were not sent.',
+      action: 'Open the booking and message the customer yourself.',
     }),
   },
 ];
 
-/** Plain-English versions of common technical messages. */
-const MESSAGE_TRANSLATIONS: [RegExp, string][] = [
-  [/EAUTH|535|invalid login|authentication failed|username and password not accepted/i, 'The email account refused our login, so the email could not be sent.'],
-  [/ESOCKET|ECONNECTION|greeting never received/i, 'The website could not connect to the email server.'],
-  [/invalid recipient|mailbox unavailable|user unknown|550/i, "The customer's email address does not exist or is not accepting mail."],
-  [/fetch failed|ECONNREFUSED|ENOTFOUND|network ?error|socket hang up/i, 'The website could not reach another service (network problem).'],
-  [/timed? ?out|ETIMEDOUT|deadline/i, 'Another service took too long to answer.'],
-  [/duplicate key/i, 'This was already saved. A duplicate was blocked.'],
-  [/violates foreign key|violates not-null|violates check/i, 'Some data was missing or did not match, so the save was blocked.'],
-  [/JWT expired|session.*expired|not authenticated|unauthori[sz]ed/i, 'The person was logged out or their session had expired.'],
-  [/permission denied|row-level security|forbidden/i, 'The website was not allowed to do this (a permissions setting blocked it).'],
-  [/rate limit|too many/i, 'Too many attempts in a short time, so they were blocked for a bit. This is a safety feature.'],
-  [/cannot read propert|undefined is not|is not a function|TypeError|ReferenceError/i, 'A bug in the website code. Send the technical details to your developer.'],
-  [/^HTTP 5\d\d$/i, 'The server hit an unexpected problem.'],
-];
+/** Razorpay tells us exactly who stopped the payment and at which step. */
+function razorpayReason(l: LogLike): string | undefined {
+  const d = l.details || {};
+  if (!d.reason && !d.source) return undefined;
+  const words = (v: unknown) => String(v).replace(/_/g, ' ');
+  return [
+    `Razorpay's reason: ${words(d.reason || 'not given')}.`,
+    d.source && `Stopped by: ${words(d.source)}.`,
+    d.step && `Step: ${words(d.step)}.`,
+    d.method && `Paying with: ${String(d.method).toUpperCase()}.`,
+  ].filter(Boolean).join(' ');
+}
 
-export function plainMessage(message: string): string {
-  for (const [re, text] of MESSAGE_TRANSLATIONS) if (re.test(message)) return text;
-  return message.replace(/^Error:\s*/i, '');
+interface Reason { why: string; fix?: string }
+
+/** Error text → its meaning. Each entry must follow from the error itself. */
+function reasonOf(l: LogLike): Reason | null {
+  const d = l.details || {};
+  const causes = Array.isArray(d.causes) ? d.causes : [];
+  const text = [l.message, d.smtpResponse, ...causes.map((c: any) => c?.message)].filter(Boolean).join(' | ');
+  const codes = [l.code, ...causes.map((c: any) => c?.code)].filter((c) => c != null).map(String);
+  const code = (...list: string[]) => list.some((c) => codes.includes(c) || new RegExp(`\\b${c}\\b`).test(text));
+  const url = typeof d.url === 'string' ? d.url : '';
+  const target = url ? url.replace(/^(https?:\/\/[^/]+).*$/, '$1') : 'another service';
+
+  // The site calling itself
+  if (code('ERR_SSL_WRONG_VERSION_NUMBER') || (/fetch failed/i.test(text) && /^https:\/\/(localhost|127\.0\.0\.1)/.test(url))) {
+    return {
+      why: `The website called ${target} over https, but that address only accepts http, so the connection was refused straight away. This is a bug in the website, not the customer's or the network's fault.`,
+      fix: 'A developer has to correct the address in the code.',
+    };
+  }
+  if (/notification$/i.test(l.process) && code('401', '403')) {
+    return d.internalSecretSet === false
+      ? { why: 'INTERNAL_API_SECRET is not set on the server, so the website refused its own request.', fix: 'Add INTERNAL_API_SECRET in Coolify, then redeploy.' }
+      : { why: 'The website refused its own request to send the message.' };
+  }
+
+  // Email
+  if (l.category === 'email') {
+    const reply = d.smtpResponse ? ` The mail server's reply was "${d.smtpResponse}".` : '';
+    if (code('EAUTH', '535')) return { why: `The mail server refused our login.${reply}`, fix: 'Check SMTP_USER and SMTP_PASS in Coolify.' };
+    if (/no such user|user unknown|unknown user|5\.1\.1\b|mailbox (not found|does not exist)|recipient.*does not exist/i.test(text)) {
+      const to = d.to || l.user_email;
+      return { why: `The email address it was sent to${to ? ` (${to})` : ''} does not exist.${reply}`, fix: 'Check the address for typing mistakes and send it again.' };
+    }
+    if (/sender.*(rejected|denied|not allowed)|not owned by/i.test(text) || d.smtpCommand === 'MAIL FROM') {
+      return { why: `The mail server does not let us send from ${d.from || 'this address'}.${reply}`, fix: 'Add that address as an alias in Hostinger.' };
+    }
+    if (/quota|rate limit|too many|limit exceeded/i.test(text)) return { why: `The email provider's sending limit was reached.${reply}`, fix: 'Wait, or raise the limit of the email plan.' };
+    if (/recipients were rejected/i.test(text)) return { why: `The mail server refused the recipient.${reply}` };
+  }
+
+  // Connections
+  if (code('ECONNREFUSED')) return { why: `Nothing answered at ${target}: the connection was refused.` };
+  if (code('ENOTFOUND', 'EAI_AGAIN', 'EDNS')) return { why: `The address of ${target} could not be found (DNS).` };
+  if (code('ECONNRESET', 'UND_ERR_SOCKET')) return { why: `The connection to ${target} was cut off halfway.` };
+  if (code('ETIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT') || /operation was aborted due to timeout/i.test(text)) {
+    return { why: `${url ? target : 'The other service'} took too long to answer.` };
+  }
+
+  // Database
+  if (code('23505')) return { why: 'The same record already exists, so the database refused a second one.' };
+  if (code('23503')) return { why: 'It points to a record that does not exist (or is still used elsewhere), so the database refused it.' };
+  if (code('23502')) return { why: 'A required value was empty, so the database refused to save it.' };
+  if (code('23514')) return { why: 'A value is not one the database allows.' };
+  if (code('42501')) return { why: 'The database does not allow this action for this user.' };
+  if (code('42P01', '42703', 'PGRST204', 'PGRST205')) {
+    return { why: 'The code uses a table or column that the database does not have.', fix: 'A database migration probably still has to be run.' };
+  }
+  if (code('57014')) return { why: 'The database query took too long and was stopped.' };
+
+  if (/cannot read propert|is not a function|is not defined|is not iterable/i.test(text)) {
+    return { why: 'This is a bug in the website code.', fix: 'Press "Copy for developer" and send it on.' };
+  }
+  return null;
+}
+
+/** File the error came from, read from the stack: 'app/api/payment/verify-razorpay-payment/route.ts'. */
+export function whereInCode(log: LogLike): string | null {
+  const stack = typeof log.details?.stack === 'string' ? log.details.stack : '';
+  for (const line of stack.split('\n')) {
+    const dev = line.match(/\/\.\/((?:app|lib|components)\/[^?:)]+\.tsx?)/);
+    if (dev) return dev[1];
+    const built = line.match(/[\\/]server[\\/](app[\\/].+?)\.js:\d/);
+    if (built) return `${built[1].replace(/\\/g, '/')}.ts`;
+  }
+  return null;
 }
 
 const STATUS_WORDS: Record<number, string> = {
@@ -250,12 +324,19 @@ const STATUS_WORDS: Record<number, string> = {
 export function explainLog(log: LogLike): LogExplanation {
   const p = log.process.toLowerCase();
   const m = log.message.toLowerCase();
-  const message = plainMessage(log.message);
+  const message = log.message.replace(/^Error:\s*/i, '');
+  const reason = reasonOf(log);
+  const why = reason?.why || null;
 
   for (const rule of RULES) {
     if (rule.when(log, p, m)) {
       const r = rule.explain(log);
-      return { ...r, summary: r.summary || message };
+      return {
+        ...r,
+        summary: r.summary || message,
+        why: r.why || why,
+        action: r.kind === 'problem' && reason?.fix ? `${reason.fix} ${r.action}` : r.action,
+      };
     }
   }
 
@@ -267,6 +348,7 @@ export function explainLog(log: LogLike): LogExplanation {
       kind: 'routine',
       title: `${name}: too many attempts`,
       summary: 'Someone tried this too many times in a row, so the website paused them for a bit. This is a safety feature.',
+      why: null,
       action: 'Nothing to do.',
     };
   }
@@ -279,6 +361,7 @@ export function explainLog(log: LogLike): LogExplanation {
       summary: status && STATUS_WORDS[status] && log.category !== 'admin'
         ? `${message.replace(/\.?$/, '.')} (In short: ${STATUS_WORDS[status]}.)`
         : message,
+      why,
       action: log.category === 'admin'
         ? 'Nothing broke. The form was missing something. Check the message above and try again.'
         : 'Nothing to do, unless the same person keeps hitting it.',
@@ -288,8 +371,11 @@ export function explainLog(log: LogLike): LogExplanation {
   return {
     kind: 'problem',
     title: `${name} failed`,
-    summary: message,
-    action: 'If it keeps happening, copy the technical details and send them to your developer.',
+    summary: typeof log.details?.shown_to_user === 'string'
+      ? `The website could not finish this. The person saw: "${log.details.shown_to_user}"`
+      : 'The website hit an error and could not finish this.',
+    why,
+    action: reason?.fix || 'Press "Copy for developer" and send it to your developer.',
   };
 }
 
@@ -322,7 +408,7 @@ export function issueKey(log: LogLike): string {
   return `${log.category}|${log.process}|${normalized}`;
 }
 
-/** Number of open problems, used by the sidebar badge and dashboard. */
+/** Number of open problems for the sidebar badge and dashboard. Repeats count once, like on the Logs page. */
 export function countOpenProblems(logs: (LogLike & { resolved?: boolean })[]): number {
-  return logs.filter((l) => !l.resolved && explainLog(l).kind === 'problem').length;
+  return new Set(logs.filter((l) => !l.resolved && explainLog(l).kind === 'problem').map(issueKey)).size;
 }

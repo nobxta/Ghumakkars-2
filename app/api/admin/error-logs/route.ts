@@ -22,7 +22,7 @@ export async function GET(request: NextRequest) {
   if (request.nextUrl.searchParams.get('summary')) {
     const { data, error } = await adminClient
       .from('error_logs')
-      .select('level, category, process, message, code, status, resolved')
+      .select('level, category, process, message, code, status, details, resolved')
       .eq('resolved', false)
       .limit(MAX_ROWS);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });

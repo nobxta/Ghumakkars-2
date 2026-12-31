@@ -89,7 +89,7 @@ export async function GET(req: Request) {
       .select('id, trip_id, booking_status, number_of_participants, departure_date, payment_method, payment_mode, payment_status, total_price, final_amount, coupon_discount, wallet_amount_used, waived_amount, addons_total, amount_paid, referral_commission, partner_id, partner_price, is_offline_booking, user_id, created_at, primary_passenger_name, primary_passenger_phone, primary_passenger_email, trips(title, discounted_price, start_date), payment_transactions(id, amount, payment_status, amount_refunded, created_at, transaction_id, payment_mode, payment_method, payment_type, collected_by)', { count: 'exact' })
       .order('created_at', { ascending: false })
       .limit(10000),
-    admin.from('error_logs').select('level, category, process, message, code, status, resolved').eq('resolved', false).limit(2000),
+    admin.from('error_logs').select('level, category, process, message, code, status, details, resolved').eq('resolved', false).limit(2000),
     admin.from('profiles').select('created_at').gte('created_at', rangeStart.toISOString()).lte('created_at', rangeEnd.toISOString()).limit(20000),
     admin.from('partner_settlements').select('partner_id, booking_id, direction, amount', { count: 'exact' }).limit(20000),
     admin.from('admin_activity_log').select('metadata, created_at').eq('action_type', 'reminder_sent')

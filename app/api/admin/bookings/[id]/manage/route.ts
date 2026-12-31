@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { requireAdmin, internalFetchHeaders } from '@/lib/auth-helpers';
+import { requireAdmin } from '@/lib/auth-helpers';
+import { notifyBookingStatus } from '@/lib/booking-notify';
 import { fullOwed, owedOf, derivePaymentStatus } from '@/lib/booking-money';
 import { revalidateTripById } from '@/lib/revalidate-trips';
 import { markBookingAddonsPaid } from '@/lib/addons-server';
@@ -101,17 +102,7 @@ async function handlePOST(request: NextRequest, { params }: { params: { id: stri
       await revalidateTripById(b.trip_id);
     };
 
-    const notify = async (status: string, reason?: string) => {
-      try {
-        await fetch(`${request.nextUrl.origin}/api/bookings/send-notification`, {
-          method: 'POST',
-          headers: internalFetchHeaders(),
-          body: JSON.stringify({ bookingId: id, status, rejectionReason: reason }),
-        });
-      } catch (e) {
-        console.error('manage: notification failed', e);
-      }
-    };
+    const notify = (status: string, reason?: string) => notifyBookingStatus(request.nextUrl.origin, id, status, reason);
 
     // ───────────────────────── record_payment ─────────────────────────
     if (action === 'record_payment') {

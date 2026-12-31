@@ -5,6 +5,7 @@ import { razorpayClient } from '@/lib/razorpay-confirm';
 import { recordPaidLink, toRazorpayContact, LINK_SOURCE } from '@/lib/razorpay-links';
 import { remainingOf } from '@/lib/booking-money';
 import { withErrorLog } from '@/lib/error-log';
+import { PRODUCTION_SITE_URL } from '@/lib/site-url';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -144,7 +145,8 @@ async function handlePOST(request: NextRequest) {
       notify: { sms: !!body.sms && !!contact, email: !!body.email && !!email },
       reminder_enable: true,
       notes: { bookingId, source: LINK_SOURCE },
-      callback_url: `${request.nextUrl.origin}/bookings/${bookingId}`,
+      // Opened on the customer's phone, so never the request's own origin (localhost behind the proxy).
+      callback_url: `${PRODUCTION_SITE_URL}/bookings/${bookingId}`,
       callback_method: 'get',
     });
     return NextResponse.json({ link: { id: link.id, short_url: link.short_url, amount } });

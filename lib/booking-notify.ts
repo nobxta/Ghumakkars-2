@@ -1,5 +1,6 @@
 import { internalFetchHeaders } from '@/lib/auth-helpers';
 import { logError } from '@/lib/error-log';
+import { internalOrigin } from '@/lib/self-fetch';
 
 /**
  * Send the customer email/WhatsApp for a booking status, server-side only.
@@ -12,7 +13,7 @@ export async function notifyBookingStatus(
   status: string,
   rejectionReason?: string,
 ) {
-  const base = origin || process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
+  const base = internalOrigin(origin || process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000');
   const url = `${base}/api/bookings/send-notification`;
   try {
     const res = await fetch(url, {

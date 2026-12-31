@@ -576,7 +576,7 @@ async function send(mailOptions: { from: string; to: string; subject: string; ht
         smtpResponse: error?.response,
       },
     });
-    throw new Error('Failed to send email. Please try again in a few minutes.');
+    throw new Error('Failed to send email. Please try again in a few minutes.', { cause: error });
   }
 }
 
@@ -584,7 +584,13 @@ export function smtpErrorHint(error: any): string {
   if (!process.env.SMTP_USER || !process.env.SMTP_PASS) return 'SMTP_USER / SMTP_PASS env vars are missing on this server';
   if (error?.code === 'EAUTH' || error?.responseCode === 535) return 'SMTP login rejected: check SMTP_USER / SMTP_PASS';
   if (error?.code === 'EENVELOPE' || [550, 553, 554].includes(error?.responseCode)) {
-    return 'Sender or recipient rejected: the "from" address may not be allowed for SMTP_USER (add it as an alias in Hostinger)';
+    const reply = error?.response || error?.message || 'no reason given';
+    // Some servers only complain about the sender once the recipient is given, so read the reply first.
+    if (error?.command === 'MAIL FROM' || /sender.*(rejected|denied|not allowed)|not owned by/i.test(reply)) {
+      return `The "from" address was refused, the mail server said "${reply}". Add it as an alias of SMTP_USER in Hostinger`;
+    }
+    if (error?.command === 'RCPT TO') return `The recipient's address was refused, the mail server said "${reply}". Check it for typing mistakes`;
+    return `The mail server refused the mail and said "${reply}"`;
   }
   if (['ECONNECTION', 'ETIMEDOUT', 'ESOCKET', 'EDNS'].includes(error?.code)) return 'Could not reach SMTP server: check SMTP_HOST / SMTP_PORT';
   return 'Unknown SMTP error';

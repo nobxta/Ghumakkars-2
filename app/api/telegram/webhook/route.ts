@@ -2,6 +2,7 @@ import { saveCoupon } from '@/lib/coupons';
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { internalFetchHeaders } from '@/lib/auth-helpers';
+import { internalOrigin } from '@/lib/self-fetch';
 import { withErrorLog } from '@/lib/error-log';
 import { seatLockBaseOf } from '@/lib/booking-money';
 import {
@@ -15,7 +16,7 @@ import {
 
 export const runtime = 'nodejs';
 
-const baseUrl = (req: NextRequest) => process.env.NEXT_PUBLIC_APP_URL || req.nextUrl.origin;
+const baseUrl = (req: NextRequest) => internalOrigin(process.env.NEXT_PUBLIC_APP_URL || req.nextUrl.origin);
 const inr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
 const shortId = (id: string) => String(id || '').slice(0, 8).toUpperCase();
 

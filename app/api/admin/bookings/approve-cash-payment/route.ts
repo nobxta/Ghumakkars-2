@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { requireAdmin, internalFetchHeaders } from '@/lib/auth-helpers';
+import { requireAdmin } from '@/lib/auth-helpers';
+import { notifyBookingStatus } from '@/lib/booking-notify';
 import { adjustTripSeats, seatDelta, syncBookingPaymentMirrors } from '@/lib/booking-admin-sync';
 import { withErrorLog } from '@/lib/error-log';
 
@@ -132,17 +133,7 @@ async function handlePOST(request: NextRequest) {
     }
 
     // Notify only when the booking actually activated (pending → seat_locked).
-    if (activated) {
-      try {
-        await fetch(`${request.nextUrl.origin}/api/bookings/send-notification`, {
-          method: 'POST',
-          headers: internalFetchHeaders(),
-          body: JSON.stringify({ bookingId, status: newBookingStatus }),
-        });
-      } catch (emailError) {
-        console.error('Error sending notification:', emailError);
-      }
-    }
+    if (activated) await notifyBookingStatus(request.nextUrl.origin, bookingId, newBookingStatus);
 
     return NextResponse.json({
       success: true,

@@ -1,6 +1,15 @@
 import { getSiteUrl } from '@/lib/site-url';
 
 /**
+ * Origin to use when a route calls this same app. Behind the proxy
+ * `request.nextUrl.origin` is "https://localhost:3000", but the app itself only
+ * speaks http there, so https fails with ERR_SSL_WRONG_VERSION_NUMBER.
+ */
+export function internalOrigin(origin: string): string {
+  return origin.replace(/^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)(?=[:/]|$)/i, 'http://127.0.0.1').replace(/\/+$/, '');
+}
+
+/**
  * Fetch one of this app's own URLs from the server.
  *
  * Behind a reverse proxy (production: Cloudflare → the Node server) the
