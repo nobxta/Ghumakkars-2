@@ -40,7 +40,9 @@ export async function POST(
           destination,
           start_date,
           end_date,
-          payment_due_days_before
+          payment_due_days_before,
+          cover_image_url,
+          image_url
         ),
         payment_transactions (*)
       `)
@@ -99,7 +101,8 @@ export async function POST(
         {
           bookingId: booking.id,
           tripTitle: booking.trips?.title || 'Trip',
-          destination: booking.trips?.destination || 'N/A',
+          destination: booking.trips?.destination || '',
+          photo: booking.trips?.cover_image_url || booking.trips?.image_url,
           startDate: booking.trips?.start_date || '',
           remainingAmount: remainingAmount,
           dueDate: dueDate?.toISOString() || '',

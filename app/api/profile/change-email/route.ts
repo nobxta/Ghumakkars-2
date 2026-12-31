@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { generateOTP, storeOTP, verifyOTP } from '@/lib/otp-store';
-import { sendLoginOTPEmail } from '@/lib/email';
+import { sendSecurityCodeEmail } from '@/lib/email';
 import { findAuthUserByEmail } from '@/lib/supabase/find-user';
 import { withErrorLog } from '@/lib/error-log';
 
@@ -49,7 +49,7 @@ async function handlePOST(request: NextRequest) {
       await storeOTP(normalizedEmail, otpCode, 10, 'change-email');
 
       // Send OTP email
-      await sendLoginOTPEmail(normalizedEmail, otpCode);
+      await sendSecurityCodeEmail(normalizedEmail, otpCode, 'email');
 
       return NextResponse.json({
         success: true,

@@ -19,6 +19,7 @@ import {
   LayoutGrid,
   Loader2,
   LogOut,
+  Mail,
   MessageCircle,
   Pencil,
   Plus,
@@ -50,11 +51,12 @@ import {
   toneDot,
   type Tone,
 } from '@/components/admin/settings/ui';
+import { EmailDesignsPanel } from '@/components/admin/settings/EmailDesignsPanel';
 
 /* ───────────────────────────── types ───────────────────────────── */
 
-type TabKey = 'overview' | 'payment' | 'whatsapp' | 'telegram';
-const TAB_KEYS: TabKey[] = ['overview', 'payment', 'whatsapp', 'telegram'];
+type TabKey = 'overview' | 'payment' | 'emails' | 'whatsapp' | 'telegram';
+const TAB_KEYS: TabKey[] = ['overview', 'payment', 'emails', 'whatsapp', 'telegram'];
 
 type Load<T> = { status: 'loading' } | { status: 'error'; error: string } | { status: 'ready'; data: T };
 
@@ -210,6 +212,7 @@ function SettingsScreen() {
     (key: TabKey, mode: 'push' | 'replace' = 'push') => {
       if (key === activeTab) return;
       const params = new URLSearchParams(searchParams.toString());
+      params.delete('email');
       if (key === 'overview') params.delete('tab');
       else params.set('tab', key);
       const qs = params.toString();
@@ -366,6 +369,7 @@ function SettingsScreen() {
       tone: payment.status !== 'ready' ? (payment.status === 'error' ? 'error' : 'loading') : issues.some((i) => i.tab === 'payment' && i.tone === 'error') ? 'error' : 'ok',
       dirty: paymentDirty,
     },
+    emails: { label: 'Emails', icon: Mail, hint: 'Designs and preview', tone: 'ok' },
     whatsapp: {
       label: 'WhatsApp',
       icon: MessageCircle,
@@ -405,7 +409,7 @@ function SettingsScreen() {
       <div className="mb-4 flex items-end justify-between gap-3 sm:mb-6">
         <div className="min-w-0">
           <h1 className="text-xl font-bold tracking-tight text-slate-950 sm:text-2xl">Settings</h1>
-          <p className="mt-0.5 hidden text-sm text-slate-500 sm:block">Payments, messaging and alerts for Ghumakkars.</p>
+          <p className="mt-0.5 hidden text-sm text-slate-500 sm:block">Payments, emails, messaging and alerts for Ghumakkars.</p>
         </div>
         <button type="button" onClick={refreshAll} className={btn.secondary} aria-label="Reload all settings">
           <RefreshCw className="h-4 w-4" aria-hidden />
@@ -444,6 +448,7 @@ function SettingsScreen() {
               notify={notify}
             />
           )}
+          {activeTab === 'emails' && <EmailDesignsPanel notify={notify} />}
           {activeTab === 'whatsapp' && <WhatsAppPanel wa={wa} reload={loadWa} notify={notify} />}
           {activeTab === 'telegram' && (
             <TelegramPanel

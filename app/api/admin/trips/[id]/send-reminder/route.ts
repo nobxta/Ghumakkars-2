@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requireAdmin } from '@/lib/auth-helpers';
-import { sendEmail } from '@/lib/email';
+import { sendTripReminderEmail } from '@/lib/email';
+import { batchEndDate } from '@/lib/recurrence';
 
 export const runtime = "nodejs";
 
@@ -53,42 +54,36 @@ export async function POST(
     }
 
     // Send reminder emails
-    const emailPromises = bookings.map(async (booking: any) => {
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    const results = await Promise.all(bookings.map(async (booking: any) => {
       const user = booking.profiles;
-      if (!user?.email) return;
+      if (!user?.email) return false;
 
+      // Repeating trips: the dates of this person's departure, not the trip's own.
+      const own = trip.is_recurring && booking.departure_date;
+      const startDate = own ? booking.departure_date : trip.start_date;
+      if (startDate && String(startDate).slice(0, 10) < today) return false; // already travelled
       try {
-        await sendEmail({
-          to: user.email,
-          subject: `Reminder: ${trip.title} - ${new Date(trip.start_date).toLocaleDateString()}`,
-          html: `
-            <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-              <h2 style="color: #7c3aed;">Trip Reminder</h2>
-              <p>Hi ${user.first_name || 'there'},</p>
-              <p>This is a reminder about your upcoming trip:</p>
-              <div style="background: #f3f4f6; padding: 20px; border-radius: 8px; margin: 20px 0;">
-                <h3 style="margin-top: 0;">${trip.title}</h3>
-                <p><strong>Destination:</strong> ${trip.destination}</p>
-                <p><strong>Start Date:</strong> ${new Date(trip.start_date).toLocaleDateString()}</p>
-                ${trip.end_date ? `<p><strong>End Date:</strong> ${new Date(trip.end_date).toLocaleDateString()}</p>` : ''}
-                <p><strong>Duration:</strong> ${trip.duration_days} days</p>
-              </div>
-              <p>Please make sure you're prepared for the trip!</p>
-              <p>If you have any questions, please contact us.</p>
-              <p>Best regards,<br>Ghumakkars Team</p>
-            </div>
-          `,
+        await sendTripReminderEmail(user.email, user.first_name, {
+          bookingId: booking.id,
+          tripTitle: trip.title,
+          destination: trip.destination,
+          photo: trip.cover_image_url || trip.image_url,
+          startDate,
+          endDate: own ? batchEndDate(booking.departure_date, trip.duration_days) : trip.end_date,
+          pickupPoint: booking.pickup_point,
+          whatsappGroupLink: trip.whatsapp_group_link,
         });
+        return true;
       } catch (emailError) {
         console.error(`Error sending email to ${user.email}:`, emailError);
+        return false;
       }
-    });
-
-    await Promise.all(emailPromises);
+    }));
 
     return NextResponse.json({
       success: true,
-      message: `Reminders sent to ${bookings.length} users`,
+      message: `Reminders sent to ${results.filter(Boolean).length} of ${bookings.length} bookings`,
     });
   } catch (error: any) {
     console.error('Error sending reminders:', error);

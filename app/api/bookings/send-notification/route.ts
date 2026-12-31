@@ -72,7 +72,9 @@ async function handlePOST(request: NextRequest) {
             duration_days,
             discounted_price,
             payment_due_days_before,
-            whatsapp_group_link
+            whatsapp_group_link,
+            cover_image_url,
+            image_url
           ),
           payment_transactions ( amount, payment_status, amount_refunded )
         `)
@@ -131,6 +133,9 @@ async function handlePOST(request: NextRequest) {
             bookingId: booking.id,
             tripTitle: trip.title,
             destination: trip.destination,
+            photo: trip.cover_image_url || trip.image_url,
+            startDate: effStart,
+            endDate: effEnd,
           }
         );
         break;
@@ -177,6 +182,7 @@ async function handlePOST(request: NextRequest) {
             destination: trip.destination,
             startDate: effStart || trip.start_date,
             endDate: effEnd,
+            photo: trip.cover_image_url || trip.image_url,
             seatLockAmount: paidAmount,
             remainingAmount: remainingAmount,
             dueDate: dueDate.toISOString().split('T')[0],
@@ -195,6 +201,7 @@ async function handlePOST(request: NextRequest) {
             destination: trip.destination,
             startDate: effStart || trip.start_date,
             endDate: effEnd,
+            photo: trip.cover_image_url || trip.image_url,
             totalAmount: moneyOf(booking, trip).paid || booking.payment_amount || booking.final_amount,
             whatsappGroupLink: trip.whatsapp_group_link,
             pickupPoint: booking.pickup_point || undefined,
