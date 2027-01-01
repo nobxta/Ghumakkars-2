@@ -27,6 +27,7 @@ export function plainMail(c: MailContent): string {
     c.cta && `${c.cta.label}: ${c.cta.url}`,
     c.link && `${unstar(c.link.text)}\n${c.link.url}`,
     c.outro && unstar(c.outro),
+    c.unsubscribe && `Unsubscribe: ${c.unsubscribe}`,
     `${BRAND.name}, ${BRAND.tagline}\nEmail: ${BRAND.supportEmail}\nWhatsApp: ${BRAND.whatsapp}`,
   ];
   return parts.filter(Boolean).join('\n\n');

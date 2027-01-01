@@ -32,6 +32,8 @@ export interface MailContent {
   bodyHtml?: string;
   /** Why the person got this mail, when they did not book or sign up themselves. */
   why?: string;
+  /** Link to stop these mails. Only for mails sent to many people. */
+  unsubscribe?: string;
 }
 
 /** Names a design inside its own mail: every mail has its own set. */

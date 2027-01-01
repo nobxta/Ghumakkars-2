@@ -171,7 +171,7 @@ function escapeHtml(value: string) {
 }
 
 /** Pictures inside the page become attached pictures: Gmail does not show "data:" ones. */
-function attachPictures(html: string) {
+export function attachPictures(html: string) {
   const ids = new Map<string, string>();
   const pictures: (Attachment & { cid: string; contentDisposition: 'inline' })[] = [];
   const out = html.replace(/(<img\b[^>]*?\bsrc\s*=\s*)(["'])data:(image\/[\w.+-]+);base64,([^"']+)\2/gi, (_, head, quote, contentType, content) => {

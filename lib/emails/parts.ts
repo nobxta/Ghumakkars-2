@@ -53,8 +53,8 @@ const rich = (s: string) => esc(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong
 const fill = (c: string) => `background-color:${c};`;
 const table = (inner: string, style = '') => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;${style}">${inner}</table>`;
 
-export type Picture = keyof typeof PICTURES | 'airmail' | 'airStamp';
-const source = (name: Picture) => (name === 'airmail' ? ART.airmail : name === 'airStamp' ? ART.stamp : PICTURES[name]);
+export type Picture = keyof typeof PICTURES | 'airmail' | 'airStamp' | `data:${string}`;
+const source = (name: Picture) => (name === 'airmail' ? ART.airmail : name === 'airStamp' ? ART.stamp : name in PICTURES ? PICTURES[name as keyof typeof PICTURES] : name);
 
 export type Facts = 'lines' | 'panel' | 'slip' | 'plain' | 'tiles' | 'grid' | 'stacked';
 type Row = { label: string; value: string; strong?: boolean };
@@ -146,7 +146,7 @@ export function kit(c: MailContent, over: Partial<Look> = {}) {
     const ink = style === 'band' ? '#ffffff' : L.link, soft = style === 'band' ? '#ffffff' : L.soft;
     const a = (href: string, text: string) => `<a href="${href}" style="display:inline-block;margin:0 ${style === 'left' || style === 'line' ? '16px 0 0' : '9px'};padding:5px 0;font-size:14px;font-weight:600;color:${ink};text-decoration:none;">${text}</a>`;
     const links = `${a(BRAND.whatsappLink, 'WhatsApp')} ${a(`mailto:${BRAND.supportEmail}`, 'Email')} ${a(BRAND.instagram, 'Instagram')} ${a(BRAND.url, 'Website')}`;
-    const print = `<p style="margin:8px 0 0;font-size:12px;line-height:1.55;color:${soft};">${why()}<br>&copy; ${new Date().getFullYear()} ${BRAND.name}. ${BRAND.tagline}.</p>`;
+    const print = `<p style="margin:8px 0 0;font-size:12px;line-height:1.55;color:${soft};">${why()}${c.unsubscribe ? ` <a href="${esc(c.unsubscribe)}" style="color:${soft};text-decoration:underline;">Unsubscribe</a>` : ''}<br>&copy; ${new Date().getFullYear()} ${BRAND.name}. ${BRAND.tagline}.</p>`;
     const help = `<p style="margin:0 0 3px;font-size:14px;line-height:1.5;color:${soft};">Need help? Reply to this email or message us.</p>`;
     if (style === 'band') return `${gap(14)}<tr><td class="pad" align="center" bgcolor="${colour}" style="${fill(colour)}padding:22px ${L.side}px 24px;">${help}${links}${print}</td></tr>`;
     if (style === 'line') return row(`${links}${print}`, `16px ${L.side}px 28px`);

@@ -65,7 +65,7 @@ export const ADMIN_NAV: AdminNavGroup[] = [
     items: [
       { href: '/admin/coupons', label: 'Coupons', icon: Tag, keywords: 'discounts promo codes' },
       { href: '/admin/referrals', label: 'Referrals', icon: Gift, keywords: 'rewards wallet invite' },
-      { href: '/admin/newsletter', label: 'Newsletter', icon: Mail, keywords: 'subscribers emails mailing list signups' },
+      { href: '/admin/newsletter', label: 'Newsletter', icon: Mail, keywords: 'subscribers emails mailing list signups festival wishes new year diwali holi birthday templates' },
       { href: '/admin/instagram', label: 'Instagram', icon: Instagram, keywords: 'followers social growth tracker' },
     ],
   },
