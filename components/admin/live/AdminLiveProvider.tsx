@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import { CheckCircle2, AlertCircle, Info, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import PaymentReviewDialog, { type ApprovalItem } from '@/components/admin/dashboard/PaymentReviewDialog';
 import QuickAddDialog from './QuickAddDialog';
 import ShortcutsDialog from './ShortcutsDialog';
@@ -302,27 +302,24 @@ export default function AdminLiveProvider({ children }: { children: React.ReactN
       {/* Toast stack — above the mobile bottom nav, and above the reply buttons of the mailbox */}
       <div className={`pointer-events-none fixed right-3 z-[95] flex w-[calc(100%-1.5rem)] max-w-sm flex-col md:right-5 ${inMailbox ? 'bottom-[168px] md:bottom-[132px]' : 'bottom-20 md:bottom-5'}`} aria-live="polite">
         {toasts.map((t) => {
-          const Icon = t.tone === 'success' ? CheckCircle2 : t.tone === 'error' ? AlertCircle : Info;
-          const tone = t.tone === 'success' ? 'text-emerald-600' : t.tone === 'error' ? 'text-rose-600' : 'text-violet-600';
           return (
             <div key={t.id} className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none ${t.leaving ? 'pointer-events-none grid-rows-[0fr] opacity-0' : 'grid-rows-[1fr]'}`}>
             <div className={`min-h-0 ${t.leaving ? 'overflow-hidden' : ''}`}>
-            <div className="pointer-events-auto mt-2 flex items-start gap-2.5 rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-sm shadow-lg shadow-slate-900/5 admin-result">
-              <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${tone}`} />
+            <div className="pointer-events-auto mt-2 flex items-center gap-4 rounded-xl border border-slate-200 bg-white py-2.5 pl-4 pr-2 text-sm shadow-lg shadow-slate-900/5 admin-result">
               <div className="min-w-0 flex-1">
-                <p className="font-medium text-slate-900">{t.msg}</p>
+                <p className={`font-medium ${t.tone === 'error' ? 'text-rose-600' : 'text-slate-900'}`}>{t.msg}</p>
                 {t.sub && <p className="truncate text-xs text-slate-500">{t.sub}</p>}
               </div>
               {t.action && (
                 <button
                   onClick={() => { t.action!.onClick(); dismiss(t.id); }}
-                  className="shrink-0 rounded-md bg-violet-50 px-2 py-1 text-xs font-semibold text-violet-700 hover:bg-violet-100"
+                  className="min-h-[36px] shrink-0 text-[13px] font-semibold text-violet-700 underline-offset-4 hover:underline"
                 >
                   {t.action.label}
                 </button>
               )}
-              <button onClick={() => dismiss(t.id)} className="shrink-0 text-slate-400 hover:text-slate-700" aria-label="Dismiss">
-                <X className="h-3.5 w-3.5" />
+              <button onClick={() => dismiss(t.id)} className="flex h-9 w-9 shrink-0 items-center justify-center text-slate-400 hover:text-slate-700" aria-label="Dismiss">
+                <X className="h-4 w-4" strokeWidth={1.5} />
               </button>
             </div>
             </div>

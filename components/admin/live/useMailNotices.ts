@@ -17,6 +17,7 @@ const toEvent = (m: MailSummary): ActivityEvent => ({
   type: 'mail',
   at: m.date!,
   title: `Mail from ${sender(m)}`,
+  who: sender(m),
   meta: m.subject || '(No subject)',
   href: `/admin/mail?folder=inbox&mail=${m.uid}`,
   read: m.seen,

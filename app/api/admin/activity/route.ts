@@ -18,6 +18,12 @@ interface ActivityEvent {
   amount?: number;
   /** For payment_pending: everything the review popup needs. */
   approval?: Record<string, unknown>;
+  /** For the bell: who did it, their photo, and the trip. */
+  who?: string;
+  photo?: string | null;
+  trip?: string;
+  /** A payment an admin approved by hand. */
+  reviewed?: boolean;
 }
 
 const num = (v: unknown) => parseFloat(String(v ?? 0)) || 0;
@@ -41,23 +47,40 @@ export async function GET(req: Request) {
   const bookingMoney = 'id, user_id, trip_id, booking_status, number_of_participants, departure_date, payment_method, total_price, final_amount, coupon_discount, wallet_amount_used, waived_amount, addons_total, amount_paid, is_offline_booking, primary_passenger_name, primary_passenger_phone, primary_passenger_email';
 
   const [usersRes, bookingsRes, txnsRes, reviewedRes, cancelledRes, pendingCountRes] = await Promise.all([
-    admin.from('profiles').select('id, full_name, first_name, last_name, email, created_at').gte('created_at', since).order('created_at', { ascending: false }).limit(limit),
-    admin.from('bookings').select('id, booking_status, number_of_participants, primary_passenger_name, is_offline_booking, created_at, trips(title)').gte('created_at', since).order('created_at', { ascending: false }).limit(limit),
+    admin.from('profiles').select('id, full_name, first_name, last_name, email, avatar_url, created_at').gte('created_at', since).order('created_at', { ascending: false }).limit(limit),
+    admin.from('bookings').select('id, booking_status, number_of_participants, primary_passenger_name, is_offline_booking, user_id, created_at, trips(title)').gte('created_at', since).order('created_at', { ascending: false }).limit(limit),
     admin.from('payment_transactions')
       .select(`id, amount, payment_status, payment_type, payment_mode, payment_method, transaction_id, created_at, booking_id, bookings(${bookingMoney}, trips(title, discounted_price, start_date), payment_transactions(amount, payment_status, amount_refunded))`)
       .gte('created_at', since).order('created_at', { ascending: false }).limit(limit),
     admin.from('payment_transactions')
-      .select('id, amount, payment_status, payment_reviewed_at, booking_id, bookings(primary_passenger_name, trips(title))')
+      .select('id, amount, payment_status, payment_reviewed_at, booking_id, bookings(primary_passenger_name, user_id, trips(title))')
       .in('payment_status', ['verified', 'rejected']).not('payment_reviewed_at', 'is', null)
       .gte('payment_reviewed_at', since).order('payment_reviewed_at', { ascending: false }).limit(limit),
-    admin.from('bookings').select('id, primary_passenger_name, updated_at, trips(title)').eq('booking_status', 'cancelled').gte('updated_at', since).order('updated_at', { ascending: false }).limit(15),
+    admin.from('bookings').select('id, primary_passenger_name, user_id, updated_at, trips(title)').eq('booking_status', 'cancelled').gte('updated_at', since).order('updated_at', { ascending: false }).limit(15),
     admin.from('payment_transactions').select('id, bookings!inner(booking_status)', { count: 'exact', head: true }).eq('payment_status', 'pending').not('bookings.booking_status', 'in', '(cancelled,rejected)'),
   ]);
+
+  // Photos for the bell. Looked up apart, so a problem here can never hide a booking or payment.
+  const bookers = [
+    ...(bookingsRes.data || []), ...(cancelledRes.data || []),
+    ...[...(txnsRes.data || []), ...(reviewedRes.data || [])].map((t: any) => one<any>(t.bookings)),
+  ].map((b: any) => b?.user_id).filter(Boolean);
+  const accounts = new Map<string, any>();
+  if (bookers.length) {
+    const { data } = await admin.from('profiles').select('id, full_name, first_name, last_name, avatar_url').in('id', Array.from(new Set(bookers)));
+    (data || []).forEach((p: any) => accounts.set(p.id, p));
+  }
+  const same = (s?: string | null) => (s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  /** The account's photo, but only when the traveller is the account holder: people also book for others. */
+  const photoOf = (b: any): string | null => {
+    const p = accounts.get(b?.user_id);
+    return p?.avatar_url && same(nameOf(p)) === same(b.primary_passenger_name) ? p.avatar_url : null;
+  };
 
   const events: ActivityEvent[] = [];
 
   (usersRes.data || []).forEach((u: any) =>
-    events.push({ id: `u-${u.id}`, type: 'signup', at: u.created_at, title: `${nameOf(u)} signed up`, meta: u.email || 'New account', href: `/admin/users/${u.id}` }),
+    events.push({ id: `u-${u.id}`, type: 'signup', at: u.created_at, title: `${nameOf(u)} signed up`, meta: u.email || 'New account', href: `/admin/users/${u.id}`, who: nameOf(u), photo: u.avatar_url || null }),
   );
 
   (bookingsRes.data || []).forEach((b: any) => {
@@ -68,6 +91,7 @@ export async function GET(req: Request) {
       title: `${b.primary_passenger_name || 'Someone'} booked ${trip}`,
       meta: `${pax} traveller${pax > 1 ? 's' : ''}${b.is_offline_booking ? ' · offline' : ''}`,
       href: `/admin/bookings/${b.id}`,
+      who: b.primary_passenger_name || 'Someone', photo: photoOf(b), trip: one<any>(b.trips)?.title,
     });
   });
 
@@ -80,7 +104,7 @@ export async function GET(req: Request) {
     const method = (t.payment_method || t.payment_mode || '').toString().toUpperCase();
     if (t.payment_status === 'pending') {
       events.push({
-        id: `p-${t.id}`, type: 'payment_pending', at: t.created_at, amount,
+        id: `p-${t.id}`, type: 'payment_pending', at: t.created_at, amount, who: name, photo: photoOf(b), trip: trip?.title,
         title: `${name} submitted ₹${Math.round(amount).toLocaleString('en-IN')}`,
         meta: `${trip?.title || 'Trip'}${method ? ` · ${method}` : ''} · needs review`,
         href: `/admin/bookings/${b.id}`,
@@ -95,7 +119,7 @@ export async function GET(req: Request) {
     } else if (t.payment_status === 'verified') {
       // Online (gateway) payments arrive already verified.
       events.push({
-        id: `r-${t.id}`, type: 'payment_received', at: t.created_at, amount,
+        id: `r-${t.id}`, type: 'payment_received', at: t.created_at, amount, who: name, photo: photoOf(b), trip: trip?.title,
         title: `₹${Math.round(amount).toLocaleString('en-IN')} received from ${name}`,
         meta: `${trip?.title || 'Trip'}${method ? ` · ${method}` : ''}`,
         href: `/admin/bookings/${b.id}`,
@@ -112,7 +136,7 @@ export async function GET(req: Request) {
     const amount = num(t.amount);
     const ok = t.payment_status === 'verified';
     events.push({
-      id: `${ok ? 'v' : 'x'}-${t.id}`, type: ok ? 'payment_received' : 'payment_rejected', at: t.payment_reviewed_at, amount,
+      id: `${ok ? 'v' : 'x'}-${t.id}`, type: ok ? 'payment_received' : 'payment_rejected', at: t.payment_reviewed_at, amount, who: name, photo: photoOf(b), trip: one<any>(b?.trips)?.title, reviewed: true,
       title: ok ? `₹${Math.round(amount).toLocaleString('en-IN')} verified for ${name}` : `Payment from ${name} rejected`,
       meta: one<any>(b?.trips)?.title || 'Trip',
       href: `/admin/bookings/${t.booking_id}`,
@@ -124,6 +148,7 @@ export async function GET(req: Request) {
       id: `c-${b.id}`, type: 'cancelled', at: b.updated_at,
       title: `${b.primary_passenger_name || 'A booking'} cancelled`,
       meta: one<any>(b.trips)?.title || 'Trip', href: `/admin/bookings/${b.id}`,
+      who: b.primary_passenger_name || 'Someone', photo: photoOf(b), trip: one<any>(b.trips)?.title,
     }),
   );
 

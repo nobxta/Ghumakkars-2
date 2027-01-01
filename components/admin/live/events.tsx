@@ -13,6 +13,12 @@ export interface ActivityEvent {
   href: string;
   amount?: number;
   approval?: any;
+  /** For the bell: who did it, their photo, and the trip. */
+  who?: string;
+  photo?: string | null;
+  trip?: string;
+  /** A payment an admin approved by hand. */
+  reviewed?: boolean;
   /** Mails only: already opened, so never counted as new. */
   read?: boolean;
 }
