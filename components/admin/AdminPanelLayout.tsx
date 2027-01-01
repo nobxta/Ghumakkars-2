@@ -23,11 +23,13 @@ export default function AdminPanelLayout({
   const pathname = usePathname();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [savedCollapse, setSidebarCollapsed] = useState<boolean | null>(null);
-  // The mailbox is a full screen of its own: no sidebar, no top bar, and its own way back.
+  // The mailbox and B2B are full screens of their own: no sidebar, no top bar, and their own way back.
   const mail = pathname === '/admin/mail';
-  // Going in and out of it is a soft fade. The first page of a visit just appears.
-  const pages = useRef({ first: mail, moved: false });
-  if (pages.current.first !== mail) pages.current.moved = true;
+  const b2b = !!pathname && (pathname === '/admin/b2b' || pathname.startsWith('/admin/b2b/'));
+  const full = mail || b2b;
+  // Going in and out of them is a soft fade. The first page of a visit just appears.
+  const pages = useRef({ first: full, moved: false });
+  if (pages.current.first !== full) pages.current.moved = true;
   const sidebarCollapsed = savedCollapse ?? (pathname === '/admin/users');
 
   // Remember the collapsed state per browser.
@@ -48,7 +50,7 @@ export default function AdminPanelLayout({
 
   // "[" toggles the sidebar (ignored while typing in a field).
   useEffect(() => {
-    if (mail) return;
+    if (full) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.repeat || e.key !== '[' || e.metaKey || e.ctrlKey || e.altKey) return;
       const el = e.target as HTMLElement | null;
@@ -57,13 +59,13 @@ export default function AdminPanelLayout({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [toggleCollapsed, mail]);
+  }, [toggleCollapsed, full]);
 
-  // "Back to admin" in the mailbox returns to the page you came from.
+  // "Back to admin" in the mailbox and B2B returns to the page you came from.
   useEffect(() => {
-    if (mail || !pathname) return;
+    if (full || !pathname) return;
     try { sessionStorage.setItem(LAST_ADMIN_PAGE, pathname); } catch { /* storage blocked */ }
-  }, [mail, pathname]);
+  }, [full, pathname]);
 
   const closeSidebar = useCallback(() => setSidebarOpen(false), []);
 
@@ -75,15 +77,17 @@ export default function AdminPanelLayout({
     <script dangerouslySetInnerHTML={{ __html: ADMIN_THEME_BOOT }} />
     <AdminLiveProvider>
     <div className="gk-admin min-h-screen bg-[#F8F9FB] text-slate-900 font-sans antialiased">
-      {!mail && <AdminSidebar
+      {!full && <AdminSidebar
         isOpen={sidebarOpen}
         onClose={closeSidebar}
         isCollapsed={sidebarCollapsed}
         onToggleCollapse={toggleCollapsed}
       />}
-      <AdminNavbar onMenuToggle={() => setSidebarOpen(true)} isCollapsed={sidebarCollapsed} searchOnly={mail} />
+      <AdminNavbar onMenuToggle={() => setSidebarOpen(true)} isCollapsed={sidebarCollapsed} searchOnly={full} />
       {mail ? (
         <main className={`fixed inset-0 ${pages.current.moved ? 'mail-enter' : ''}`}>{children}</main>
+      ) : b2b ? (
+        <div className={pages.current.moved ? 'mail-enter' : ''}>{children}</div>
       ) : (
       <main
         className={`pt-14 pb-16 md:pt-16 md:pb-8 min-h-screen admin-shell-motion transition-[margin] ${pages.current.moved ? 'mail-exit' : ''} ${
@@ -95,7 +99,7 @@ export default function AdminPanelLayout({
         </div>
       </main>
       )}
-      {!mail && <AdminBottomNav />}
+      {!full && <AdminBottomNav />}
     </div>
     </AdminLiveProvider>
     </AdminThemeProvider>

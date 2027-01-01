@@ -2,6 +2,31 @@ import { kit, photoUrl, type Theme } from '../parts';
 
 type Themes = Record<string, Theme>;
 
+/* ---------- A new seller: opening day ---------- */
+
+export const sellerWelcome: Themes = {
+  open_sign: { name: 'Open sign', about: 'An OPEN sign on your shop door', draw(c) {
+    const k = kit(c, { page: '#d5e6e3', ink: '#0d3b3a', text: '#3d5958', soft: '#53706e', rule: '#d9e7e5', tint: '#f1f7f6', btn: '#b93c2a', link: '#0f5c5a' });
+    return k.done(k.row(k.logo(false, 160), '26px 36px 22px'), k.pic('openSign', 210, '#0f5c5a'), k.gap(28), k.title('You are open for business', 30), k.intro(), k.cta(), k.box({ bg: '#f1f7f6', numbers: true }), k.facts('lines'), k.link('#0f5c5a'), k.outro(), k.foot('left'));
+  } },
+  shutter_up: { name: 'Shutter up', about: 'A shop shutter opens on the mountains', draw(c) {
+    const k = kit(c, { page: '#262f45', bare: true, ink: '#ffffff', text: '#dde3f0', soft: '#b4bed3', rule: '#465272', link: '#ffcf3f', btn: '#ffcf3f', btnText: '#262f45', tint: '#35415c' });
+    return k.done(k.row(k.logo(true, 160)), k.gap(24), k.pic('shutterUp', 200), k.gap(30), k.title('Day one', 38), k.intro(), k.cta(), k.box({ bar: '#ffcf3f' }), k.facts('panel'), k.link('#ffcf3f'), k.outro(), k.foot('left'));
+  } },
+  price_tags: { name: 'Price tags', about: 'Four tags on a string, each at your price', draw(c) {
+    const k = kit(c, { page: '#f6d9a8', card: '#fffdf8', ink: '#3a2716', text: '#5c4936', soft: '#725d47', rule: '#eedfc6', tint: '#fff6e6', btn: '#1d6b47', link: '#1d6b47', center: true, corner: 22 });
+    return k.done(k.pic('priceTags', 200, '#ffe9c7'), k.gap(26), k.row(k.logo(false, 170)), k.gap(20), k.title('You set the price now', 30), k.intro(), k.cta({ radius: 99 }), k.facts('tiles'), k.box({ bg: '#fff6e6' }), k.link(), k.outro(), k.foot());
+  } },
+  seller_card: { name: 'Seller card', about: 'Your company name on a dark card', draw(c) {
+    const k = kit(c, { page: '#f3f1f8', width: 560, side: 30, corner: 20 });
+    return k.done(k.row(k.table(`<tr><td style="padding:24px 24px 22px;background:#1b1036;border-radius:16px;">${k.pair(k.logo(true, 130), '<span style="font-size:14px;font-weight:700;color:#cfc4e8;">Seller</span>')}<p class="huge" style="margin:64px 0 2px;font-size:36px;line-height:1.14;font-weight:800;letter-spacing:-.8px;color:#ffffff;word-break:break-word;">${k.esc(c.rows?.[0]?.value)}</p><p style="margin:0;font-size:15px;line-height:1.5;color:#cfc4e8;word-break:break-all;">${k.esc(c.rows?.[1]?.value)}</p></td></tr>`, 'border-collapse:separate;'), '12px 12px 26px'), k.title(undefined, 27), k.intro(), k.cta({ full: true }), k.box({ bar: '#6d28d9' }), k.link('#6d28d9'), k.outro(), k.foot('left'));
+  } },
+  first_day: { name: 'First day', about: 'Three big numbers, nothing else', draw(c) {
+    const k = kit(c, { page: '#ffffff', bare: true, width: 560, side: 20, btn: '#1b1036', rule: '#dcd8e6' });
+    return k.done(k.gap(10), k.row(k.logo(false, 150)), k.gap(38), k.title(undefined, 34), k.intro(), k.row(k.table((c.box?.lines || []).map((l, i) => `<tr><td width="58" valign="top" style="width:58px;padding:14px 0;border-top:1px solid #dcd8e6;font-size:40px;line-height:1;font-weight:800;color:#6d28d9;">${i + 1}</td><td valign="middle" style="padding:14px 0;border-top:1px solid #dcd8e6;font-size:17px;line-height:1.5;color:#1b1036;">${k.rich(l)}</td></tr>`).join('')), '6px 20px 22px'), k.cta(), k.facts('stacked'), k.link('#1b1036'), k.outro(), k.foot('line'));
+  } },
+};
+
 /* ---------- Ticket for a seller's customer ---------- */
 
 export const b2bTicket: Themes = {

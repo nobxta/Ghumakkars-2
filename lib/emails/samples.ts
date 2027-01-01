@@ -36,6 +36,7 @@ export function sampleMail(kind: MailKind, t: SampleTrip): mail.Mail {
     case 'booking_cancelled': return mail.bookingCancelledMail(name, { ...booking, reason: 'The traveller asked us to cancel.' });
     case 'coupon': return mail.couponMail('Sample', { couponCode: 'SAMPLE500', discountAmount: 500, expiryDate: inDays(30), description: 'A small thank you for travelling with us. Use this code on your next booking.' });
     case 'message': return mail.writtenMail('About your trip', 'Thanks for your message.', styleRichText('<p>Hey Sample,</p><p>Thanks for your message. This is how a mail looks when you write to someone from their user page.</p><ul><li>Lists look like this</li><li>And <a href="https://www.ghumakkars.in/trips">links</a> like this</li></ul><p>See you soon!</p>'));
+    case 'seller_welcome': return mail.sellerWelcomeMail({ firstName: 'Sample', company: 'Sample Travels', email: 'seller@example.com', paying: 'You pay us the full B2B price first. Then we confirm the booking.' });
     case 'b2b_ticket': return mail.b2bTicketMail({ name, bookingId: booking.bookingId, trip: t.title, destination: t.destination, dates: seller.dates, pickup: 'Kashmere Gate, Delhi, 9:00 PM', groupLink: group, seller: 'Sample Travels', photo: t.photo });
     case 'seller_confirmed': return mail.sellerBookingMail({ ...seller, confirmed: true });
     case 'seller_cancelled': return mail.sellerBookingMail({ ...seller, confirmed: false, reason: 'All seats for this date are taken.' });

@@ -281,7 +281,7 @@ export function writtenMail(subject: string, text: string, bodyHtml: string): Ma
 
 /* ---------- B2B sellers ---------- */
 
-/** The ticket of someone who booked with a B2B seller. No price: that is between them and the seller. */
+/** The ticket of someone who booked with a B2B seller. No price in the mail: that is between them and the seller. */
 export interface B2BTicket {
   name: string; bookingId: string; trip: string; destination: string; dates: string; pickup?: string | null;
   groupLink?: string | null; seller: string; photo?: string | null; ticket: { filename: string; base64: string };
@@ -300,6 +300,26 @@ export function b2bTicketMail(b: Omit<B2BTicket, 'ticket'>): Mail {
       link: groupLink(b.groupLink),
       outro: `For payments, changes or a refund, please contact ${b.seller}. Carry your ticket and a photo ID on the trip.`,
       why: `You got this email because ${b.seller} booked this trip for you.`,
+    },
+  };
+}
+
+/** Sent once, when a seller has made their account. */
+export interface SellerWelcome { firstName: string; company: string; email: string; paying: string }
+export function sellerWelcomeMail(b: SellerWelcome): Mail {
+  return {
+    subject: 'Your Ghumakkars seller account is ready',
+    content: {
+      title: 'Your seller account is ready',
+      preheader: 'Log in to see your prices, dates and seats.',
+      greeting: hey(b.firstName),
+      intro: `**${b.company}** can now sell Ghumakkars trips at its own price. Log in with this email and the password you chose.`,
+      rows: [{ label: 'Company', value: b.company }, { label: 'Log in with', value: b.email }],
+      box: { label: 'Start here', lines: ['Open a trip to see what you pay us for each traveller.', 'Add your logo in Settings. It goes on every ticket.', b.paying] },
+      cta: { label: 'Open your account', url: `${SITE_URL}/b2b/login` },
+      link: { text: 'When you pay us, and what happens when someone cancels:', label: 'Seller rules', url: `${SITE_URL}/b2b/rules` },
+      outro: 'Questions? Reply to this email or message us on WhatsApp.',
+      why: 'You got this email because you created a Ghumakkars seller account.',
     },
   };
 }

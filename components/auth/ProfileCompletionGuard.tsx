@@ -23,7 +23,7 @@ function isMarkedComplete(userId: string) {
   }
 }
 
-const SKIP = ['/auth', '/admin', '/api'];
+const SKIP = ['/auth', '/admin', '/api', '/b2b'];
 
 /**
  * A user who signed up with Google but closed the "add your mobile number"

@@ -27,7 +27,7 @@ import { useAdminLive } from '@/components/admin/live/AdminLiveProvider';
 interface AdminNavbarProps {
   onMenuToggle: () => void;
   isCollapsed?: boolean;
-  /** The mailbox has no top bar. Only the Ctrl K search stays. */
+  /** The mailbox and B2B have no top bar. Only the Ctrl K search stays. */
   searchOnly?: boolean;
 }
 

@@ -12,6 +12,7 @@ import { notifyPaymentForApproval } from '@/lib/telegram';
 import { sendWhatsApp } from '@/lib/whatsapp';
 import { withErrorLog } from '@/lib/error-log';
 import { moneyOf } from '@/lib/booking-money';
+import { batchEndDate, formatDeparture } from '@/lib/recurrence';
 
 export const runtime = "nodejs";
 
@@ -97,6 +98,16 @@ async function handlePOST(request: NextRequest) {
         { error: 'Trip details not found' },
         { status: 404 }
       );
+    }
+
+    // A seller's booking: their customer must not get our usual messages, which carry the B2B price.
+    if (booking?.b2b_account_id) {
+      const start = trip.is_recurring && booking.departure_date ? booking.departure_date : trip.start_date;
+      const end = trip.is_recurring && booking.departure_date ? batchEndDate(booking.departure_date, trip.duration_days) : trip.end_date;
+      const { tellAboutB2BBooking } = await import('@/lib/b2b/notify');
+      await tellAboutB2BBooking(booking, trip,
+        start ? Array.from(new Set([start, end].filter(Boolean))).map((d) => formatDeparture(String(d).slice(0, 10))).join(' to ') : '', status, rejectionReason);
+      return NextResponse.json({ success: true });
     }
 
     userEmail = userEmail || booking?.primary_passenger_email;

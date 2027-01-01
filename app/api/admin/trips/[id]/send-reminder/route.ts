@@ -57,7 +57,8 @@ export async function POST(
     const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
     const results = await Promise.all(bookings.map(async (booking: any) => {
       const user = booking.profiles;
-      if (!user?.email) return false;
+      // A seller's customer hears from the seller, not from us.
+      if (!user?.email || booking.b2b_account_id) return false;
 
       // Repeating trips: the dates of this person's departure, not the trip's own.
       const own = trip.is_recurring && booking.departure_date;

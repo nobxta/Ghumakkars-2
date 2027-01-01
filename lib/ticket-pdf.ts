@@ -57,9 +57,18 @@ export interface TicketData {
   remainingAfterDueNow?: number;
   txnId?: string;
   bookedOn: string;
+  /** Sold by a B2B seller: their company. The amounts are then what the customer pays the SELLER,
+   *  and all 0 when the seller didn't tell us. What the seller pays us is never in here. */
+  bookedWith?: string;
+  /** That seller's wordmark, a PNG data URL. */
+  sellerMark?: string;
+  /** The seller's own booking number. */
+  sellerRef?: string;
+  /** The lead traveller's email. */
+  email?: string;
 }
 
-const fmtDate = (d?: string | null) =>
+export const fmtDate = (d?: string | null) =>
   d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
 const rupee = (n: number) => 'Rs ' + Number(n || 0).toLocaleString('en-IN');
 
@@ -81,7 +90,9 @@ function ticketAddonCalc(a: any): string {
 
 /** Fetch a booking and compute the exact same values the booking page shows. */
 export async function loadTicketData(bookingId: string): Promise<TicketData | null> {
-  const admin = createAdminClient();
+  // Fresh: the public ticket check has no login, so a cancelled ticket would
+  // keep showing as valid from Next's saved copy.
+  const admin = createAdminClient({ fresh: true });
   const { data: booking } = await admin
     .from('bookings')
     .select(`
@@ -95,7 +106,24 @@ export async function loadTicketData(bookingId: string): Promise<TicketData | nu
   if (!booking) return null;
 
   const trip: any = (booking as any).trips || {};
-  const status = (booking as any).booking_status || 'pending';
+  // The traveller paid a B2B seller. What the seller pays us, and whether they have, must not show.
+  let bookedWith: string | undefined;
+  let sellerMark: string | undefined;
+  if ((booking as any).b2b_account_id) {
+    const { data: seller, error } = await admin.from('b2b_accounts').select('company, wordmark').eq('id', (booking as any).b2b_account_id).single();
+    if (error) throw error;
+    bookedWith = seller.company;
+    sellerMark = seller.wordmark ?? undefined;
+  }
+
+  const rawStatus = (booking as any).booking_status || 'pending';
+  // With a seller, "seat locked" is about what the CUSTOMER still owes the seller, not the seller us.
+  const customerPrice = Number((booking as any).b2b_customer_price) || 0;
+  const customerPaid = Number((booking as any).b2b_customer_paid) || 0;
+  const status = !bookedWith ? rawStatus
+    : rawStatus === 'rejected' ? 'cancelled'
+      : !['confirmed', 'seat_locked', 'remaining_submitted', 'referred'].includes(rawStatus) ? rawStatus
+        : customerPaid > 0 && customerPaid < customerPrice ? 'seat_locked' : 'confirmed';
   const ref = String(booking.id).slice(0, 8).toUpperCase();
 
   // Effective travel dates (recurring trips use the chosen departure + duration).
@@ -156,7 +184,7 @@ export async function loadTicketData(bookingId: string): Promise<TicketData | nu
   const pendingCash = isPendingCashBooking(booking as any);
   const pendingCashMoney = pendingCashOf(booking as any, trip as any);
 
-  return {
+  const ticket: TicketData = {
     bookingId: String(booking.id),
     ref,
     status,
@@ -184,6 +212,18 @@ export async function loadTicketData(bookingId: string): Promise<TicketData | nu
     remainingAfterDueNow: pendingCash ? pendingCashMoney.remainingAfterDueNow : undefined,
     txnId: (booking as any).reference_id || (booking as any).transaction_id || undefined,
     bookedOn: fmtDate((booking as any).created_at),
+  };
+  if (!bookedWith) return ticket;
+  return {
+    ...ticket,
+    bookedWith,
+    sellerMark,
+    addons: addons.map((a) => ({ ...a, calc: '', total: 0 })),
+    sellerRef: (booking as any).b2b_reference || undefined,
+    email: (booking as any).primary_passenger_email || undefined,
+    tripPrice: customerPrice, grandTotal: customerPrice, amountPaid: customerPaid, remaining: Math.max(0, customerPrice - customerPaid),
+    addonsTotal: 0, couponCode: undefined, couponDiscount: 0, walletUsed: 0,
+    pendingCash: false, dueNow: undefined, remainingAfterDueNow: undefined, txnId: undefined,
   };
 }
 
@@ -224,10 +264,10 @@ export async function loadTicketFonts(): Promise<TicketFonts | null> {
   }
 }
 
-type RGB = [number, number, number];
+export type RGB = [number, number, number];
 
 // Brand palette (matches tailwind `primary` / violet scale).
-const C = {
+export const C = {
   brand: [109, 40, 217] as RGB, // violet-700/800 — hero
   brandDeep: [76, 29, 149] as RGB, // violet-900 — headings
   brandInk: [46, 16, 101] as RGB, // violet-950 — ref / QR
@@ -251,31 +291,28 @@ const C = {
   slateSoft: [243, 244, 246] as RGB,
 };
 
-function statusBadge(status: string): { label: string; fg: RGB; bg: RGB } {
+export function statusBadge(status: string): { label: string; fg: RGB; bg: RGB } {
   switch (status) {
     case 'confirmed': return { label: 'CONFIRMED', fg: C.green, bg: C.greenSoft };
     case 'completed': return { label: 'COMPLETED', fg: C.green, bg: C.greenSoft };
     case 'seat_locked': return { label: 'SEAT LOCKED', fg: C.amber, bg: C.amberSoft };
     case 'remaining_submitted': return { label: 'PAYMENT IN REVIEW', fg: C.amber, bg: C.amberSoft };
     case 'cancelled': return { label: 'CANCELLED', fg: C.red, bg: C.redSoft };
+    case 'test': return { label: 'TEST TICKET', fg: C.amber, bg: C.amberSoft };
     default: return { label: 'PENDING', fg: C.slate, bg: C.slateSoft };
   }
 }
 
-const cap = (s?: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1).toLowerCase() : '');
+export const cap = (s?: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1).toLowerCase() : '');
 /** "SUBHAM KR GUPTA" → "Subham Kr Gupta"; names already in mixed case are kept. */
-const niceName = (s?: string) => {
+export const niceName = (s?: string) => {
   const v = String(s || '').trim();
   if (!v || v !== v.toUpperCase() || !/[A-Z]/.test(v)) return v;
   return v.toLowerCase().replace(/(^|[\s.'-])([a-z])/g, (_m, p, c) => p + c.toUpperCase());
 };
 
-/**
- * Build the ticket PDF. Works in the browser and in Node. Pass `fonts`
- * (from `loadTicketFonts`) to typeset in Poppins with a real ₹ sign; without
- * them it falls back to Helvetica and "Rs".
- */
-export function buildTicketDoc(t: TicketData, fonts?: TicketFonts | null): jsPDF {
+/** An empty page with the ticket fonts, and the two ways text is set on it. */
+export function openTicket(fonts?: TicketFonts | null) {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
   const hasFonts = !!fonts && TICKET_FONT_FILES.every(([file]) => !!fonts[file]);
   if (hasFonts) {
@@ -285,15 +322,6 @@ export function buildTicketDoc(t: TicketData, fonts?: TicketFonts | null): jsPDF
     }
   }
   const FAM = hasFonts ? 'Poppins' : 'helvetica';
-  const money = (n: number) => (hasFonts ? '₹' : 'Rs ') + Number(n || 0).toLocaleString('en-IN');
-  const calcText = (s: string) => (hasFonts ? s.replace(/Rs /g, '₹').replace(/ x /g, ' × ') : s);
-  const W = 210;
-  const H = 297;
-  const M = 14;
-  const CW = W - M * 2;
-  const BOTTOM = H - 20; // keep clear of the footer
-  const PAD = 7; // one inner padding for every card, strip and table
-
   const font = (style: 'normal' | 'bold' | 'heavy', size: number, color: RGB) => {
     if (style === 'heavy') doc.setFont(hasFonts ? 'PoppinsHeavy' : 'helvetica', hasFonts ? 'normal' : 'bold');
     else doc.setFont(FAM, style);
@@ -309,6 +337,25 @@ export function buildTicketDoc(t: TicketData, fonts?: TicketFonts | null): jsPDF
     doc.text(text, x0, y, { charSpace: cs });
     return w;
   };
+  return { doc, hasFonts, FAM, font, label };
+}
+
+/**
+ * Build the ticket PDF. Works in the browser and in Node. Pass `fonts`
+ * (from `loadTicketFonts`) to typeset in Poppins with a real ₹ sign; without
+ * them it falls back to Helvetica and "Rs".
+ */
+export function buildTicketDoc(t: TicketData, fonts?: TicketFonts | null): jsPDF {
+  const { doc, hasFonts, FAM, font, label } = openTicket(fonts);
+  const money = (n: number) => (hasFonts ? '₹' : 'Rs ') + Number(n || 0).toLocaleString('en-IN');
+  const calcText = (s: string) => (hasFonts ? s.replace(/Rs /g, '₹').replace(/ x /g, ' × ') : s);
+  const W = 210;
+  const H = 297;
+  const M = 14;
+  const CW = W - M * 2;
+  const BOTTOM = H - 20; // keep clear of the footer
+  const PAD = 7; // one inner padding for every card, strip and table
+
   const section = (title: string, y: number) => {
     doc.setFillColor(...C.brand);
     doc.roundedRect(M, y - 3.2, 1.4, 4.2, 0.7, 0.7, 'F');
@@ -729,19 +776,26 @@ export function buildTicketDoc(t: TicketData, fonts?: TicketFonts | null): jsPDF
 /** Server-side: return the ticket PDF as a Node Buffer. */
 export async function renderTicketBuffer(bookingId: string): Promise<{ buffer: Buffer; filename: string } | null> {
   const data = await loadTicketData(bookingId);
-  if (!data) return null;
+  return data && renderTicket(data);
+}
+
+/** The same, from ticket details that are already at hand. */
+export async function renderTicket(data: TicketData): Promise<{ buffer: Buffer; filename: string }> {
   try {
     const QRCode = (await import('qrcode')).default;
     data.qrDataUrl = await QRCode.toDataURL(ticketVerifyUrl(data.bookingId!), {
       margin: 0,
       width: 300,
       errorCorrectionLevel: 'M',
-      color: { dark: '#2E1065', light: '#FFFFFF' },
+      color: { dark: data.bookedWith ? '#1B1036' : '#2E1065', light: '#FFFFFF' },
     });
   } catch {
     /* QR is a nice-to-have — the ticket still renders without it */
   }
-  const doc = buildTicketDoc(data, await loadTicketFonts());
+  const fonts = await loadTicketFonts();
+  const doc = data.bookedWith
+    ? await (await import('@/lib/b2b/ticket-design')).sellerTicket(data, fonts)
+    : buildTicketDoc(data, fonts);
   const ab = doc.output('arraybuffer');
   return { buffer: Buffer.from(ab), filename: ticketFilename(data) };
 }

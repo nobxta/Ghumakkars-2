@@ -114,12 +114,15 @@ export const sendPaymentReminderEmail = (email: string, name: string, b: Details
 export const sendTripReminderEmail = (email: string, name: string, b: Details<typeof mail.tripReminderMail>) =>
   sendMail('trip_reminder', email, mail.tripReminderMail(name, b), bookings);
 
-/** The ticket of someone who booked with a B2B seller. No price: that is between them and the seller. */
+/** The ticket of someone who booked with a B2B seller. No price in the mail: that is between them and the seller. */
 export const sendB2BTicketEmail = (email: string, b: mail.B2BTicket) =>
   sendMail('b2b_ticket', email, mail.b2bTicketMail(b), {
     ...bookings,
     attachments: [{ filename: b.ticket.filename, content: b.ticket.base64, encoding: 'base64', contentType: 'application/pdf' }],
   });
+
+/** Sent once, when a seller has made their account. */
+export const sendSellerWelcomeEmail = (email: string, b: mail.SellerWelcome) => sendMail('seller_welcome', email, mail.sellerWelcomeMail(b));
 
 /** Tells a B2B seller that we confirmed or cancelled their booking. */
 export const sendSellerBookingEmail = (email: string, b: mail.SellerBooking) =>

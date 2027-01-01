@@ -42,4 +42,4 @@ export type MailKind =
   | 'booking_received' | 'booking_confirmed' | 'seat_locked' | 'payment_reminder' | 'trip_reminder'
   | 'booking_rejected' | 'booking_cancelled'
   | 'coupon' | 'message'
-  | 'b2b_ticket' | 'seller_confirmed' | 'seller_cancelled';
+  | 'seller_welcome' | 'b2b_ticket' | 'seller_confirmed' | 'seller_cancelled';

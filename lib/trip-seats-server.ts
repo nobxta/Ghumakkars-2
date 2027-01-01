@@ -30,6 +30,20 @@ export async function seatsTakenByDate(admin: SupabaseClient, tripId: string, { 
   return taken;
 }
 
+/** Seats held by bookings that are not confirmed yet, on every date together. For trips with one date. */
+export async function pendingSeats(admin: SupabaseClient, tripId: string): Promise<number> {
+  const { data, error } = await admin
+    .from('bookings')
+    .select('number_of_participants, payment_mode, created_at')
+    .eq('trip_id', tripId)
+    .eq('booking_status', 'pending');
+  if (error) throw error;
+  const cutoff = Date.now() - ONLINE_CHECKOUT_TTL_MS;
+  return (data || [])
+    .filter((b: any) => b.payment_mode !== 'razorpay' || new Date(b.created_at).getTime() >= cutoff)
+    .reduce((sum: number, b: any) => sum + (Number(b.number_of_participants) || 1), 0);
+}
+
 /**
  * Adds `seats_taken` to the trips that need it (several dates and a seat limit).
  * If the count can't be read the trip stays open, and the booking API decides.

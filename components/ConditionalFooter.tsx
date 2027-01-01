@@ -5,7 +5,7 @@ import Footer from '@/components/Footer';
 import BottomNav from '@/components/BottomNav';
 
 function isAdminOrAuth(p: string): boolean {
-  return p.startsWith('/admin') || p.startsWith('/auth');
+  return p.startsWith('/admin') || p.startsWith('/auth') || p.startsWith('/b2b');
 }
 
 function isCheckoutFlow(p: string): boolean {

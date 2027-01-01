@@ -114,7 +114,7 @@ export default async function VerifyTicketPage({ params }: { params: { id: strin
         </div>
 
         <div className="mt-5 space-y-2 text-center text-sm">
-          {ticket && (
+          {ticket && !ticket.bookedWith && (
             <p className="text-gray-600">
               Is this your booking?{' '}
               <Link href={`/bookings/${id}`} className="font-semibold text-purple-700 hover:underline">

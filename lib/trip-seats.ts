@@ -24,7 +24,7 @@ export interface TripSeatFields extends TripDateFields {
   seats_taken?: Record<string, number> | null;
 }
 
-const PAST_STATUSES = ['completed', 'cancelled', 'postponed'];
+export const PAST_STATUSES = ['completed', 'cancelled', 'postponed'];
 
 /**
  * The last day to book has passed, or the trip has already left. Only for trips with one

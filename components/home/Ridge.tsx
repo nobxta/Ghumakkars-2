@@ -4,11 +4,11 @@ import styles from './home.module.css';
  * The top edge of a section, cut like a mountain range: two far ridges and a near one with pines.
  * `far` and `mid` are the colours of the ridges behind; the near one is the section's own colour.
  */
-const W = 1600, H = 260;
+export const W = 1600, H = 260;
 const rand = (n: number) => Math.abs(Math.sin(n * 127.1) * 43758.5453) % 1;
 
 /** A range of overlapping peaks, tallest `tall`, one every `gap`. Returns its outline and the snow on its tops. */
-function range(seed: number, tall: number, gap: number) {
+export function range(seed: number, tall: number, gap: number) {
   const peaks = Array.from({ length: Math.ceil(W / gap) + 3 }, (_, i) => {
     const r = rand(seed + i * 3.7), h = tall * (0.5 + 0.5 * rand(seed * 2 + i * 1.9));
     return { x: (i - 1) * gap + (r - 0.5) * gap * 0.7, h, left: h * (1.15 + r * 0.7), right: h * (1.75 - r * 0.6) };
@@ -46,7 +46,7 @@ const pine = (x: number, y: number, h: number) => {
     `M${x} ${(y - h * top).toFixed(1)}Q${(x + h * w * 0.3).toFixed(1)} ${(y - h * (b + (top - b) * 0.35)).toFixed(1)} ${(x + h * w).toFixed(1)} ${(y - h * b).toFixed(1)}Q${x} ${(y - h * (b - 0.05)).toFixed(1)} ${(x - h * w).toFixed(1)} ${(y - h * b).toFixed(1)}Q${(x - h * w * 0.3).toFixed(1)} ${(y - h * (b + (top - b) * 0.35)).toFixed(1)} ${x} ${(y - h * top).toFixed(1)}Z`;
   return tier(1, 0.13, 0.66) + tier(0.82, 0.19, 0.4) + tier(0.6, 0.25, 0.1) + `M${(x - h * 0.03).toFixed(1)} ${(y - h * 0.14).toFixed(1)}h${(h * 0.06).toFixed(1)}V${y + 8}h-${(h * 0.06).toFixed(1)}Z`;
 };
-const near = (seed: number) => {
+export const near = (seed: number) => {
   let d = `M-80 ${H + 4}`;
   for (let x = -80; x <= W + 80; x += 16) d += `L${x} ${ground(x, seed).toFixed(1)}`;
   d += `L${W + 80} ${H + 4}Z`;

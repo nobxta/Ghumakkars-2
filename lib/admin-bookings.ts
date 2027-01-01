@@ -142,6 +142,7 @@ export function methodLabel(booking: Booking) {
   if (key === 'manual') return 'Manual UPI / QR';
   if (key === 'cash') return 'Cash / Offline';
   if (key === 'wallet') return 'Wallet';
+  if (key === 'b2b') return booking.b2b_company || 'B2B seller';
   return key ? titleCase(key) : 'Not recorded';
 }
 

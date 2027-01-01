@@ -12,7 +12,7 @@ export const dynamic = 'force-dynamic';
 
 const BALANCE_STATUSES = ['seat_locked', 'remaining_submitted', 'confirmed', 'on_trip'];
 const BOOKING_SELECT =
-  'id, booking_status, payment_method, primary_passenger_name, primary_passenger_email, primary_passenger_phone, departure_date, number_of_participants, total_price, final_amount, coupon_discount, wallet_amount_used, waived_amount, addons_total, amount_paid, is_offline_booking, trips(title, discounted_price), payment_transactions(amount, payment_status, amount_refunded)';
+  'id, booking_status, b2b_account_id, payment_method, primary_passenger_name, primary_passenger_email, primary_passenger_phone, departure_date, number_of_participants, total_price, final_amount, coupon_discount, wallet_amount_used, waived_amount, addons_total, amount_paid, is_offline_booking, trips(title, discounted_price), payment_transactions(amount, payment_status, amount_refunded)';
 
 const tripOf = (b: any) => (Array.isArray(b.trips) ? b.trips[0] : b.trips);
 
@@ -56,6 +56,7 @@ async function handleGET(request: NextRequest) {
     .from('bookings')
     .select(BOOKING_SELECT)
     .in('booking_status', BALANCE_STATUSES)
+    .is('b2b_account_id', null) // the seller owes that, not the traveller
     .order('created_at', { ascending: false })
     .limit(300);
   const candidates = (rows || [])
@@ -109,6 +110,9 @@ async function handlePOST(request: NextRequest) {
 
   const { data: b } = await admin.from('bookings').select(BOOKING_SELECT).eq('id', bookingId).maybeSingle();
   if (!b) return NextResponse.json({ error: 'Booking not found' }, { status: 404 });
+  if ((b as any).b2b_account_id) {
+    return NextResponse.json({ error: 'A B2B seller made this booking and pays you for it. A link would show their customer the B2B price.' }, { status: 400 });
+  }
   if (!BALANCE_STATUSES.includes(String((b as any).booking_status))) {
     return NextResponse.json({ error: 'Payment links are for the balance of a seat-locked or confirmed booking.' }, { status: 400 });
   }

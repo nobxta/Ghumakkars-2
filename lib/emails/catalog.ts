@@ -1,7 +1,7 @@
 import { bookingCancelled, bookingConfirmed, bookingReceived, bookingRejected, paymentReminder, seatLocked, tripReminder } from './themes/bookings';
 import { loginCode, passwordReset, securityCode, signupCode, welcome } from './themes/account';
 import { coupon, message } from './themes/offers';
-import { b2bTicket, sellerCancelled, sellerConfirmed } from './themes/sellers';
+import { b2bTicket, sellerCancelled, sellerConfirmed, sellerWelcome } from './themes/sellers';
 import type { Theme } from './parts';
 import type { DesignId, MailKind } from './types';
 
@@ -33,6 +33,7 @@ export const KINDS: Record<MailKind, KindInfo> = {
   coupon: { name: 'Coupon', when: 'An admin sends someone a coupon', group: 'Offers and messages', themes: coupon },
   message: { name: 'Message to a user', when: 'An admin writes to someone from their user page', group: 'Offers and messages', themes: message },
 
+  seller_welcome: { name: 'Seller: account ready', when: 'A seller has created their account', group: 'B2B sellers', themes: sellerWelcome },
   b2b_ticket: { name: 'Ticket for a seller\'s customer', when: 'A seller\'s booking is confirmed and we send the ticket', group: 'B2B sellers', themes: b2bTicket },
   seller_confirmed: { name: 'Seller: booking confirmed', when: 'We tell the seller their booking is confirmed', group: 'B2B sellers', themes: sellerConfirmed },
   seller_cancelled: { name: 'Seller: booking cancelled', when: 'We tell the seller their booking is cancelled', group: 'B2B sellers', themes: sellerCancelled },

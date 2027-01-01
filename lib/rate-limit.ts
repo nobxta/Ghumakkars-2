@@ -22,17 +22,21 @@ export function checkRateLimit(
   prefix: string,
   maxRequests: number
 ): { ok: true } | { ok: false; retryAfter: number } {
-  const key = getKey(getIdentifier(request), prefix);
+  return hitLimit(getKey(getIdentifier(request), prefix), maxRequests, WINDOW_MS);
+}
+
+/** Counts one hit on any key (an email, an API key) and says whether it is still within the limit. */
+export function hitLimit(
+  key: string,
+  maxRequests: number,
+  windowMs: number
+): { ok: true } | { ok: false; retryAfter: number } {
   const now = Date.now();
   const entry = store.get(key);
 
-  if (!entry) {
-    store.set(key, { count: 1, resetAt: now + WINDOW_MS });
-    return { ok: true };
-  }
-
-  if (now > entry.resetAt) {
-    store.set(key, { count: 1, resetAt: now + WINDOW_MS });
+  if (!entry || now > entry.resetAt) {
+    if (store.size > 5000) store.forEach((e, k) => { if (now > e.resetAt) store.delete(k); });
+    store.set(key, { count: 1, resetAt: now + windowMs });
     return { ok: true };
   }
 

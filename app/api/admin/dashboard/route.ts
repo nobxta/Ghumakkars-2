@@ -86,7 +86,7 @@ export async function GET(req: Request) {
       .select('id, title, destination, discounted_price, max_participants, start_date, end_date, is_recurring, recurrence_day, recurrence_weeks_ahead, custom_dates, duration_days, is_active, status, cover_image_url, image_url')
       .order('start_date', { ascending: true }),
     admin.from('bookings')
-      .select('id, trip_id, booking_status, number_of_participants, departure_date, payment_method, payment_mode, payment_status, total_price, final_amount, coupon_discount, wallet_amount_used, waived_amount, addons_total, amount_paid, referral_commission, partner_id, partner_price, is_offline_booking, user_id, created_at, primary_passenger_name, primary_passenger_phone, primary_passenger_email, trips(title, discounted_price, start_date), payment_transactions(id, amount, payment_status, amount_refunded, created_at, transaction_id, payment_mode, payment_method, payment_type, collected_by)', { count: 'exact' })
+      .select('id, trip_id, booking_status, number_of_participants, departure_date, payment_method, payment_mode, payment_status, total_price, final_amount, coupon_discount, wallet_amount_used, waived_amount, addons_total, amount_paid, referral_commission, partner_id, partner_price, b2b_account_id, is_offline_booking, user_id, created_at, primary_passenger_name, primary_passenger_phone, primary_passenger_email, trips(title, discounted_price, start_date), payment_transactions(id, amount, payment_status, amount_refunded, created_at, transaction_id, payment_mode, payment_method, payment_type, collected_by)', { count: 'exact' })
       .order('created_at', { ascending: false })
       .limit(10000),
     admin.from('error_logs').select('level, category, process, message, code, status, details, resolved').eq('resolved', false).limit(2000),
@@ -212,7 +212,8 @@ export async function GET(req: Request) {
     g.collected += revenueOf(b);
     const d = dueOf(b);
     g.due += d;
-    if (d > 1 && b.primary_passenger_phone && b.booking_status !== 'pending') g.dueBookingIds.push(b.id);
+    // A B2B seller's balance is not their customer's to pay: nobody to remind.
+    if (d > 1 && b.primary_passenger_phone && b.booking_status !== 'pending' && !b.b2b_account_id) g.dueBookingIds.push(b.id);
     if ((b.payment_transactions || []).some((t: any) => t.payment_status === 'pending')) g.pendingReview += 1;
     depMap.set(key, g);
   });
@@ -270,7 +271,7 @@ export async function GET(req: Request) {
 
   // Balances due on departures within the window — the ones worth chasing now.
   const dueSoon = active
-    .filter((b: any) => b.booking_status !== 'pending' && dueOf(b) > 1)
+    .filter((b: any) => b.booking_status !== 'pending' && !b.b2b_account_id && dueOf(b) > 1)
     .map((b: any) => ({ b, dep: departureOf(b) }))
     .filter(({ dep }) => dep && dep >= nowDay && dep <= istDay(today.getTime() + 7 * DAY))
     .map(({ b, dep }) => ({

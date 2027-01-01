@@ -81,6 +81,8 @@ export default function Navbar() {
   if (pathname && /^\/trips\/[^/]+\/book(?:\/|$)/.test(pathname)) return null;
   // The admin panel has its own shell (AdminNavbar + AdminSidebar).
   if (pathname?.startsWith('/admin')) return null;
+  // So does the B2B seller panel (components/b2b/Shell).
+  if (pathname?.startsWith('/b2b')) return null;
 
   // Signed-in app screens draw their own app bar on phones; keep the navbar from md up.
   const appScreen = !!pathname && APP_SCREEN_RE.test(pathname);

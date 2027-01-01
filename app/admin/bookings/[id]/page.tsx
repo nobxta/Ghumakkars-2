@@ -547,7 +547,9 @@ export default function AdminBookingDetailsPage() {
     return due ? due.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : null;
   })();
   const showDue = !isReferred && remainingAmount > 0 && !isCancelled;
-  const dueText = status === 'seat_locked'
+  const dueText = booking.b2b_company
+    ? <><strong>{booking.b2b_company}</strong> still has to pay you <strong>{inr(remainingAmount)}</strong>. Don’t ask the traveller for it.</>
+    : status === 'seat_locked'
     ? <>Collect <strong>{inr(remainingAmount)}</strong>{dueDate ? <> by <strong>{dueDate}</strong></> : null} to confirm this seat.</>
     : <>Collect <strong>{inr(remainingAmount)}</strong>{dueDate ? <> by <strong>{dueDate}</strong></> : null}.</>;
   const hasNotes = !!(booking.internal_notes || '').trim();
@@ -697,6 +699,9 @@ export default function AdminBookingDetailsPage() {
               <span className={`inline-flex flex-shrink-0 items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ${bookingStatusChip(displayStatus)}`} title="Booking status">
                 <Shield className="h-3 w-3" />{bookingStatusLabel(displayStatus)}
               </span>
+              {booking.b2b_company && (
+                <Link href={`/admin/b2b/bookings/${booking.id}`} className="hidden sm:inline-block max-w-[180px] flex-shrink-0 truncate rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700" title="Booked by this B2B seller">B2B: {booking.b2b_company}</Link>
+              )}
               {isReferred ? (
                 <span className="hidden sm:inline-flex flex-shrink-0 items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap bg-indigo-50 text-indigo-700 max-w-[180px]" title="Handed to partner">
                   <Handshake className="h-3 w-3 flex-shrink-0" /><span className="truncate">{partnerName}</span>
@@ -1219,12 +1224,12 @@ export default function AdminBookingDetailsPage() {
                   </div>
                   <label className="mt-3 flex items-center gap-2 text-sm text-gray-700 cursor-pointer select-none">
                     <input type="checkbox" checked={statusNotify} onChange={(e) => setStatusNotify(e.target.checked)} className="h-4 w-4 rounded border-gray-300 text-purple-600 focus:ring-purple-500" />
-                    <Bell className="h-3.5 w-3.5 text-gray-400" /> Notify customer (WhatsApp + email)
+                    <Bell className="h-3.5 w-3.5 text-gray-400" /> {booking.b2b_company ? `Tell ${booking.b2b_company}, and send the ticket if they chose that` : 'Notify customer (WhatsApp + email)'}
                   </label>
                   <button
                     disabled={managing || statusChoice === status || !MANUAL_STATUSES.includes(statusChoice as any)}
                     onClick={async () => {
-                      await manageBooking({ action: 'set_status', status: statusChoice, notify: statusNotify }, `Set booking status to "${bookingStatusLabel(statusChoice)}"?${statusNotify ? ' The customer will be notified.' : ' No notification will be sent.'}`);
+                      await manageBooking({ action: 'set_status', status: statusChoice, notify: statusNotify }, `Set booking status to "${bookingStatusLabel(statusChoice)}"?${statusNotify ? (booking.b2b_company ? ` ${booking.b2b_company} will be told.` : ' The customer will be notified.') : ' No notification will be sent.'}`);
                       setDrawerMode(null);
                     }}
                     className="mt-4 w-full inline-flex items-center justify-center gap-1.5 px-3 py-3 bg-purple-600 text-white rounded-xl text-sm font-bold hover:bg-purple-700 disabled:opacity-50 transition-all hover:shadow-lg hover:shadow-purple-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
@@ -1497,14 +1502,14 @@ export default function AdminBookingDetailsPage() {
                   value={cancelReason}
                   onChange={(e) => { setCancelReason(e.target.value); setCancelReasonPreset(''); }}
                   rows={3}
-                  placeholder="Add or edit the reason (saved in your records and sent to the traveller)…"
+                  placeholder="Add or edit the reason (saved in your records and sent with the notification)…"
                   className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg text-gray-900 bg-white placeholder:text-gray-400 focus:border-red-400 focus:ring-2 focus:ring-red-100 outline-none resize-none"
                 />
               </div>
 
               <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer select-none">
                 <input type="checkbox" checked={cancelNotify} onChange={(e) => setCancelNotify(e.target.checked)} className="h-4 w-4 rounded border-gray-300 text-red-600 focus:ring-red-500" />
-                <Bell className="h-3.5 w-3.5 text-gray-400" /> Send cancellation notification to customer
+                <Bell className="h-3.5 w-3.5 text-gray-400" /> {booking.b2b_company ? `Email ${booking.b2b_company} about it (they tell the traveller)` : 'Send cancellation notification to customer'}
               </label>
 
               <div className="bg-amber-50 border border-amber-200 rounded-lg px-3 py-2.5 text-xs text-amber-800 leading-relaxed">

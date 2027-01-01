@@ -57,7 +57,6 @@ export function dayTitle(title?: string | null): string {
     .replace(/\s*\|\s*/g, ' – ')
     .replace(/\s*[•·]\s*/g, ', '));
 }
-
 const SLOGAN = /^ghumakkars\s*[–—-]\s*adventures beyond limits[.!]*$/i;
 const MEALS = /^(?:meals?:?\s*)?((?:breakfast|lunch|dinner)(?:(?:\s*(?:,|&|\+|\band\b)\s*)(?:breakfast|lunch|dinner))*)$/i;
 

@@ -122,6 +122,14 @@ export async function GET(request: NextRequest) {
 
     const rows = bookings || [];
 
+    // Whose customer it is, for bookings made by B2B sellers.
+    const sellerIds = Array.from(new Set(rows.map((b: any) => b.b2b_account_id).filter(Boolean)));
+    if (sellerIds.length > 0) {
+      const { data: sellers } = await adminClient.from('b2b_accounts').select('id, company').in('id', sellerIds);
+      const companyOf = new Map((sellers || []).map((s: any) => [s.id, s.company]));
+      rows.forEach((b: any) => { if (b.b2b_account_id) b.b2b_company = companyOf.get(b.b2b_account_id) || 'B2B seller'; });
+    }
+
     // Settlements recorded against partner bookings (admin-only table).
     const partnerBookingIds = rows.filter((b: any) => isPartnerBooking(b)).map((b: any) => b.id);
     const settlementsByBooking = new Map<string, any[]>();

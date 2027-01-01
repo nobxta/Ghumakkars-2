@@ -1,5 +1,6 @@
 import { createAdminClient } from '@/lib/supabase/admin';
 import { seatLockBaseOf, payableNowOf } from '@/lib/booking-money';
+import { getSiteUrl } from '@/lib/site-url';
 
 /**
  * Telegram bot integration.
@@ -221,6 +222,10 @@ async function loadBooking(bookingId: string) {
     const { data: p } = await admin.from('profiles').select('first_name, last_name, email, phone').eq('id', b.user_id).single();
     profile = p;
   }
+  if (b.b2b_account_id) {
+    const { data: seller } = await admin.from('b2b_accounts').select('company').eq('id', b.b2b_account_id).single();
+    b.b2b_company = seller?.company;
+  }
   return { booking: b, trip: Array.isArray(b.trips) ? b.trips[0] : b.trips, profile };
 }
 
@@ -232,6 +237,7 @@ function customerLine(b: any, profile: any) {
 }
 
 function methodLabel(b: any): string {
+  if (b.b2b_account_id) return 'B2B price';
   if (b.is_offline_booking) return 'Offline';
   if (b.payment_mode === 'razorpay') return 'Razorpay';
   if (b.payment_mode === 'cash') return 'Cash';
@@ -257,6 +263,7 @@ function commonBlock(b: any, trip: any, profile: any): string {
   // ── Customer ── (phone/email in <code> so they copy with one tap)
   const customer = [
     `👤 <b>${esc(c.name)}</b>`,
+    b.b2b_account_id ? `🏢 Booked by seller <b>${esc(b.b2b_company || '')}</b>` : '',
     c.phone ? `📞 <code>${esc(c.phone)}</code>` : '',
     c.email ? `✉️ <code>${esc(c.email)}</code>` : '',
   ];
@@ -289,6 +296,16 @@ function commonBlock(b: any, trip: any, profile: any): string {
     money.filter(Boolean).join('\n'),
     `${DIVIDER}\n${footer}`,
   ].join('\n\n');
+}
+
+/** Someone used an invite link and is now a seller. */
+export function notifySellerJoined(a: { id: string; company: string; first_name: string; last_name: string; phone: string; email: string; gst_number: string | null }, invite: string | null) {
+  const chat = whatsappUrl(a.phone);
+  return sendToAdmins([
+    `🏢 <b>New seller: ${esc(a.company)}</b>`,
+    [`👤 ${esc(a.first_name)} ${esc(a.last_name)}`, `📞 <code>${esc(a.phone)}</code>`, `✉️ <code>${esc(a.email)}</code>`, a.gst_number && `🧾 GST <code>${esc(a.gst_number)}</code>`, invite && `🔗 Your invite: ${esc(invite)}`].filter(Boolean).join('\n'),
+    [chat && `<a href="${chat}">WhatsApp</a>`, `<a href="${getSiteUrl()}/admin/b2b/sellers/${a.id}">Open in admin</a>`].filter(Boolean).join('  ·  '),
+  ].join('\n\n'));
 }
 
 /** Buttons that every booking message carries: admin link + WhatsApp the customer. */

@@ -7,6 +7,7 @@ import { revalidateTripById } from '@/lib/revalidate-trips';
 import { markBookingAddonsPaid } from '@/lib/addons-server';
 import { SEAT_STATUSES } from '@/lib/booking-admin-sync';
 import { withErrorLog } from '@/lib/error-log';
+import { logB2B, type LogKind } from '@/lib/b2b/log';
 import { releaseBookingHolds } from '@/lib/booking-holds';
 import { partnerPriceFrom, PARTNER_SETTLEMENT_METHODS } from '@/lib/partner-money';
 
@@ -52,7 +53,7 @@ async function handlePOST(request: NextRequest, { params }: { params: { id: stri
 
     const { data: b, error: fetchErr } = await adminClient
       .from('bookings')
-      .select('id, trip_id, user_id, booking_status, payment_method, is_offline_booking, number_of_participants, total_price, final_amount, coupon_discount, wallet_amount_used, waived_amount, amount_paid, addons_total, departure_date, partner_id, partner_price, referral_commission, referral_status_before')
+      .select('id, trip_id, user_id, booking_status, payment_method, is_offline_booking, number_of_participants, total_price, final_amount, coupon_discount, wallet_amount_used, waived_amount, amount_paid, addons_total, departure_date, b2b_account_id, primary_passenger_name, partner_id, partner_price, referral_commission, referral_status_before')
       .eq('id', id)
       .single();
     if (fetchErr || !b) return NextResponse.json({ error: 'Booking not found' }, { status: 404 });
@@ -71,6 +72,10 @@ async function handlePOST(request: NextRequest, { params }: { params: { id: stri
     // Pull the full ledger once; reused for money math + recompute.
     const loadLedger = async () =>
       (await adminClient.from('payment_transactions').select('amount, payment_status, amount_refunded, collected_by').eq('booking_id', id)).data || [];
+    /** A seller's booking also gets a line in Admin → B2B → Logs. */
+    const logSeller = async (kind: LogKind, message: string) => {
+      if (b.b2b_account_id) await logB2B({ kind, actor: 'admin', account_id: b.b2b_account_id, booking_id: id, message });
+    };
     const isPartner = !!b.partner_id || b.booking_status === 'referred';
 
     const moneyFromLedger = (txns: any[]) => {
@@ -137,6 +142,7 @@ async function handlePOST(request: NextRequest, { params }: { params: { id: stri
       if (money.status === 'paid' && b.payment_method !== 'seat_lock') {
         await markBookingAddonsPaid(adminClient, id).catch(() => {});
       }
+      await logSeller('payment', `Received ₹${amount.toLocaleString('en-IN')} from the seller for ${b.primary_passenger_name}`);
       return NextResponse.json({
         success: true,
         ...money,
@@ -202,6 +208,7 @@ async function handlePOST(request: NextRequest, { params }: { params: { id: stri
       }
 
       const money = await syncPaymentMirrors();
+      await logSeller('payment', `Gave ₹${amount.toLocaleString('en-IN')} back to the seller for ${b.primary_passenger_name}`);
       return NextResponse.json({ success: true, ...money, message: `Refund of ₹${amount.toLocaleString('en-IN')} recorded.` });
     }
 
@@ -242,6 +249,7 @@ async function handlePOST(request: NextRequest, { params }: { params: { id: stri
       }, { status: 409 });
       if (willCount && !wasCounted) await adjustSeats(pax);
       if (!willCount && wasCounted) await adjustSeats(-pax);
+      await logSeller('booking', `${{ confirmed: 'Confirmed', cancelled: 'Cancelled' }[status as string] || 'Changed'} the booking of ${b.primary_passenger_name}${['confirmed', 'cancelled'].includes(status) ? '' : ` to “${status.replace('_', ' ')}”`}${status === 'cancelled' && body.reason ? `: ${String(body.reason).slice(0, 200)}` : ''}`);
 
       // A cancelled booking gives back the wallet money and coupon use it took.
       // (Card/UPI money is refunded separately from the Payments screen.)
@@ -263,7 +271,7 @@ async function handlePOST(request: NextRequest, { params }: { params: { id: stri
         success: true,
         bookingStatus: status,
         notified: shouldNotify,
-        message: `Booking set to ${status.replace('_', ' ')}${shouldNotify ? ' and customer notified.' : '.'}${walletRefunded > 0 ? ` ₹${walletRefunded.toLocaleString('en-IN')} returned to the customer's wallet.` : ''}`,
+        message: `Booking set to ${status.replace('_', ' ')}${shouldNotify ? (b.b2b_account_id ? ' and the seller told.' : ' and customer notified.') : '.'}${walletRefunded > 0 ? ` ₹${walletRefunded.toLocaleString('en-IN')} returned to the customer's wallet.` : ''}`,
       });
     }
 
