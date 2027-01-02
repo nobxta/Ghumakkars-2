@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { createClient, getSessionUser } from '@/lib/supabase/client';
 import { seatLockBaseOf, isPendingCashBooking } from '@/lib/booking-money';
 import { resolveDueDate } from '@/lib/payment-due';
+import { lastTripDay } from '@/lib/trip-dates';
 import { IMG } from '@/lib/image';
 import {
   Calendar, MapPin, Clock, Users, CheckCircle, Lock, XCircle,
@@ -77,7 +78,8 @@ function describe(b: Booking, globalDueDays?: number) {
 
   const closed = b.booking_status === 'cancelled' || b.booking_status === 'rejected';
   const daysToStart = start ? Math.round((start.getTime() - todayMid.getTime()) / dayMs) : null;
-  const ended = !!end && end.getTime() < todayMid.getTime();
+  const home = trip ? parseDay(lastTripDay(trip, b.departure_date)) : end;
+  const ended = b.booking_status === 'completed' || (!!home && home.getTime() < todayMid.getTime());
   const live = !!start && !ended && (daysToStart ?? 1) <= 0;
 
   // Money: trip price − coupon − wallet − discount + add-ons = total; total − paid = left.
@@ -91,7 +93,7 @@ function describe(b: Booking, globalDueDays?: number) {
   const verifying = txns.filter((t) => t.payment_status === 'pending').reduce((s, t) => s + num(t.amount), 0);
   const refunded = txns.reduce((s, t) => s + num(t.amount_refunded), 0);
   const left = Math.max(0, total - paid);
-  const dueBy = resolveDueDate(start, trip?.payment_due_days_before, globalDueDays);
+  const dueBy = resolveDueDate(start, trip?.payment_due_days_before, globalDueDays, b.created_at);
   const cash = isPendingCashBooking(b as any);
 
   // Status chip — same words as the booking page.
@@ -102,8 +104,8 @@ function describe(b: Booking, globalDueDays?: number) {
     : cash ? { label: 'Pay in cash', cls: 'bg-amber-50 text-amber-800', icon: <IndianRupee className="h-3 w-3" /> }
     : s === 'pending' ? { label: 'Under review', cls: 'bg-blue-50 text-blue-700', icon: <Clock className="h-3 w-3" /> }
     : s === 'remaining_submitted' ? { label: 'Verifying payment', cls: 'bg-blue-50 text-blue-700', icon: <Clock className="h-3 w-3" /> }
-    : s === 'seat_locked' ? { label: 'Seat reserved', cls: 'bg-amber-50 text-amber-800', icon: <Lock className="h-3 w-3" /> }
     : ended ? { label: 'Completed', cls: 'bg-purple-50 text-purple-700', icon: <CheckCircle className="h-3 w-3" /> }
+    : s === 'seat_locked' ? { label: 'Seat reserved', cls: 'bg-amber-50 text-amber-800', icon: <Lock className="h-3 w-3" /> }
     : live ? { label: 'On trip', cls: 'bg-blue-50 text-blue-700', icon: <MapPin className="h-3 w-3" /> }
     : { label: 'Confirmed', cls: 'bg-green-50 text-green-700', icon: <CheckCircle className="h-3 w-3" /> };
 
@@ -116,7 +118,8 @@ function describe(b: Booking, globalDueDays?: number) {
   // One line that tells the customer what (if anything) they need to do.
   const action: { tone: 'amber' | 'blue' | 'red'; text: string } | null =
     s === 'rejected' ? { tone: 'red', text: b.rejection_reason || "We couldn't verify your payment. Chat with us if this is a mistake." }
-    : closed || ended ? null
+    : closed ? null
+    : ended ? (left > 0 && verifying <= 0 && !cash && s !== 'pending' && s !== 'remaining_submitted' ? { tone: 'amber', text: `Trip over. ${inr(left)} is still to pay` } : null)
     : cash ? { tone: 'amber', text: 'Pay in cash to confirm your seat' }
     : s === 'pending' || s === 'remaining_submitted' || verifying > 0 ? { tone: 'blue', text: "We're verifying your payment. We'll email you once it's confirmed." }
     : s === 'seat_locked' && left > 0 ? { tone: 'amber', text: `Pay the ${inr(left)} balance${dueBy ? ` by ${short(dueBy)}` : ' before the trip'} to confirm your seat` }
@@ -151,7 +154,7 @@ export default function BookingsPage() {
             waived_amount, addons_total, number_of_participants, created_at,
             rejection_reason, departure_date,
             payment_transactions ( amount, payment_status, amount_refunded ),
-            trips (id, title, destination, start_date, end_date, duration_days, is_recurring,
+            trips (id, title, destination, start_date, end_date, duration_days, duration_text, is_recurring,
                    discounted_price, payment_due_days_before, image_url, cover_image_url)
           `)
           .eq('user_id', currentUser.id)
@@ -181,7 +184,7 @@ export default function BookingsPage() {
   // Open on the first tab that has something in it.
   const activeTab: Tab = tab ?? (groups.upcoming.length ? 'upcoming' : groups.past.length ? 'past' : groups.cancelled.length ? 'cancelled' : 'upcoming');
   const list = groups[activeTab];
-  const needsAction = groups.upcoming.filter((r) => r.d.action && r.d.action.tone === 'amber').length;
+  const needsAction = [...groups.upcoming, ...groups.past].filter((r) => r.d.action && r.d.action.tone === 'amber').length;
 
   const tabs: { key: Tab; label: string }[] = [
     { key: 'upcoming', label: 'Upcoming' },

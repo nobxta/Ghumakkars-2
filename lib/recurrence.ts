@@ -68,7 +68,18 @@ export interface DepartureSchedule {
   recurrence_day?: number | null;
   recurrence_weeks_ahead?: number | null;
   custom_dates?: (string | null)[] | null;
+  date_settings?: DateSettings | null;
 }
+
+/** What an admin changed for one departure. Anything missing: as on the trip. */
+export interface DateSetting {
+  price?: number;
+  seats?: number;
+  /** Not on sale. Everyone who already booked it still goes. */
+  off?: boolean;
+}
+/** By departure date (YYYY-MM-DD). */
+export type DateSettings = Record<string, DateSetting>;
 
 /** Normalise custom dates to unique, sorted YYYY-MM-DD strings. */
 export function normalizeCustomDates(dates?: (string | null)[] | null): string[] {
@@ -91,7 +102,7 @@ export function tripDepartures(trip: DepartureSchedule, from: Date = new Date())
   const tomorrow = new Date(from.getFullYear(), from.getMonth(), from.getDate() + 1);
   const minStr = toDateString(tomorrow);
   normalizeCustomDates(trip.custom_dates).forEach((d) => { if (d >= minStr) out.add(d); });
-  return Array.from(out).sort();
+  return Array.from(out).filter((d) => !trip.date_settings?.[d]?.off).sort();
 }
 
 /** Is this YYYY-MM-DD a currently-bookable departure for the trip? */

@@ -85,12 +85,14 @@ export default function TripForm({ mode, tripId }: { mode: 'create' | 'edit'; tr
     setLoading(true);
     setLoadError('');
     try {
-      const { data, error } = await supabase.from('trips').select('*').eq('id', tripId).single();
-      if (error) throw error;
-      if (!data) {
+      // Through the server: the browser can't read the private group link.
+      const tripRes = await fetch(`/api/admin/trips/${tripId}?only_trip`, { cache: 'no-store' });
+      if (tripRes.status === 404) {
         router.push('/admin/trips');
         return;
       }
+      const { trip: data, error } = await tripRes.json();
+      if (!tripRes.ok) throw new Error(error || 'Could not load the trip');
       let addonRows: any[] = [];
       try {
         const res = await fetch(`/api/admin/trips/${tripId}/addons`);

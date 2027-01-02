@@ -4,6 +4,13 @@ import { useState } from 'react';
 import { X, Plus } from 'lucide-react';
 import { DAY_NAMES, formatDeparture, normalizeCustomDates, toDateString, tripDepartures } from '@/lib/recurrence';
 
+/** One date as typed in the form. Empty: as on the trip. */
+export interface DateDraft { price: string; seats: string; off: boolean }
+
+/** Every upcoming date of the form, also the ones that are switched off. */
+export const formDepartures = (weekly: boolean, day: string, weeksAhead: string, customDates: string[]) =>
+  tripDepartures({ is_recurring: true, recurrence_day: weekly ? parseInt(day) : null, recurrence_weeks_ahead: parseInt(weeksAhead) || 4, custom_dates: customDates });
+
 /**
  * Admin editor for how a trip departs:
  *  - Single trip: one fixed start/end (handled by the parent page's date fields)
@@ -22,7 +29,16 @@ interface Props {
   onCustomDatesChange: (v: string[]) => void;
   durationDays: string;
   onDurationDaysChange: (v: string) => void;
+  /** What single dates have of their own. */
+  dateDrafts: Record<string, DateDraft>;
+  onDateDraftChange: (date: string, draft: DateDraft) => void;
+  usualPrice: string;
+  usualSeats: string;
 }
+
+const NO_DRAFT: DateDraft = { price: '', seats: '', off: false };
+/** Dates shown before "Show all". */
+const FIRST = 8;
 
 const inputCls = 'field';
 
@@ -36,14 +52,10 @@ export default function DepartureScheduleEditor(p: Props) {
     setPending('');
   };
 
-  const preview = p.isMulti
-    ? tripDepartures({
-        is_recurring: true,
-        recurrence_day: p.weeklyEnabled ? parseInt(p.recurrenceDay) : null,
-        recurrence_weeks_ahead: parseInt(p.weeksAhead) || 4,
-        custom_dates: p.customDates,
-      })
-    : [];
+  const [showAll, setShowAll] = useState(false);
+  const dates = p.isMulti ? formDepartures(p.weeklyEnabled, p.recurrenceDay, p.weeksAhead, p.customDates) : [];
+  const onSale = dates.filter((d) => !p.dateDrafts[d]?.off).length;
+  const shown = showAll || dates.length <= FIRST + 1 ? dates : dates.slice(0, FIRST);
 
   return (
     <div className="p-4 rounded-xl border-2 border-purple-200 bg-purple-50/50 space-y-4">
@@ -159,17 +171,48 @@ export default function DepartureScheduleEditor(p: Props) {
             <strong>Days on trip</strong> is used to auto-calculate each return date (departure + {p.durationDays || 'N'} days). The wording travellers see comes from <strong>Duration Display</strong> below. Seats count per departure.
           </p>
 
-          <div className="rounded-lg bg-white border border-dashed border-purple-300 p-3">
-            <p className="text-xs font-semibold text-gray-700 mb-1.5">Travellers will see {preview.length} upcoming date{preview.length === 1 ? '' : 's'}</p>
-            {preview.length === 0 ? (
-              <p className="text-xs text-red-600">Turn on weekly or add at least one future date.</p>
+          {/* Each date: on sale or not, its own price and seats */}
+          <div className="rounded-lg bg-white border border-gray-200 p-3">
+            <p className="font-semibold text-sm text-gray-900">Your dates</p>
+            <p className="text-xs text-gray-500">
+              Travellers can book {onSale} of {dates.length} date{dates.length === 1 ? '' : 's'}. Leave price and seats empty to use the trip&apos;s own. Switch a date off to stop new bookings for it; people already booked stay.
+            </p>
+            {dates.length === 0 ? (
+              <p className="mt-2 text-xs text-red-600">Turn on weekly or add at least one future date.</p>
             ) : (
-              <div className="flex flex-wrap gap-1.5">
-                {preview.slice(0, 20).map((d) => (
-                  <span key={d} className="px-2 py-0.5 rounded bg-gray-100 text-gray-700 text-[11px]">{formatDeparture(d, { weekday: 'short', day: 'numeric', month: 'short' })}</span>
-                ))}
-                {preview.length > 20 && <span className="text-[11px] text-gray-500">+{preview.length - 20} more</span>}
-              </div>
+              <>
+                <div aria-hidden className="mt-3 hidden grid-cols-[minmax(0,1fr)_8.5rem_7rem] gap-3 text-xs font-semibold text-gray-600 sm:grid">
+                  <span>Date</span><span>Price per person</span><span>Seats</span>
+                </div>
+                <ul className="mt-1 divide-y divide-gray-100">
+                  {shown.map((date) => {
+                    const draft = p.dateDrafts[date] || NO_DRAFT;
+                    const change = (part: Partial<DateDraft>) => p.onDateDraftChange(date, { ...draft, ...part });
+                    const label = formatDeparture(date);
+                    return (
+                      <li key={date} className="grid grid-cols-2 items-center gap-x-3 gap-y-2 py-2.5 sm:grid-cols-[minmax(0,1fr)_8.5rem_7rem]">
+                        <div className="col-span-2 flex items-center gap-3 sm:col-span-1">
+                          <button type="button" role="switch" aria-checked={!draft.off} aria-label={`Sell ${label}`} onClick={() => change({ off: !draft.off })} className="switch"><span /></button>
+                          <span className={`text-sm font-semibold ${draft.off ? 'text-gray-500' : 'text-gray-900'}`}>{label}{draft.off && <span className="ml-2 text-xs font-medium">Off</span>}</span>
+                        </div>
+                        <label className="block">
+                          <span className="mb-1 block text-xs text-gray-600 sm:sr-only">Price<span className="sr-only"> on {label}</span></span>
+                          <input type="number" inputMode="decimal" min="1" step="any" value={draft.price} disabled={draft.off} placeholder={p.usualPrice || 'As the trip'}
+                            onChange={(e) => change({ price: e.target.value })} className={inputCls} />
+                        </label>
+                        <label className="block">
+                          <span className="mb-1 block text-xs text-gray-600 sm:sr-only">Seats<span className="sr-only"> on {label}</span></span>
+                          <input type="number" inputMode="numeric" min="1" step="1" value={draft.seats} disabled={draft.off} placeholder={p.usualSeats || 'No limit'}
+                            onChange={(e) => change({ seats: e.target.value })} className={inputCls} />
+                        </label>
+                      </li>
+                    );
+                  })}
+                </ul>
+                {shown.length < dates.length && (
+                  <button type="button" onClick={() => setShowAll(true)} className="btn btn-secondary btn-sm mt-2">Show all {dates.length} dates</button>
+                )}
+              </>
             )}
           </div>
         </>

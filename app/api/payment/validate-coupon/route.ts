@@ -34,12 +34,12 @@ async function handlePOST(request: NextRequest) {
 
     const admin = createAdminClient();
     const { data: trip, error } = await admin.from('trips')
-      .select('discounted_price,early_bird_price,early_bird_conditions,current_participants,is_recurring,recurrence_day,recurrence_weeks_ahead,custom_dates')
+      .select('discounted_price,early_bird_price,early_bird_conditions,current_participants,is_recurring,recurrence_day,recurrence_weeks_ahead,custom_dates,date_settings')
       .eq('id', tripId).single();
     if (error || !trip || (trip.is_recurring && (!departureDate || !isValidTripDeparture(departureDate, trip)))) {
       return NextResponse.json({ error: 'Please check the trip and departure date.' }, { status: 400 });
     }
-    const unit = effectivePerPersonPrice(trip);
+    const unit = effectivePerPersonPrice(trip, departureDate);
     const count = passengerCount ?? Math.round(Number(amount) / unit);
     const base = inrAmount(unit * count);
     if (!Number.isSafeInteger(count) || count < 1 || base !== inrAmount(Number(amount))) {

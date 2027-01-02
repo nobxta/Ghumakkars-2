@@ -29,6 +29,8 @@ export async function GET(request: NextRequest) {
           title,
           destination,
           duration_days,
+          duration_text,
+          postponed_to_date,
           start_date,
           end_date,
           is_recurring,

@@ -3,17 +3,22 @@
  * server charges exactly the per-person price the page showed, and nobody can
  * claim the early-bird price after it has ended.
  */
+import { listPriceOn, ownPriceOn, type TripPriceFields } from './trip-price';
 
-interface EarlyBirdTrip {
-  discounted_price?: number | string | null;
+interface EarlyBirdTrip extends Omit<TripPriceFields, 'current_participants'> {
   early_bird_price?: number | string | null;
   early_bird_conditions?: any;
   current_participants?: number | string | null;
 }
 
-/** Per-person price that applies right now (early-bird price when all its conditions are met). */
-export function effectivePerPersonPrice(trip: EarlyBirdTrip, now: Date = new Date()): number {
-  const regular = Number(trip.discounted_price) || 0;
+/**
+ * Per-person price for a departure, booked right now: the early-bird price when all its
+ * conditions are met. A date with its own price always costs that.
+ */
+export function effectivePerPersonPrice(trip: EarlyBirdTrip, date?: string | null, now: Date = new Date()): number {
+  const priced = trip as TripPriceFields;
+  if (ownPriceOn(priced, date)) return ownPriceOn(priced, date);
+  const regular = listPriceOn(priced);
   const eb = trip.early_bird_conditions;
   const ebPrice = Number(trip.early_bird_price) || 0;
   // An "early bird" price that isn't lower is a mistake: nobody pays more for booking early.

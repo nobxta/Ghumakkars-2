@@ -1,4 +1,5 @@
 import { effectivePerPersonPrice } from '@/lib/early-bird';
+import { priceRange } from '@/lib/trip-price';
 import { BRAND } from '@/lib/email-templates';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { isTemplate } from './templates';
@@ -74,7 +75,7 @@ export async function loadTrips(): Promise<TripCard[]> {
     title: nice(t.title),
     place: String(t.destination || '').split(',')[0].trim(),
     days: t.duration_text ? String(t.duration_text).trim() : t.duration_days ? `${t.duration_days} days` : '',
-    price: Math.round(effectivePerPersonPrice(t)) || 0,
+    price: Math.round(priceRange(t, (date) => effectivePerPersonPrice(t, date)).from) || 0,
     photo: t.cover_image_url || t.image_url || null,
     url: `${BRAND.url}/trips/${t.slug || t.id}`,
   }));

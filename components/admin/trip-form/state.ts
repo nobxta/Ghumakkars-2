@@ -1,6 +1,6 @@
 import { type AddonDraft, draftFromRow } from '@/components/admin/TripAddonsEditor';
-import { validateDepartureSchedule } from '@/components/admin/DepartureScheduleEditor';
-import { normalizeCustomDates } from '@/lib/recurrence';
+import { formDepartures, validateDepartureSchedule, type DateDraft } from '@/components/admin/DepartureScheduleEditor';
+import { formatDeparture, normalizeCustomDates, toDateString, type DateSettings } from '@/lib/recurrence';
 
 export interface DayItinerary {
   day: number;
@@ -50,6 +50,9 @@ export interface TripFormState {
   recurrenceDay: string;
   recurrenceWeeksAhead: string;
   customDates: string[];
+  dateDrafts: Record<string, DateDraft>;
+  /** Dates had settings when the form opened, so clearing them must be saved too. */
+  hadDateSettings: boolean;
   recurringDurationDays: string;
   maxSeats: string;
   durationText: string;
@@ -81,7 +84,7 @@ export function emptyState(): TripFormState {
     price: '', discountedPrice: '', seatLockPrice: '', paymentDueDaysBefore: '',
     earlyBirdEnabled: false, earlyBirdPrice: '', earlyBirdConditions: [],
     isRecurring: false, startDate: '', endDate: '', bookingDeadline: '',
-    weeklyEnabled: true, recurrenceDay: '5', recurrenceWeeksAhead: '4', customDates: [], recurringDurationDays: '3',
+    weeklyEnabled: true, recurrenceDay: '5', recurrenceWeeksAhead: '4', customDates: [], dateDrafts: {}, hadDateSettings: false, recurringDurationDays: '3',
     maxSeats: '', durationText: '', pickupPoints: [''],
     coverImage: '', galleryImages: [''],
     highlights: [''], itinerary: [emptyDay(1)],
@@ -147,6 +150,8 @@ export function stateFromRow(row: any, addonRows: any[]): TripFormState {
     recurrenceDay: row.recurrence_day != null ? String(row.recurrence_day) : base.recurrenceDay,
     recurrenceWeeksAhead: row.recurrence_weeks_ahead != null ? String(row.recurrence_weeks_ahead) : base.recurrenceWeeksAhead,
     customDates: normalizeCustomDates(row.custom_dates),
+    dateDrafts: Object.fromEntries(Object.entries((row.date_settings || {}) as DateSettings).map(([d, x]) => [d, { price: str(x.price), seats: str(x.seats), off: !!x.off }])),
+    hadDateSettings: Object.keys(row.date_settings || {}).length > 0,
     recurringDurationDays: row.duration_days != null ? String(row.duration_days) : base.recurringDurationDays,
     maxSeats: str(row.max_participants),
     durationText: str(row.duration_text),
@@ -190,6 +195,18 @@ export function discountPercent(s: TripFormState): number {
   return Math.round(((o - d) / o) * 100);
 }
 
+/** The dates with something of their own. Dates that have passed are dropped. */
+export function dateSettingsOf(drafts: Record<string, DateDraft>): DateSettings {
+  const today = toDateString(new Date());
+  const out: DateSettings = {};
+  for (const [date, d] of Object.entries(drafts)) {
+    const price = parseFloat(d.price), seats = parseInt(d.seats, 10);
+    const own = { ...(price > 0 && { price }), ...(seats > 0 && { seats }), ...(d.off && { off: true }) };
+    if (date >= today && Object.keys(own).length) out[date] = own;
+  }
+  return out;
+}
+
 const clean = (arr: string[]) => arr.map((x) => x.trim()).filter(Boolean);
 const orNull = <T,>(arr: T[]) => (arr.length > 0 ? arr : null);
 
@@ -197,6 +214,7 @@ const orNull = <T,>(arr: T[]) => (arr.length > 0 ? arr : null);
 export function tripPayload(s: TripFormState) {
   const durationDays = tripDurationDays(s) || 1;
   const ebPrice = s.earlyBirdEnabled && s.earlyBirdPrice ? parseFloat(s.earlyBirdPrice) : null;
+  const dateSettings = s.isRecurring ? dateSettingsOf(s.dateDrafts) : {};
   return {
     title: s.title.trim(),
     slug: s.slug.trim() || null,
@@ -208,7 +226,7 @@ export function tripPayload(s: TripFormState) {
     discounted_price: parseFloat(s.discountedPrice),
     discount_percentage: discountPercent(s),
     seat_lock_price: parseFloat(s.seatLockPrice),
-    payment_due_days_before: s.paymentDueDaysBefore.trim() === '' ? null : parseInt(s.paymentDueDaysBefore, 10) || null,
+    payment_due_days_before: Number.isNaN(parseInt(s.paymentDueDaysBefore, 10)) ? null : parseInt(s.paymentDueDaysBefore, 10),
     early_bird_price: ebPrice,
     early_bird_conditions: ebPrice
       ? { enabled: true, price: ebPrice, conditions: s.earlyBirdConditions.map((c) => ({ type: c.type, value: c.value })) }
@@ -224,6 +242,7 @@ export function tripPayload(s: TripFormState) {
     recurrence_day: s.isRecurring && s.weeklyEnabled ? parseInt(s.recurrenceDay) : null,
     recurrence_weeks_ahead: s.isRecurring ? parseInt(s.recurrenceWeeksAhead) || 4 : 4,
     custom_dates: s.isRecurring ? normalizeCustomDates(s.customDates) : [],
+    ...((s.hadDateSettings || Object.keys(dateSettings).length > 0) && { date_settings: dateSettings }),
     pickup_points: orNull(clean(s.pickupPoints)),
     cover_image_url: s.coverImage.trim(),
     image_url: s.coverImage.trim(),
@@ -302,6 +321,14 @@ export function validateStep(step: number, s: TripFormState): Errors {
         else if (s.startDate && s.endDate < s.startDate) e.endDate = 'End date can’t be before the start date';
         if (!s.bookingDeadline) e.bookingDeadline = 'Pick the last day to book';
         else if (s.startDate && s.bookingDeadline >= s.startDate) e.bookingDeadline = 'Booking deadline must be before the start date';
+      }
+      if (s.isRecurring && !e.schedule) {
+        for (const date of formDepartures(s.weeklyEnabled, s.recurrenceDay, s.recurrenceWeeksAhead, s.customDates)) {
+          const d = s.dateDrafts[date];
+          const wrong = !d ? '' : d.price && !(parseFloat(d.price) > 0) ? 'Price must be more than 0, or empty'
+            : d.seats && !(Number.isInteger(Number(d.seats)) && Number(d.seats) > 0) ? 'Seats must be a whole number from 1, or empty. To stop a date, switch it off' : '';
+          if (wrong) { e.schedule = `${formatDeparture(date)}: ${wrong}`; break; }
+        }
       }
       if (s.maxSeats && parseInt(s.maxSeats) < 1) e.maxSeats = 'Seats must be at least 1, or leave empty';
       break;

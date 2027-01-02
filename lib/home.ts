@@ -1,6 +1,7 @@
 import { createPublicClient } from '@/lib/supabase/public';
 import { IMG } from '@/lib/image';
 import { daysRange, tidyTitle } from '@/lib/regions';
+import { listPriceOn } from '@/lib/trip-price';
 import { isFull, openDepartures } from '@/lib/trip-seats';
 import { withSeats } from '@/lib/trip-seats-server';
 
@@ -13,6 +14,7 @@ export type Departure = {
   /** Price per day, rounded up, using the shortest length the trip is sold in. 0 if unknown. */
   perDay: number;
   dates: string[]; // YYYY-MM-DD, soonest first, never empty
+  /** For the first of these dates. */
   price: number;
   original: number;
   seatLock: number;
@@ -20,7 +22,7 @@ export type Departure = {
 };
 
 const COLUMNS =
-  'id,slug,title,original_price,discounted_price,duration_days,duration_text,max_participants,current_participants,start_date,postponed_to_date,is_recurring,recurrence_day,recurrence_weeks_ahead,custom_dates,seat_lock_price,booking_disabled,cover_image_url,image_url,status';
+  'id,slug,title,original_price,discounted_price,duration_days,duration_text,max_participants,current_participants,start_date,postponed_to_date,is_recurring,recurrence_day,recurrence_weeks_ahead,custom_dates,date_settings,seat_lock_price,booking_disabled,cover_image_url,image_url,status';
 
 // The Manali covers are posters with text on them. They work on /trips, but not as a clean photo here.
 const MANALI_PHOTO = '/images/destinations/solang/winter-paragliding.webp';
@@ -37,13 +39,15 @@ export async function getDepartures(): Promise<Departure[]> {
     .filter((t) => !isFull(t))
     .map((t) => {
       const range = daysRange(t.duration_text, t.duration_days);
+      const dates = openDepartures(t);
+      const price = listPriceOn(t, dates[0]);
       return {
         href: `/trips/${t.slug || t.id}`,
         title: tidyTitle(t.title).replace(/\s+\d+D\/\d+N(\s+trip)?$/i, '').replace('Mcleodganj', 'McLeodganj'), // the length has its own place
         days: !range ? '' : range.min === range.max ? `${range.max} days` : `${range.min}–${range.max} days`,
-        perDay: range ? Math.ceil(Number(t.discounted_price) / range.min) : 0,
-        dates: openDepartures(t),
-        price: Number(t.discounted_price),
+        perDay: range ? Math.ceil(price / range.min) : 0,
+        dates,
+        price,
         original: Number(t.original_price),
         seatLock: Math.round(Number(t.seat_lock_price || 0)),
         photo: /manali/i.test(t.title) ? MANALI_PHOTO : IMG.cardLarge(t.cover_image_url || t.image_url),

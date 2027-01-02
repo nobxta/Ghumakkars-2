@@ -6,6 +6,7 @@
 import { bookingStatusLabel, effectiveBookingStatus } from '@/lib/booking-status-labels';
 import { moneyOf } from '@/lib/booking-money';
 import { isPartnerBooking, partnerMoneyOf } from '@/lib/partner-money';
+import { lastTripDay } from '@/lib/trip-dates';
 
 export type Booking = any;
 export type FilterKey =
@@ -224,7 +225,7 @@ export function bookingStatus(booking: Booking) {
   return effectiveBookingStatus(
     booking.booking_status || 'pending',
     departureDate(booking),
-    booking.trips?.end_date
+    booking.trips && lastTripDay(booking.trips, booking.departure_date)
   );
 }
 

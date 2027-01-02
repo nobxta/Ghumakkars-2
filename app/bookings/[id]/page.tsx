@@ -12,6 +12,8 @@ import {
 } from 'lucide-react';
 import { IMG } from '@/lib/image';
 import { resolveDueDate } from '@/lib/payment-due';
+import { toDateString } from '@/lib/recurrence';
+import { lastTripDay } from '@/lib/trip-dates';
 import { derivePaymentStatus, moneyOf, payableNowOf, isPendingCashBooking, seatLockBaseOf } from '@/lib/booking-money';
 import { customerBookingStatus, paymentStatusLabel, paymentStatusChip } from '@/lib/booking-status-labels';
 import UpiPayButton from '@/components/UpiPayButton';
@@ -37,7 +39,6 @@ interface Trip {
   image_url?: string;
   cover_image_url?: string;
   gallery_images?: string[];
-  whatsapp_group_link?: string;
   highlights?: string[];
 }
 
@@ -71,6 +72,9 @@ interface Booking {
   trips?: Trip;
 }
 
+/** A seat-lock booking can still have a balance to pay. Also once the trip is over. */
+const OWES_BALANCE = ['seat_locked', 'on_trip', 'completed'];
+
 export default function BookingDetailsPage() {
   const params = useParams();
   const router = useRouter();
@@ -90,6 +94,7 @@ export default function BookingDetailsPage() {
   const [transactionId, setTransactionId] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [user, setUser] = useState<any>(null);
+  const [groupLink, setGroupLink] = useState<string | null>(null);
   const [accountAvatar, setAccountAvatar] = useState<string | null>(null);
   const [showBreakdown, setShowBreakdown] = useState(false);
   const [toast, setToast] = useState<{ type: 'success' | 'error' | 'info'; title: string; message?: string } | null>(null);
@@ -150,7 +155,6 @@ export default function BookingDetailsPage() {
             image_url,
             cover_image_url,
             gallery_images,
-            whatsapp_group_link,
             highlights
           ),
           payment_transactions ( id, amount, amount_refunded, payment_status, payment_mode, payment_type, created_at ),
@@ -170,6 +174,12 @@ export default function BookingDetailsPage() {
 
       setBooking(data as unknown as Booking);
 
+      // The server only gives the group link once the seat is locked or confirmed.
+      fetch(`/api/bookings/${params.id}/trip-info`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((r) => setGroupLink(r?.link || null))
+        .catch(() => {});
+
       // Online booking still showing unpaid → ask the server to check with
       // Razorpay once (catches payments the browser never reported).
       const d: any = data;
@@ -183,7 +193,7 @@ export default function BookingDetailsPage() {
       }
       // Seat-locked → the balance may have been paid on Razorpay without the
       // browser telling us (UPI app switch, tab closed). Ask once.
-      if (!skipPaymentCheck && d.booking_status === 'seat_locked' && d.payment_method === 'seat_lock') {
+      if (!skipPaymentCheck && OWES_BALANCE.includes(d.booking_status) && d.payment_method === 'seat_lock' && moneyOf(d, d.trips).remaining > 0) {
         checkBalancePayment().then((paid) => { if (paid) fetchBooking(true); });
       }
     } catch (error: any) {
@@ -239,7 +249,7 @@ export default function BookingDetailsPage() {
 
   const balancePaid = async () => {
     await fetchBooking(true);
-    setToast({ type: 'success', title: 'Payment received', message: 'Your balance is paid and your booking is confirmed. A confirmation is on its way.' });
+    setToast({ type: 'success', title: 'Payment received', message: 'Your balance is paid. A confirmation is on its way.' });
   };
 
   // Balance through Razorpay: the server sets the amount; the payment lands in
@@ -328,7 +338,7 @@ export default function BookingDetailsPage() {
       setToast({
         type: 'success',
         title: 'Payment submitted',
-        message: "Your seat stays reserved while we verify it, usually within a few hours. We'll email you once it's confirmed.",
+        message: "We'll check it, usually within a few hours, and email you once it's confirmed.",
       });
 
       // Reset form
@@ -391,7 +401,7 @@ export default function BookingDetailsPage() {
   // Only invite a remaining payment once the seat lock is APPROVED (status
   // seat_locked) and nothing is currently pending verification — otherwise a
   // customer who just paid the deposit would be wrongly asked to pay again.
-  const showRemainingPayment = booking.booking_status === 'seat_locked'
+  const showRemainingPayment = OWES_BALANCE.includes(booking.booking_status)
     && booking.payment_method === 'seat_lock'
     && remainingAmount > 0
     && !hasPendingTxn;
@@ -456,8 +466,11 @@ export default function BookingDetailsPage() {
 
   type TripPhase = 'upcoming' | 'today' | 'ongoing' | 'lastday' | 'ended' | 'unknown';
   const tripPhase: TripPhase = (() => {
+    if (status === 'completed') return 'ended';
     if (!startMid) return 'unknown';
-    if (endMid && todayMid.getTime() > endMid.getTime()) return 'ended';
+    // The same last day the server uses to finish a trip.
+    const home = trip && lastTripDay(trip, booking.departure_date);
+    if (home && toDateString(todayMid) > home) return 'ended';
     if (todayMid.getTime() < startMid.getTime()) return 'upcoming';
     if (endMid && todayMid.getTime() === endMid.getTime()) return 'lastday';
     if (todayMid.getTime() === startMid.getTime()) return 'today';
@@ -495,7 +508,7 @@ export default function BookingDetailsPage() {
   const primaryIsAccount = !primaryEmail || primaryEmail === String(user?.email || '').trim().toLowerCase();
 
   // One short line for the photo badge: "In 12 days", "Starts tomorrow", "Day 3 of 7"…
-  const photoBadge: string | null = !phaseBadge ? null
+  const photoBadge: string | null = !phaseBadge || tripPhase === 'ended' ? null
     : tripPhase === 'upcoming' ? (daysToStart === 1 ? 'Starts tomorrow' : `In ${phaseBadge.big}`)
     : phaseBadge.big;
 
@@ -543,7 +556,7 @@ export default function BookingDetailsPage() {
   const remainingAfterDueNow = Math.max(0, offlineRemaining - dueNow);
 
   // One due date for the whole page (same rule as emails: per-trip → global → 5 days).
-  const payBefore = resolveDueDate(startMid, trip?.payment_due_days_before, paymentSettings.dueDaysBefore);
+  const payBefore = resolveDueDate(startMid, trip?.payment_due_days_before, paymentSettings.dueDaysBefore, booking.created_at);
   const fmtPay = payBefore ? fmtDate(payBefore) : null;
 
   const maskAadhaar = (a?: string) => {
@@ -554,7 +567,7 @@ export default function BookingDetailsPage() {
   };
 
   const statusTheme = (() => {
-    switch (status) {
+    switch (isPast && booking.booking_status !== 'remaining_submitted' ? 'completed' : status) {
       case 'confirmed':   return { chip: 'bg-green-50 text-green-800 ring-green-200', label: 'Confirmed', icon: <CheckCircle className="h-3.5 w-3.5" /> };
       case 'on_trip':     return { chip: 'bg-blue-50 text-blue-800 ring-blue-200', label: 'On trip', icon: <MapPin className="h-3.5 w-3.5" /> };
       case 'completed':   return { chip: 'bg-purple-50 text-purple-800 ring-purple-200', label: 'Completed', icon: <CheckCircle className="h-3.5 w-3.5" /> };
@@ -569,7 +582,7 @@ export default function BookingDetailsPage() {
   })();
 
   // Trip status card: one plain-language headline + 4 milestones (no jargon like "booking progress").
-  const seatConfirmed = ['confirmed', 'on_trip', 'completed'].includes(status);
+  const seatConfirmed = isPast || ['confirmed', 'on_trip', 'completed'].includes(status);
   const verifying = status === 'pending' || booking.booking_status === 'remaining_submitted' || hasPendingTxn;
   const journey: { tone: 'green' | 'blue' | 'amber' | 'purple'; title: string; sub: string } = (() => {
     if (isPast) return { tone: 'purple', title: 'Hope you had a great trip', sub: `Back home on ${fmtDateShortD(endMid)}` };
@@ -596,7 +609,6 @@ export default function BookingDetailsPage() {
     purple: { bar: 'bg-purple-600', soft: 'bg-purple-200', text: 'text-purple-700', dot: 'bg-purple-600' },
   }[journey.tone];
 
-  const whatsappLink = trip?.whatsapp_group_link;
   const supportWhatsapp = 'https://wa.me/918218020972';
   const supportPhone = 'tel:+918218020972';
 
@@ -657,9 +669,10 @@ export default function BookingDetailsPage() {
     if (status === 'cancelled') return { kind: 'cancelled', icon: <XCircle className="h-5 w-5" />, title: 'Booking cancelled', sub: { none: 'No payment was made', full: 'Fully refunded', part: 'Partly refunded', pending: 'Refund in progress' }[refundState], tile: 'bg-gray-100 text-gray-600' };
     if (pendingCash) return { kind: 'cash', icon: <IndianRupee className="h-5 w-5" />, title: 'Pay in cash', sub: 'Your seat is confirmed once we receive it', tile: 'bg-amber-50 text-amber-600' };
     if (booking.booking_status === 'remaining_submitted' || status === 'pending' || hasPendingTxn) return { kind: 'pending', icon: <Clock className="h-5 w-5" />, title: 'Payment being verified', sub: "We'll email you as soon as it's confirmed", tile: 'bg-blue-50 text-blue-600' };
+    if (showRemainingPayment && isPast) return { kind: 'seat_locked', icon: <IndianRupee className="h-5 w-5" />, title: 'Amount still to pay', sub: 'Your trip is over. Please clear the balance.', tile: 'bg-amber-50 text-amber-600' };
     if (showRemainingPayment) return { kind: 'seat_locked', icon: <Lock className="h-5 w-5" />, title: 'Seat reserved', sub: 'Pay the balance to confirm your seat', tile: 'bg-amber-50 text-amber-600' };
     if (custPaymentStatus === 'paid') return { kind: 'paid', icon: <CheckCircle className="h-5 w-5" />, title: 'Fully paid', sub: 'Thank you for your payment', tile: 'bg-green-50 text-green-600' };
-    return { kind: 'partial', icon: <Clock className="h-5 w-5" />, title: 'Partly paid', sub: 'Your seat is confirmed. Pay the balance before the trip.', tile: 'bg-amber-50 text-amber-600' };
+    return { kind: 'partial', icon: <Clock className="h-5 w-5" />, title: 'Partly paid', sub: isPast ? 'Your trip is over. Please clear the balance.' : 'Your seat is confirmed. Pay the balance before the trip.', tile: 'bg-amber-50 text-amber-600' };
   })();
   const balanceLeft = payCfg.kind === 'seat_locked' ? remainingAmount : offlineRemaining;
   // Each payment on its own line once there is more than one (or for a cancelled booking).
@@ -668,7 +681,7 @@ export default function BookingDetailsPage() {
   const leftToPay = payCfg.kind === 'seat_locked' ? remainingAmount
     : payCfg.kind === 'pending' ? Math.max(0, finalAmount - paidAmount - submittedPending)
     : offlineRemaining;
-  const dueBy = payBefore ? `Due by ${fmtDateShortD(payBefore)}` : 'Due before the trip';
+  const dueBy = isPast ? '' : payBefore ? `Due by ${fmtDateShortD(payBefore)}` : 'Due before the trip';
   const leftNote = payCfg.kind === 'cash'
     ? (remainingAfterDueNow > 0 ? `${inr(dueNow)} in cash now, the rest ${payBefore ? `by ${fmtDateShortD(payBefore)}` : 'before the trip'}` : 'In cash, to confirm your seat')
     : dueBy;
@@ -696,7 +709,7 @@ export default function BookingDetailsPage() {
   const ticketReady = !isClosed && status !== 'pending' && !pendingCash;
   const quickActions: { key: string; label: string; short: string; tint: string; icon: React.ReactNode; href?: string; external?: boolean; onClick?: () => void; desktopOnly?: boolean }[] = [
     // No ticket or trip group for a cancelled / rejected booking — only support.
-    ...(whatsappLink && !isClosed ? [{ key: 'group', label: 'Trip group', short: 'Group', tint: 'bg-green-50', icon: <MessageCircle className="h-[18px] w-[18px] text-green-600" />, href: whatsappLink, external: true }] : []),
+    ...(groupLink && !isClosed ? [{ key: 'group', label: 'Trip group', short: 'Group', tint: 'bg-green-50', icon: <MessageCircle className="h-[18px] w-[18px] text-green-600" />, href: groupLink, external: true }] : []),
     ...(!ticketReady ? [] : [{ key: 'ticket', label: 'Download ticket', short: 'Ticket', tint: 'bg-purple-50', icon: <Download className="h-[18px] w-[18px] text-purple-700" />, onClick: handleDownloadTicket }]),
     ...(!ticketReady ? [] : [{ key: 'print', label: 'Print ticket', short: 'Print', desktopOnly: true, tint: 'bg-gray-100', icon: <Printer className="h-[18px] w-[18px] text-gray-700" />, onClick: handlePrintTicket }]),
     { key: 'chat', label: 'Chat with us', short: 'Chat', tint: 'bg-emerald-50', icon: <MessageCircle className="h-[18px] w-[18px] text-emerald-600" />, href: supportWhatsapp, external: true },
@@ -794,10 +807,10 @@ export default function BookingDetailsPage() {
           <section className="mb-4 sm:mb-6 bg-gradient-to-br from-orange-50 via-white to-white border border-orange-200 rounded-2xl p-4 sm:p-6 shadow-sm">
             <div className="flex items-end justify-between gap-3 mb-3 sm:mb-4">
               <div className="min-w-0">
-                <p className="text-[11px] sm:text-xs uppercase tracking-wide font-bold text-orange-700 truncate">Balance due</p>
+                <p className="text-[11px] sm:text-xs uppercase tracking-wide font-bold text-orange-700 truncate">{isPast ? 'Still to pay' : 'Balance due'}</p>
                 <p className="text-[28px] sm:text-3xl leading-none font-extrabold text-gray-900 mt-1.5 tabular-nums">{inr(remainingAmount)}</p>
               </div>
-              {fmtPay && (
+              {fmtPay && !isPast && (
                 <span className="flex-shrink-0 inline-flex items-center gap-1 rounded-full bg-orange-100 text-orange-800 px-2.5 py-1 text-xs font-semibold">
                   <Clock className="h-3.5 w-3.5" />Due {fmtDateShortD(payBefore)}
                 </span>
@@ -1009,10 +1022,10 @@ export default function BookingDetailsPage() {
               <div className="hidden lg:block bg-white border border-gray-200/80 rounded-2xl shadow-sm p-5">
                 <h2 className="font-bold text-gray-900 mb-3 flex items-center gap-2"><Sparkles className="h-4 w-4 text-purple-700" />Before you go</h2>
                 <ul className="space-y-2.5 text-sm text-gray-700">
-                  {whatsappLink && (
+                  {groupLink && (
                     <li className="flex items-start gap-2.5">
                       <Check className="h-4 w-4 text-green-600 mt-0.5 flex-shrink-0" />
-                      <span><a href={whatsappLink} target="_blank" rel="noopener noreferrer" className="text-purple-700 font-semibold underline underline-offset-2">Join the trip WhatsApp group</a> to meet your fellow travellers</span>
+                      <span><a href={groupLink} target="_blank" rel="noopener noreferrer" className="text-purple-700 font-semibold underline underline-offset-2">Join the trip WhatsApp group</a> to meet your fellow travellers</span>
                     </li>
                   )}
                   <li className="flex items-start gap-2.5"><Check className="h-4 w-4 text-green-600 mt-0.5 flex-shrink-0" /><span>Carry a valid government ID (Aadhaar, Driving Licence or Passport)</span></li>
@@ -1164,10 +1177,10 @@ export default function BookingDetailsPage() {
               <div className="lg:hidden bg-white border border-gray-200/80 rounded-2xl shadow-sm p-5">
                 <h2 className="font-bold text-gray-900 mb-3 flex items-center gap-2"><Sparkles className="h-4 w-4 text-purple-700" />Before you go</h2>
                 <ul className="space-y-2.5 text-sm text-gray-700">
-                  {whatsappLink && (
+                  {groupLink && (
                     <li className="flex items-start gap-2.5">
                       <Check className="h-4 w-4 text-green-600 mt-0.5 flex-shrink-0" />
-                      <span><a href={whatsappLink} target="_blank" rel="noopener noreferrer" className="text-purple-700 font-semibold underline underline-offset-2">Join the trip WhatsApp group</a> to meet your fellow travellers</span>
+                      <span><a href={groupLink} target="_blank" rel="noopener noreferrer" className="text-purple-700 font-semibold underline underline-offset-2">Join the trip WhatsApp group</a> to meet your fellow travellers</span>
                     </li>
                   )}
                   <li className="flex items-start gap-2.5"><Check className="h-4 w-4 text-green-600 mt-0.5 flex-shrink-0" /><span>Carry a valid government ID (Aadhaar, Driving Licence or Passport)</span></li>

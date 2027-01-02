@@ -31,7 +31,9 @@ export default function BookingForm({ trips, startTrip, sendTickets, paying }: {
   const [leaving, setLeaving] = useState(false);
 
   const trip = trips.find((t) => t.id === tripId);
-  const seats = trip?.departures.find((d) => d.date === date)?.seats_left ?? null;
+  const departure = trip?.departures.find((d) => d.date === date);
+  const seats = departure?.seats_left ?? null;
+  const each = departure?.b2b_price ?? trip?.b2b_price ?? 0;
   const tooMany = seats !== null && group.length > seats;
   const change = (key: number, part: Partial<Person>) => setGroup((all) => all.map((p) => (p.key === key ? { ...p, ...part } : p)));
 
@@ -144,7 +146,7 @@ export default function BookingForm({ trips, startTrip, sendTickets, paying }: {
             <p>{trip ? [date && formatDeparture(date), pickup && `from ${pickup}`].filter(Boolean).join(', ') || 'Choose a date' : 'Choose a trip to see what you pay us.'}</p>
             {trip && (
               <dl className={s.facts}>
-                <div><dt>You pay us<small className="block text-[13px]">{rupees(trip.b2b_price)} × {group.length}</small></dt><dd className={s.big}>{rupees(trip.b2b_price * group.length)}</dd></div>
+                <div><dt>You pay us<small className="block text-[13px]">{rupees(each)} × {group.length}</small></dt><dd className={s.big}>{rupees(each * group.length)}</dd></div>
               </dl>
             )}
             <p className={s.note}>

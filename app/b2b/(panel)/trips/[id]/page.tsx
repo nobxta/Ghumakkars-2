@@ -13,7 +13,8 @@ import { formatDeparture } from '@/lib/recurrence';
 
 export const metadata: Metadata = { title: 'Trip' };
 
-const seats = (d: B2BDeparture) =>
+const seats = (d: B2BDeparture, usual: number) => (d.b2b_price !== usual ? `${rupees(d.b2b_price)}, ` : '') + seatsIn(d);
+const seatsIn = (d: B2BDeparture) =>
   d.status === 'full' ? 'Full' : d.seats_left === null ? 'Open' : `${d.seats_left} ${d.seats_left === 1 ? 'seat' : 'seats'} left`;
 
 /** Small photos per line, so that the last line is full when it can be. */
@@ -95,7 +96,7 @@ export default async function SellerTripPage({ params }: { params: { id: string 
             <h2>Departures</h2>
             {trip.departures.length === 0 ? <p>Not open for booking now.</p> : (
               <ul className={s.dates}>
-                {trip.departures.map((d) => <li key={d.date}>{formatDeparture(d.date)}<span>{seats(d)}</span></li>)}
+                {trip.departures.map((d) => <li key={d.date}>{formatDeparture(d.date)}<span>{seats(d, trip.b2b_price)}</span></li>)}
               </ul>
             )}
           </div>

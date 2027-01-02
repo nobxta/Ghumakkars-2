@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { createClient, getSessionUser } from '@/lib/supabase/client';
+import { moneyOf } from '@/lib/booking-money';
 import type { GoogleIdentity } from '@/lib/google-identity';
 import {
   Activity,
@@ -248,6 +249,10 @@ function Badge({ children, className = '' }: { children: React.ReactNode; classN
     </span>
   );
 }
+
+/** A balance the customer themself still has to pay us. Also once the trip is over. */
+const owesUs = (b: any): boolean =>
+  !['cancelled', 'rejected', 'referred'].includes(b.booking_status) && !b.partner_id && !b.b2b_account_id && moneyOf(b, b.trips).remaining > 0;
 
 function SectionCard({ title, icon, badge, children, className = '', bodyClassName = 'p-5' }: { title: string; icon?: React.ReactNode; badge?: React.ReactNode; children: React.ReactNode; className?: string; bodyClassName?: string }) {
   return (
@@ -887,14 +892,7 @@ export default function AdminUserDetailsPage() {
   };
 
   const getBookingsWithRemainingPayment = () => {
-    return bookings.filter((booking) => {
-      if (booking.booking_status === 'confirmed' || booking.booking_status === 'cancelled' || booking.booking_status === 'rejected') return false;
-      const totalPaid = booking.payment_transactions
-        ?.filter((pt: any) => pt.payment_status === 'verified')
-        .reduce((sum: number, pt: any) => sum + parseFloat(String(pt.amount || 0)), 0) || 0;
-      const remaining = parseFloat(String(booking.final_amount || booking.total_price || 0)) - totalPaid;
-      return remaining > 0;
-    });
+    return bookings.filter(owesUs);
   };
 
   const metrics = useMemo(() => {
@@ -906,13 +904,7 @@ export default function AdminUserDetailsPage() {
         .reduce((s: number, pt: any) => s + parseFloat(String(pt.amount || 0)), 0) || 0;
       return sum + bookingPaid;
     }, 0);
-    const pendingDue = bookings.reduce((sum, booking) => {
-      const total = parseFloat(String(booking.final_amount || booking.total_price || 0));
-      const paidForBooking = booking.payment_transactions
-        ?.filter((pt: any) => pt.payment_status === 'verified')
-        .reduce((s: number, pt: any) => s + parseFloat(String(pt.amount || 0)), 0) || 0;
-      return sum + Math.max(0, total - paidForBooking);
-    }, 0);
+    const pendingDue = bookings.filter(owesUs).reduce((sum, booking) => sum + moneyOf(booking as any, (booking as any).trips).remaining, 0);
 
     return { confirmed, cancelled, paid, pendingDue, remainingPaymentCount: getBookingsWithRemainingPayment().length };
   }, [bookings]);
@@ -1245,12 +1237,8 @@ export default function AdminUserDetailsPage() {
               {bookings.length ? (
                 <div className="space-y-3">
                   {bookings.map((booking) => {
-                    const total = parseFloat(String(booking.final_amount || booking.total_price || 0)) || 0;
-                    const verifiedPaid = booking.payment_transactions
-                      ?.filter((pt: any) => pt.payment_status === 'verified')
-                      .reduce((sum: number, pt: any) => sum + parseFloat(String(pt.amount || 0)), 0) || 0;
-                    const remaining = Math.max(0, total - verifiedPaid);
-                    const hasPendingPayment = remaining > 0 && !['confirmed', 'cancelled', 'rejected'].includes(booking.booking_status);
+                    const { owed: total, paid: verifiedPaid, remaining } = moneyOf(booking as any, (booking as any).trips);
+                    const hasPendingPayment = owesUs(booking);
                     const paidPct = total > 0 ? Math.min(100, Math.round((verifiedPaid / total) * 100)) : 0;
                     const cancelled = ['cancelled', 'rejected'].includes(booking.booking_status);
 

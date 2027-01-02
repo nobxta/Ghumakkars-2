@@ -5,9 +5,11 @@
  * client's claimed prices/quantities are never trusted.
  */
 import {
+  addonsOn,
   computeAddon,
   computeSelections,
   validateSelection,
+  validateRequired,
   validateRoomUpgradeConflicts,
   unitsConsumed,
   validateCapacity,
@@ -60,11 +62,13 @@ export async function validateAndPriceAddons(
     tripDurationDays: number;
     paxCount: number;
     selections: AddonSelection[] | undefined;
+    /** The day they leave: some extras are only for some dates. */
+    departure: string | null;
     /** exclude this booking's own rows from capacity counting (edits) */
     excludeBookingId?: string;
   },
 ): Promise<PricedAddons> {
-  const addons = await loadActiveTripAddons(admin, opts.tripId);
+  const addons = addonsOn(await loadActiveTripAddons(admin, opts.tripId), opts.departure);
   const byId: Record<string, TripAddon> = {};
   for (const a of addons) byId[a.id] = a;
   const ctx = { paxCount: opts.paxCount, tripDurationDays: opts.tripDurationDays || 1 };
@@ -77,6 +81,9 @@ export async function validateAndPriceAddons(
     const err = validateSelection(byId[s.addon_id], s, ctx);
     if (err) return { addons, selections, addonsTotal: 0, error: err };
   }
+
+  const missing = validateRequired(addons, selections, ctx.paxCount);
+  if (missing) return { addons, selections, addonsTotal: 0, error: missing };
 
   // A traveller can't be in two room upgrades.
   const conflict = validateRoomUpgradeConflicts(selections, byId);

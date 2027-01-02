@@ -8,6 +8,7 @@ import {
   computeAddon,
   priceRuleLabel,
   validateSelection,
+  isForEveryone,
   usesPassengerSelection,
   usesQuantity,
   formatINR,
@@ -78,13 +79,13 @@ export default function CustomizeTripStep({
       // Room upgrades are mutually exclusive per traveller — pull this pid out of
       // any other room upgrade before adding it here.
       if (a.is_room_upgrade) {
-        next = next.map((s) => {
-          if (s.addon_id === a.id) return s;
+        // A room nobody is left in is taken off.
+        next = next.flatMap((s) => {
+          if (s.addon_id === a.id) return [s];
           const other = addons.find((x) => x.id === s.addon_id);
-          if (other?.is_room_upgrade && (s.passenger_ids || []).includes(pid)) {
-            return { ...s, passenger_ids: (s.passenger_ids || []).filter((p) => p !== pid) };
-          }
-          return s;
+          if (!other?.is_room_upgrade || !(s.passenger_ids || []).includes(pid)) return [s];
+          const left = (s.passenger_ids || []).filter((p) => p !== pid);
+          return left.length || other.is_required ? [{ ...s, passenger_ids: left }] : [];
         });
       }
       next = next.map((s) =>
@@ -168,7 +169,7 @@ export default function CustomizeTripStep({
                   {/* Passenger picker */}
                   {usesPassengerSelection(a.pricing_method) && (
                     <div>
-                      <p className="text-xs font-semibold text-gray-700 mb-1.5">Select travellers</p>
+                      <p className="text-xs font-semibold text-gray-700 mb-1.5">{isForEveryone(a) ? 'For every traveller' : 'Select travellers'}</p>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                         {passengers.map((p, i) => {
                           const on = (sel!.passenger_ids || []).includes(p.pid);
@@ -176,6 +177,7 @@ export default function CustomizeTripStep({
                             <button
                               key={p.pid}
                               type="button"
+                              disabled={isForEveryone(a)}
                               onClick={() => togglePassenger(a, p.pid)}
                               className={`flex items-center gap-2 px-2.5 py-2 rounded-lg border text-left transition-colors ${
                                 on ? 'border-purple-400 bg-purple-50' : 'border-gray-200 hover:border-purple-200'

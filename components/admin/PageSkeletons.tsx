@@ -170,12 +170,6 @@ export function BookingDetailSkeleton() {
   </Page>;
 }
 
-export function TripDetailSkeleton() {
-  return <Page name="Trip details" back="trips" layout="space-y-6">
-    <Summary count={4} layout="grid grid-cols-2 gap-px lg:grid-cols-4" /><Records columns={['user','pair','amount','pill','actions']} />
-  </Page>;
-}
-
 export function PartnerDetailSkeleton() {
   return <Page name="Partner details" back="partners"><Summary count={4} layout={four} />
     <Records columns={['pair','text','amount','amount','amount','pill']} /><Facts />

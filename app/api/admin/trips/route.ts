@@ -22,6 +22,7 @@ export async function GET() {
         current_participants,
         start_date,
         end_date,
+        postponed_to_date,
         duration_days,
         duration_text,
         is_active,
@@ -31,6 +32,7 @@ export async function GET() {
         recurrence_day,
         recurrence_weeks_ahead,
         custom_dates,
+        date_settings,
         pickup_points,
         addons_enabled
       `)

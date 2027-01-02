@@ -26,7 +26,7 @@ import { WhatsappLogoIcon as WhatsappLogo } from '@phosphor-icons/react/dist/csr
 import { XIcon as X } from '@phosphor-icons/react/dist/csr/X';
 import { XCircleIcon as XCircle } from '@phosphor-icons/react/dist/csr/XCircle';
 import { createClient, getSessionUser } from '@/lib/supabase/client';
-import { formatDeparture, scheduleLabel } from '@/lib/recurrence';
+import { formatDeparture, scheduleLabel, type DateSettings } from '@/lib/recurrence';
 import { todayInIndia, upcomingDepartures } from '@/lib/trip-dates';
 import { returnToList } from '@/lib/trips-list-view';
 import { askAboutTripLink, tripQuestionLink } from '@/lib/contact';
@@ -38,6 +38,8 @@ import TripCard, { isBookable, type Trip as CardTrip } from '@/components/trips/
 import cardStyles from '@/components/trips/TripCard.module.css';
 import Gallery from './Gallery';
 import { effectivePerPersonPrice } from '@/lib/early-bird';
+import { listPriceOn, priceRange } from '@/lib/trip-price';
+import { dueInWords } from '@/lib/payment-due';
 import { iconFor, placeIcon } from './included-icon';
 
 interface ItineraryDay { day?: number; title?: string; description?: string; activities?: string[] }
@@ -90,6 +92,7 @@ interface Trip {
   recurrence_day?: number | null;
   recurrence_weeks_ahead?: number | null;
   custom_dates?: string[] | null;
+  date_settings?: DateSettings | null;
   pickup_points?: string[] | null;
   seats_taken?: Record<string, number> | null;
 }
@@ -114,7 +117,7 @@ const textButton = 'no-min-touch inline-flex h-10 items-center gap-1 text-sm fon
  * photos, the day plan, sharing and the way to the booking form, where the date and
  * pickup point are chosen. Here they are only told.
  */
-export default function TripDetailClient({ trip, nearby = [] }: { trip: Trip; nearby?: NearbyGroup[] }) {
+export default function TripDetailClient({ trip, nearby = [], dueDays }: { trip: Trip; nearby?: NearbyGroup[]; dueDays: number }) {
   const params = useParams();
   const router = useRouter();
   const [user, setUser] = useState<any>(null);
@@ -149,11 +152,14 @@ export default function TripDetailClient({ trip, nearby = [] }: { trip: Trip; ne
   const isResting = !isPastTrip && (isPaused || seats?.left === 0);
   const isOpen = !isPastTrip && !isResting;
 
+  // A date can have its own price: then the page tells the lowest one.
+  const { from: price, varies } = priceRange(trip, (date) => (isOpen ? effectivePerPersonPrice(trip, date) : listPriceOn(trip, date)));
+
   // Early bird: the same rule the server charges by (lib/early-bird.ts). Below it is only put into words.
   const earlyBird = !isOpen ? null : (() => {
     const eb: any = trip.early_bird_conditions;
     const ebPrice = trip.early_bird_price;
-    if (!ebPrice || effectivePerPersonPrice(trip) >= Number(trip.discounted_price)) return null;
+    if (!ebPrice || price !== Number(ebPrice) || effectivePerPersonPrice(trip) >= Number(trip.discounted_price)) return null;
     const conditions = Array.isArray(eb.conditions) ? eb.conditions : [];
 
     const now = new Date();
@@ -191,7 +197,6 @@ export default function TripDetailClient({ trip, nearby = [] }: { trip: Trip; ne
   const place = placeLine(trip.destination, trip.title);
   const photos = Array.from(new Set([trip.cover_image_url || trip.image_url, ...(trip.display_sections?.photos !== false && Array.isArray(trip.gallery_images) ? trip.gallery_images : [])].filter(Boolean))) as string[];
 
-  const price = Number(earlyBird ? earlyBird.price : trip.discounted_price) || 0;
   const before = Number(earlyBird ? trip.discounted_price : trip.original_price) || 0;
   const off = isOpen && price > 0 && before > price ? Math.round((1 - price / before) * 100) : 0;
   // Early bird is paid in full; and a lock price that isn't below the price locks nothing.
@@ -217,7 +222,6 @@ export default function TripDetailClient({ trip, nearby = [] }: { trip: Trip; ne
   // Open, but without a price or a date there is nothing to book yet: offer to ask instead.
   const canBook = isOpen && price > 0 && dates.length > 0;
   const canLock = canBook && !earlyBird && lock > 0 && lock < price;
-  const dueDays = Number(trip.payment_due_days_before) || 0;
 
   const show = trip.display_sections || {};
   const days: ItineraryDay[] = show.itinerary !== false && Array.isArray(trip.day_wise_itinerary) ? trip.day_wise_itinerary : [];
@@ -253,7 +257,7 @@ export default function TripDetailClient({ trip, nearby = [] }: { trip: Trip; ne
 
   const share = async () => {
     const url = `${window.location.origin}/trips/${trip.slug || trip.id}`;
-    const text = isOpen && price > 0 ? `${title}, ${rupees(price)} per person` : title;
+    const text = isOpen && price > 0 ? `${title}, ${varies ? 'from ' : ''}${rupees(price)} per person` : title;
     if (navigator.share) {
       try { await navigator.share({ title, text, url }); return; } catch (e: any) { if (e?.name === 'AbortError') return; }
     }
@@ -332,7 +336,7 @@ export default function TripDetailClient({ trip, nearby = [] }: { trip: Trip; ne
                 )}
                 {price > 0 ? (
                   <>
-                    <p className="text-sm text-gray-600"><b className="text-[28px] font-extrabold leading-8 tracking-tight tabular-nums text-gray-900">{rupees(price)}</b> / person</p>
+                    <p className="text-sm text-gray-600">{varies && 'From '}<b className="text-[28px] font-extrabold leading-8 tracking-tight tabular-nums text-gray-900">{rupees(price)}</b> / person</p>
                     {off > 0 && (
                       <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm leading-5">
                         <s className="text-gray-500"><span className="sr-only">Usual price </span>{rupees(before)}</s>
@@ -360,7 +364,7 @@ export default function TripDetailClient({ trip, nearby = [] }: { trip: Trip; ne
                 {canLock && (
                   <p className="mt-4 flex gap-2 rounded-xl bg-purple-50 p-3 text-[13px] leading-5 text-gray-700 lg:mt-3">
                     <LockSimple size={18} weight="duotone" className="mt-px shrink-0 text-purple-700" aria-hidden />
-                    <span>Lock your seat with <b className="text-gray-900">{rupees(lock)}</b>. Pay {rupees(price - lock)} {dueDays ? `at least ${dueDays} ${dueDays === 1 ? 'day' : 'days'} before you leave` : 'later'}, or all at once.</span>
+                    <span>Lock your seat with <b className="text-gray-900">{rupees(lock)}</b>. Pay {varies ? 'the rest' : rupees(price - lock)} {dueInWords(dueDays)}, or all at once.</span>
                   </p>
                 )}
 
@@ -506,7 +510,7 @@ export default function TripDetailClient({ trip, nearby = [] }: { trip: Trip; ne
               {price > 0 ? (
                 <>
                   <p className="flex h-7 flex-wrap items-center gap-x-2 overflow-hidden">
-                    <b className="whitespace-nowrap text-xl font-extrabold leading-7 tracking-tight text-gray-900">{rupees(price)}</b>
+                    <b className="whitespace-nowrap text-xl font-extrabold leading-7 tracking-tight text-gray-900">{varies && <span className="text-sm font-semibold text-gray-600">From </span>}{rupees(price)}</b>
                     {off > 0 && <s className="leading-7 text-gray-500"><span className="sr-only">Usual price </span>{rupees(before)}</s>}
                   </p>
                   <p className={canBook && (earlyBird || canLock) ? 'font-semibold text-green-800' : ''}>{!isOpen ? (isPaused ? 'Last price' : 'Fully booked') : !canBook ? 'Dates coming soon' : earlyBird ? 'Early bird price' : canLock ? `Lock seat for ${rupees(lock)}` : 'per person'}</p>

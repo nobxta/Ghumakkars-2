@@ -45,7 +45,7 @@ export const HOME_FAQS: HomeFaq[] = [
     id: 'seat-lock',
     question: 'What is seat lock?',
     answer:
-      'Seat lock lets you hold your seat by paying a fixed amount per person now, shown on the trip page, and the rest later. The balance is usually due 5 days before departure, and your booking shows the exact date. The seat-lock amount is non-refundable once your seat is confirmed. If the balance is not paid on time, the seat may be released.',
+      'Seat lock lets you hold your seat by paying a fixed amount per person now, shown on the trip page, and the rest later. The balance is due a few days before departure. You see the exact date before you pay, and on your booking. The seat-lock amount is non-refundable once your seat is confirmed. If the balance is not paid on time, the seat may be released.',
   },
   {
     id: 'cancel',

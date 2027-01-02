@@ -6,7 +6,7 @@ import { withSeats } from '@/lib/trip-seats-server';
 import type { Trip } from '@/components/trips/TripCard';
 
 const CARD_COLUMNS =
-  'id,slug,title,short_description,description,destination,original_price,discounted_price,discount_percentage,duration_days,duration_text,max_participants,current_participants,start_date,end_date,image_url,cover_image_url,is_active,status,booking_disabled,seat_lock_price,early_bird_price,is_recurring,recurrence_day,recurrence_weeks_ahead,custom_dates,postponed_to_date,booking_deadline_date,pickup_points,is_featured,created_at';
+  'id,slug,title,short_description,description,destination,original_price,discounted_price,discount_percentage,duration_days,duration_text,max_participants,current_participants,start_date,end_date,image_url,cover_image_url,is_active,status,booking_disabled,seat_lock_price,early_bird_price,is_recurring,recurrence_day,recurrence_weeks_ahead,custom_dates,date_settings,postponed_to_date,booking_deadline_date,pickup_points,is_featured,created_at';
 const PAST_STATUSES = ['completed', 'cancelled', 'postponed'];
 
 /** Places seen as part of a trip to a bigger one next door. */

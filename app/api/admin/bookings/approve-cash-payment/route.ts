@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requireAdmin } from '@/lib/auth-helpers';
 import { notifyBookingStatus } from '@/lib/booking-notify';
-import { adjustTripSeats, seatDelta, syncBookingPaymentMirrors } from '@/lib/booking-admin-sync';
+import { adjustTripSeats, seatDelta, SEAT_STATUSES, syncBookingPaymentMirrors } from '@/lib/booking-admin-sync';
 import { withErrorLog } from '@/lib/error-log';
 
 export const runtime = "nodejs";
@@ -109,7 +109,7 @@ async function handlePOST(request: NextRequest) {
           .from('bookings')
           .select('*', { count: 'exact', head: true })
           .eq('user_id', bookingUser.user_id)
-          .in('booking_status', ['confirmed', 'seat_locked'])
+          .in('booking_status', SEAT_STATUSES)
           .neq('id', bookingId);
 
         if (previousBookings === 0) {

@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requireAdmin } from '@/lib/auth-helpers';
 import { sendPaymentReminderEmail } from '@/lib/email';
+import { remainingOf } from '@/lib/booking-money';
+import { toDateString } from '@/lib/recurrence';
+import { lastTripDay, todayInIndia } from '@/lib/trip-dates';
 
 export const runtime = "nodejs";
 
@@ -40,6 +43,11 @@ export async function POST(
           destination,
           start_date,
           end_date,
+          is_recurring,
+          postponed_to_date,
+          duration_days,
+          duration_text,
+          discounted_price,
           payment_due_days_before,
           cover_image_url,
           image_url
@@ -57,12 +65,17 @@ export async function POST(
       return NextResponse.json({ error: 'This booking is with a partner. The customer pays the partner, so no reminder is sent.' }, { status: 400 });
     }
 
-    // Calculate remaining amount
-    const totalPaid = booking.payment_transactions
-      ?.filter((pt: any) => pt.payment_status === 'verified')
-      .reduce((sum: number, pt: any) => sum + parseFloat(String(pt.amount || 0)), 0) || 0;
+    if (booking.b2b_account_id) {
+      return NextResponse.json({ error: 'The seller owes this, not the customer, so no reminder is sent.' }, { status: 400 });
+    }
+    if (['cancelled', 'rejected'].includes(booking.booking_status)) {
+      return NextResponse.json({ error: 'This booking is cancelled, so there is nothing to pay.' }, { status: 400 });
+    }
 
-    const remainingAmount = parseFloat(String(booking.final_amount || booking.total_price || 0)) - totalPaid;
+    // The same amount the customer sees on their booking page.
+    const remainingAmount = Math.round(remainingOf(booking, booking.trips));
+    const home = booking.trips && lastTripDay(booking.trips, booking.departure_date);
+    const tripOver = !!home && home < toDateString(todayInIndia());
 
     if (remainingAmount <= 0) {
       return NextResponse.json({ error: 'No remaining payment for this booking' }, { status: 400 });
@@ -75,7 +88,7 @@ export async function POST(
       const { data: ps } = await adminClient.from('payment_settings').select('seat_lock_due_days_before').order('created_at', { ascending: false }).limit(1).single();
       if (ps?.seat_lock_due_days_before != null) globalDueDays = Number(ps.seat_lock_due_days_before);
     } catch { /* fall back to 5 */ }
-    const dueDate = resolveDueDate(booking.trips?.start_date, (booking.trips as any)?.payment_due_days_before, globalDueDays);
+    const dueDate = tripOver ? null : resolveDueDate(booking.departure_date || booking.trips?.start_date, (booking.trips as any)?.payment_due_days_before, globalDueDays, booking.created_at);
 
     // Log the activity
     await adminClient
@@ -103,9 +116,10 @@ export async function POST(
           tripTitle: booking.trips?.title || 'Trip',
           destination: booking.trips?.destination || '',
           photo: booking.trips?.cover_image_url || booking.trips?.image_url,
-          startDate: booking.trips?.start_date || '',
+          startDate: booking.departure_date || booking.trips?.start_date || '',
           remainingAmount: remainingAmount,
           dueDate: dueDate?.toISOString() || '',
+          tripOver,
         }
       );
 

@@ -2,7 +2,8 @@ import { b2bDb } from '@/lib/b2b/db';
 import { getSettings, type B2BSettings } from '@/lib/b2b/settings';
 import { toDateString } from '@/lib/recurrence';
 import { todayInIndia, upcomingDepartures } from '@/lib/trip-dates';
-import { PAST_STATUSES, isClosedForBooking, seatCount, seatsLeftOn } from '@/lib/trip-seats';
+import { PAST_STATUSES, hasSeatLimit, isClosedForBooking, seatCount, seatLimitOn, seatsLeftOn } from '@/lib/trip-seats';
+import { listPriceOn } from '@/lib/trip-price';
 import { pendingSeats, seatsTakenByDate } from '@/lib/trip-seats-server';
 import { blocks, calmCaps, dayText, dayTitle, lengthInWords, listItems, pickupPoints, plain } from '@/lib/trip-text';
 
@@ -19,6 +20,9 @@ export interface B2BDeparture {
   /** Null: this trip has no seat limit. */
   seats_left: number | null;
   status: 'open' | 'full';
+  /** What the seller pays for one traveller on this date, and our own price for it. */
+  b2b_price: number;
+  public_price: number;
 }
 
 export interface B2BTrip {
@@ -52,22 +56,26 @@ const COLUMNS =
   'id, slug, title, destination, short_description, description, full_description, discounted_price, duration_days, duration_text, '
   + 'image_url, cover_image_url, gallery_images, highlights, day_wise_itinerary, included_features, excluded_features, free_perks, '
   + 'pickup_points, display_sections, is_active, status, booking_disabled, booking_deadline_date, start_date, postponed_to_date, '
-  + 'is_recurring, recurrence_day, recurrence_weeks_ahead, custom_dates, max_participants, current_participants';
+  + 'is_recurring, recurrence_day, recurrence_weeks_ahead, custom_dates, date_settings, max_participants, current_participants';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function departuresOf(trip: any, settings: B2BSettings): B2BDeparture[] {
+/** A date that costs ₹1,000 more on our site costs the seller ₹1,000 more too. */
+function departuresOf({ raw: trip, price, settings }: Sellable): B2BDeparture[] {
   if (!settings.bookings_open || isClosedForBooking(trip)) return [];
   const first = todayInIndia();
   first.setDate(first.getDate() + settings.close_days);
   return upcomingDepartures(trip).filter((date) => date >= toDateString(first)).map((date) => {
     const left = trip.is_recurring ? seatsLeftOn(trip, date) : seatCount(trip)?.left ?? null;
-    return { date, seats_left: left, status: left === 0 ? 'full' : 'open' };
+    const public_price = listPriceOn(trip, date);
+    const more = public_price - (Number(trip.discounted_price) || 0);
+    return { date, seats_left: left, status: left === 0 ? 'full' : 'open', b2b_price: Math.max(1, Math.round((price + more) * 100) / 100), public_price };
   });
 }
 
-function toTrip({ raw: trip, price, settings }: Sellable): B2BTripDetail {
+function toTrip(found: Sellable): B2BTripDetail {
+  const { raw: trip, price } = found;
   const show = trip.display_sections || {};
-  const departures = departuresOf(trip, settings);
+  const departures = departuresOf(found);
   const next = departures.find((d) => d.status === 'open')?.date ?? null;
   const days: any[] = show.itinerary !== false && Array.isArray(trip.day_wise_itinerary) ? trip.day_wise_itinerary : [];
   const photos = [trip.cover_image_url || trip.image_url, ...(show.photos !== false ? trip.gallery_images || [] : [])];
@@ -123,7 +131,7 @@ async function load(idOrSlug?: string): Promise<Sellable[]> {
   return Promise.all(live.map(async (trip) => {
     // Not withSeats(): when seats can't be counted it says "no limit", and a seller would oversell.
     const price = priceOf.get(trip.id)!;
-    if (!(Number(trip.max_participants) > 0)) return { raw: trip, price, settings };
+    if (!hasSeatLimit(trip)) return { raw: trip, price, settings };
     if (trip.is_recurring) return { raw: { ...trip, seats_taken: await seatsTakenByDate(admin, trip.id, { checkouts: true }) }, price, settings };
     // `current_participants` only knows confirmed people. Bookings waiting for us hold a seat too.
     return { raw: { ...trip, current_participants: (Number(trip.current_participants) || 0) + await pendingSeats(admin, trip.id) }, price, settings };
@@ -165,6 +173,6 @@ export async function isOversold(tripId: string, date: string): Promise<boolean>
   const [found] = await load(tripId);
   if (!found) return true;
   const { raw } = found;
-  const max = Number(raw.max_participants) || 0;
+  const max = seatLimitOn(raw, date);
   return max > 0 && (raw.is_recurring ? raw.seats_taken[date] || 0 : raw.current_participants) > max;
 }

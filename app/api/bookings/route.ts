@@ -8,7 +8,7 @@ import { validateAndPriceAddons, writeBookingAddons, passengerNameMap } from '@/
 import { withErrorLog } from '@/lib/error-log';
 import { checkCoupon } from '@/lib/coupons';
 import { effectivePerPersonPrice } from '@/lib/early-bird';
-import { isClosedForBooking } from '@/lib/trip-seats';
+import { isClosedForBooking, seatLimitOn } from '@/lib/trip-seats';
 import { SEAT_STATUSES } from '@/lib/booking-admin-sync';
 import { expireStaleOnlineBookings, ONLINE_CHECKOUT_TTL_MS } from '@/lib/booking-holds';
 import { notifyBookingStatus } from '@/lib/booking-notify';
@@ -100,7 +100,7 @@ async function handlePOST(request: NextRequest) {
 
     const { data: trip, error: tripError } = await adminClient
       .from('trips')
-      .select('id, max_participants, current_participants, is_active, status, booking_disabled, discounted_price, seat_lock_price, early_bird_price, early_bird_conditions, is_recurring, recurrence_day, recurrence_weeks_ahead, custom_dates, duration_days, addons_enabled, start_date, postponed_to_date, booking_deadline_date')
+      .select('id, max_participants, current_participants, is_active, status, booking_disabled, discounted_price, seat_lock_price, early_bird_price, early_bird_conditions, is_recurring, recurrence_day, recurrence_weeks_ahead, custom_dates, date_settings, duration_days, addons_enabled, start_date, postponed_to_date, booking_deadline_date')
       .eq('id', trip_id)
       .single();
 
@@ -116,7 +116,7 @@ async function handlePOST(request: NextRequest) {
       );
     }
 
-    const max = Number(trip.max_participants) || 0;
+    const max = seatLimitOn(trip, departure_date && String(departure_date));
     const requested = Number(number_of_participants);
 
     if (!Number.isSafeInteger(requested) || requested < 1 || passengers.length !== requested) {
@@ -194,12 +194,15 @@ async function handlePOST(request: NextRequest) {
       }
     }
 
+    // The day they leave, also for trips with one fixed date.
+    const leavesOn: string | null = validatedDeparture || trip.postponed_to_date || trip.start_date || null;
+
     // ─── Server-side price validation (anti-tampering) ───
     // Never trust client-supplied amounts. Recompute the expected price and
     // verify the claimed discounts actually exist.
     // Early-bird price only while its conditions are actually met (same rule
     // the booking page uses) — it can't be claimed after it has ended.
-    const perPerson = effectivePerPersonPrice(trip);
+    const perPerson = effectivePerPersonPrice(trip, validatedDeparture);
     const expectedBase = inrAmount(perPerson * requested);
 
     const claimedBaseTotal = Number(total_price);
@@ -274,6 +277,7 @@ async function handlePOST(request: NextRequest) {
         tripDurationDays: Number(trip.duration_days) || 1,
         paxCount: requested,
         selections: addon_selections,
+        departure: leavesOn,
       });
       if (pricedAddons.error) {
         return NextResponse.json({ error: pricedAddons.error }, { status: 400 });

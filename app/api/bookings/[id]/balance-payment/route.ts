@@ -10,8 +10,8 @@ import { recordBalancePayment, reconcileBalancePayments } from '@/lib/razorpay-l
 
 export const runtime = 'nodejs';
 
-// Bookings whose balance the customer can pay online.
-const PAYABLE_STATUSES = ['seat_locked', 'confirmed'];
+// Bookings whose balance the customer can pay online. Also after the trip.
+const PAYABLE_STATUSES = ['seat_locked', 'confirmed', 'on_trip', 'completed'];
 
 /**
  * POST /api/bookings/:id/balance-payment

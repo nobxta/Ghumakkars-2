@@ -7,6 +7,10 @@ import { regionOf, neighboursOf } from '@/lib/regions';
 import { todayInIndia } from '@/lib/trip-dates';
 import { isClosedForBooking, isFull, openDepartures } from '@/lib/trip-seats';
 import { withSeats } from '@/lib/trip-seats-server';
+import { priceRange } from '@/lib/trip-price';
+import { createAdminClient } from '@/lib/supabase/admin';
+import { globalDueDays, resolveDueDays } from '@/lib/payment-due';
+import { TRIP_COLUMNS } from '@/lib/trip-columns';
 import TripDetailClient, { type NearbyGroup } from './TripDetailClient';
 
 // ISR: trip detail is public and identical for everyone. Render on the server
@@ -20,7 +24,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 // page render share one DB round trip instead of two.
 const getTrip = cache(async (idOrSlug: string) => {
   const supabase = createPublicClient();
-  const query = supabase.from('trips').select('*');
+  const query = supabase.from('trips').select(TRIP_COLUMNS);
   const { data } = UUID_RE.test(idOrSlug)
     ? await query.eq('id', idOrSlug).single()
     : await query.eq('slug', idOrSlug).single();
@@ -29,7 +33,7 @@ const getTrip = cache(async (idOrSlug: string) => {
 
 // Only what a trip card needs.
 const CARD_COLUMNS =
-  'id,slug,title,short_description,description,destination,original_price,discounted_price,discount_percentage,duration_days,duration_text,max_participants,current_participants,start_date,end_date,image_url,cover_image_url,gallery_images,is_active,status,booking_disabled,seat_lock_price,early_bird_price,is_recurring,recurrence_day,recurrence_weeks_ahead,custom_dates,postponed_to_date,booking_deadline_date,pickup_points,is_featured,created_at';
+  'id,slug,title,short_description,description,destination,original_price,discounted_price,discount_percentage,duration_days,duration_text,max_participants,current_participants,start_date,end_date,image_url,cover_image_url,gallery_images,is_active,status,booking_disabled,seat_lock_price,early_bird_price,is_recurring,recurrence_day,recurrence_weeks_ahead,custom_dates,date_settings,postponed_to_date,booking_deadline_date,pickup_points,is_featured,created_at';
 const PAST_STATUSES = ['completed', 'cancelled', 'postponed'];
 
 /**
@@ -70,7 +74,8 @@ async function getNearby(trip: any): Promise<NearbyGroup[]> {
 export async function generateMetadata({ params }: { params: { id: string } }): Promise<Metadata> {
   const trip = await getTrip(String(params.id));
   if (!trip) return { title: 'Trip not found', robots: { index: false, follow: true } };
-  const price = trip.discounted_price ? `₹${Number(trip.discounted_price).toLocaleString('en-IN')}` : '';
+  const lowest = priceRange(trip).from;
+  const price = lowest ? `₹${lowest.toLocaleString('en-IN')}` : '';
   const days = trip.duration_text?.trim() || (trip.duration_days ? `${trip.duration_days} days` : '');
   const facts = [days, price && `from ${price}`].filter(Boolean).join(' · ');
   const base =
@@ -142,7 +147,7 @@ function tripJsonLd(trip: any) {
         ? {
             offers: {
               '@type': 'Offer',
-              price: Number(trip.discounted_price),
+              price: priceRange(trip).from,
               priceCurrency: 'INR',
               availability,
               url,
@@ -163,11 +168,14 @@ export default async function TripDetailPage({ params }: { params: { id: string 
   const trip = await getTrip(String(params.id));
   // Preserve the previous behaviour: a missing trip redirects to the list.
   if (!trip) redirect('/trips');
-  const nearby = await getNearby(trip).catch(() => [] as NearbyGroup[]);
+  const [nearby, usualDueDays] = await Promise.all([
+    getNearby(trip).catch(() => [] as NearbyGroup[]),
+    globalDueDays(createAdminClient()).catch(() => null),
+  ]);
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdString(tripJsonLd(trip)) }} />
-      <TripDetailClient trip={trip} nearby={nearby} />
+      <TripDetailClient trip={trip} nearby={nearby} dueDays={resolveDueDays(trip.payment_due_days_before, usualDueDays)} />
     </>
   );
 }

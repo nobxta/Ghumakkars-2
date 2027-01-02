@@ -8,7 +8,13 @@
  */
 export async function register() {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
-    if (process.env.NEXT_PHASE === 'phase-production-build' || process.env.WHATSAPP_DISABLED === '1') return;
+    if (process.env.NEXT_PHASE === 'phase-production-build') return;
+    // Live site only: a local run uses the same database.
+    if (process.env.NODE_ENV === 'production') {
+      const { keepTripsFinished } = await import('./lib/finish-trips');
+      keepTripsFinished();
+    }
+    if (process.env.WHATSAPP_DISABLED === '1') return;
     const { bootWhatsApp } = await import('./lib/whatsapp/service');
     void bootWhatsApp();
   }

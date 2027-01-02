@@ -1,96 +1,49 @@
 import { Bone } from '@/components/ui/Skeleton';
+import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { Plus } from 'lucide-react';
-import { ValuePlaceholder, Lines, panel, slots, Summary } from './SkeletonParts';
+import { Lines, panel, slots, Summary } from './SkeletonParts';
+import s from './trips/trips.module.css';
 
-type TripStats = Record<'total' | 'ongoing' | 'active' | 'scheduled' | 'draft' | 'completed' | 'cancelled' | 'postponed', number>;
-
-export function TripsHeader({ stats }: { stats?: TripStats }) {
+export function TripsHeader({ loading, children }: { loading?: boolean; children?: ReactNode }) {
   return (
     <>
-      <div className="flex justify-between items-center gap-3">
-        <div>
-          <h1 className="text-xl sm:text-2xl md:text-3xl font-bold text-gray-900 tracking-tight">Trips</h1>
-          <p className="text-[11px] sm:text-xs text-gray-500">{!stats ? <ValuePlaceholder /> : stats.total} total</p>
-        </div>
-        <Link
-          href="/admin/trips/create"
-          className="neon-button px-3 sm:px-5 py-2 sm:py-2.5 rounded-lg sm:rounded-xl text-xs sm:text-sm font-semibold flex items-center space-x-1.5 shadow-md whitespace-nowrap"
-        >
-          <Plus className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-          <span>New Trip</span>
-        </Link>
-      </div>
-
-      {/* Stats - Compact */}
-      <div className="grid grid-cols-4 md:grid-cols-4 lg:grid-cols-8 gap-2 sm:gap-3">
-        <div className="bg-white rounded-lg sm:rounded-xl border-2 border-purple-200 p-2 sm:p-3 shadow-md">
-          <p className="text-xs text-gray-600 mb-1">Total</p>
-          <p className="text-lg sm:text-xl font-bold text-gray-900">{!stats ? <ValuePlaceholder /> : stats.total}</p>
-        </div>
-        <div className="bg-white rounded-lg sm:rounded-xl border-2 border-emerald-200 p-2 sm:p-3 shadow-md">
-          <p className="text-xs text-gray-600 mb-1">Ongoing</p>
-          <p className="text-xl font-bold text-emerald-600">{!stats ? <ValuePlaceholder /> : stats.ongoing}</p>
-        </div>
-        <div className="bg-white rounded-lg sm:rounded-xl border-2 border-green-200 p-2 sm:p-3 shadow-md">
-          <p className="text-xs text-gray-600 mb-1">Active</p>
-          <p className="text-xl font-bold text-green-600">{!stats ? <ValuePlaceholder /> : stats.active}</p>
-        </div>
-        <div className="bg-white rounded-lg sm:rounded-xl border-2 border-yellow-200 p-2 sm:p-3 shadow-md">
-          <p className="text-xs text-gray-600 mb-1">Scheduled</p>
-          <p className="text-xl font-bold text-yellow-600">{!stats ? <ValuePlaceholder /> : stats.scheduled}</p>
-        </div>
-        <div className="bg-white rounded-lg sm:rounded-xl border-2 border-gray-200 p-2 sm:p-3 shadow-md">
-          <p className="text-xs text-gray-600 mb-1">Drafts</p>
-          <p className="text-xl font-bold text-gray-600">{!stats ? <ValuePlaceholder /> : stats.draft}</p>
-        </div>
-        <div className="bg-white rounded-lg sm:rounded-xl border-2 border-blue-200 p-2 sm:p-3 shadow-md">
-          <p className="text-xs text-gray-600 mb-1">Completed</p>
-          <p className="text-xl font-bold text-blue-600">{!stats ? <ValuePlaceholder /> : stats.completed}</p>
-        </div>
-        <div className="bg-white rounded-lg sm:rounded-xl border-2 border-red-200 p-2 sm:p-3 shadow-md">
-          <p className="text-xs text-gray-600 mb-1">Cancelled</p>
-          <p className="text-xl font-bold text-red-600">{!stats ? <ValuePlaceholder /> : stats.cancelled}</p>
-        </div>
-        <div className="bg-white rounded-lg sm:rounded-xl border-2 border-orange-200 p-2 sm:p-3 shadow-md">
-          <p className="text-xs text-gray-600 mb-1">Postponed</p>
-          <p className="text-xl font-bold text-orange-600">{!stats ? <ValuePlaceholder /> : stats.postponed}</p>
-        </div>
-      </div>
+      <h1>Trips</h1>
+      {(loading || children) && <div className={s.tabs}>
+        {children || <div className={s.track} aria-hidden>
+          {slots(2).map(i => <div key={i} className={`${s.tab} flex items-center justify-center`}><Bone className="h-3.5 w-16" /></div>)}
+        </div>}
+      </div>}
+      <Link href="/admin/trips/create" className={s.new}><Plus aria-hidden /><span>New trip</span></Link>
     </>
   );
 }
 
 export function TripsSkeleton() {
-  return <div className="space-y-6">
-    <TripsHeader />
+  return <div className={s.page}><div className={s.body}>
+    <TripsHeader loading />
     <TripCards />
-  </div>;
+  </div></div>;
 }
 
 export function TripCards() {
-  return <div role="status" aria-label="Loading trips">
-      <div className="mb-4 flex h-7 items-center gap-2"><Bone className="h-5 w-5 rounded-full" /><Bone className="h-5 w-44" /></div>
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-        {slots(6).map(i => <div key={i} className="rounded-xl border-2 border-slate-100 bg-white p-4">
-          <div className="mb-3 flex h-[60px] items-start justify-between gap-2">
-            <div className="min-w-0 flex-1 pt-1">
-              <Bone className={i % 2 ? 'h-5 w-4/5' : 'h-5 w-full'} />
-              <div className="mt-2.5 flex items-center gap-1"><Bone className="h-4 w-4 rounded-full" /><Bone className="h-3 w-3/5" tone="soft" /></div>
-            </div>
-            <div className="flex gap-1">{slots(3).map(j => <div key={j} className="p-1.5"><Bone className="h-4 w-4" /></div>)}</div>
-          </div>
-          <div className="mb-3 grid grid-cols-2 gap-3">
-            {slots(4).map(j => <div key={j} className="flex h-10 items-center gap-2">
-              <Bone className="h-4 w-4 rounded" tone="purple" /><Lines narrow={j === 2} />
-            </div>)}
-          </div>
-          <div className="flex items-center justify-between border-t border-slate-200 pt-3">
-            <Bone className="h-[27px] w-20 rounded-full" tone="purple" /><Bone className="h-3 w-24" />
-          </div>
-        </div>)}
-      </div>
-    </div>;
+  return <div role="status" aria-label="Loading trips" className={s.group}>
+    <div className={s.grid}>
+      {slots(8).map(i => <div key={i} className={`${s.card} ${s.bone}`}>
+        <Bone className={s.photo} />
+        <div className={s.about}><div>
+          <Bone className={i % 2 ? 'mt-1 h-4 w-4/5' : 'mt-1 h-4 w-full'} />
+          <Bone className="mt-2.5 h-3 w-3/5" tone="soft" />
+        </div></div>
+        <div className={s.figures}>
+          {slots(3).map(j => <div key={j}><Bone className="h-3.5 w-12" tone="soft" /><Bone className="my-1 hidden h-4 w-14 sm:block" /></div>)}
+        </div>
+        <div className={s.foot}>
+          <div className={s.sell}><Bone className="h-6 w-11 rounded-full" /><Bone className="h-3 w-16" tone="soft" /></div>
+        </div>
+      </div>)}
+    </div>
+  </div>;
 }
 
 export function BookingRows() {

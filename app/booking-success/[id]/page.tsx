@@ -28,6 +28,7 @@ interface Booking {
   wallet_amount_used?: number | string | null;
   waived_amount?: number | string | null;
   departure_date?: string | null;
+  created_at?: string | null;
   trips?: {
     title?: string;
     destination?: string;
@@ -48,6 +49,7 @@ export default function BookingSuccessPage() {
   const [booking, setBooking] = useState<Booking | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [usualDueDays, setUsualDueDays] = useState<number | null>(null);
 
   const bookingId = params.id as string;
 
@@ -56,7 +58,7 @@ export default function BookingSuccessPage() {
       try {
         const { data, error } = await supabase
           .from('bookings')
-          .select(`id, booking_status, payment_status, payment_mode, number_of_participants, total_price, amount_paid, final_amount, payment_amount, payment_method, coupon_code, coupon_discount, wallet_amount_used, waived_amount, addons_total, departure_date,
+          .select(`id, booking_status, payment_status, payment_mode, number_of_participants, total_price, amount_paid, final_amount, payment_amount, payment_method, coupon_code, coupon_discount, wallet_amount_used, waived_amount, addons_total, departure_date, created_at,
                    trips:trip_id (title, destination, start_date, end_date, is_recurring, duration_days, discounted_price, payment_due_days_before),
                    payment_transactions ( amount, payment_status, amount_refunded )`)
           .eq('id', bookingId)
@@ -71,6 +73,14 @@ export default function BookingSuccessPage() {
     };
     fetchBooking();
   }, [bookingId, supabase, refreshKey]);
+
+  // For trips without their own number of days to pay the balance.
+  useEffect(() => {
+    fetch('/api/payment/settings')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((s) => s?.dueDaysBefore != null && setUsualDueDays(Number(s.dueDaysBefore)))
+      .catch(() => {});
+  }, []);
 
   // An online booking that still shows unpaid: ask the server to check with
   // Razorpay (the browser may never have reported the payment — e.g. the UPI
@@ -137,7 +147,7 @@ export default function BookingSuccessPage() {
   let paymentDueBy: string | null = null;
   if (status === 'seat_locked') {
     const effectiveStart = trip?.is_recurring && booking.departure_date ? booking.departure_date : trip?.start_date;
-    const due = resolveDueDate(effectiveStart, trip?.payment_due_days_before, null);
+    const due = resolveDueDate(effectiveStart, trip?.payment_due_days_before, usualDueDays, booking.created_at);
     if (due) paymentDueBy = due.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
   }
 

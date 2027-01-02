@@ -3,7 +3,7 @@ import Razorpay from 'razorpay';
 import { getRazorpayConfig, ensureCaptured, findPaidRazorpayPayment } from '@/lib/razorpay';
 
 export { findPaidRazorpayPayment };
-import { claimBookingSeats, CLAIM_LOCKED_STATUSES } from '@/lib/booking-admin-sync';
+import { claimBookingSeats, CLAIM_LOCKED_STATUSES, SEAT_STATUSES } from '@/lib/booking-admin-sync';
 import { markBookingAddonsPaid } from '@/lib/addons-server';
 import { derivePaymentStatus, owedOf } from '@/lib/booking-money';
 import { notifyBookingStatus, notifyAdminsInfo } from '@/lib/booking-notify';
@@ -120,7 +120,7 @@ export async function recordRazorpayBookingPayment(
       .from('bookings')
       .select('*', { count: 'exact', head: true })
       .eq('user_id', (booking as any).user_id)
-      .in('booking_status', ['confirmed', 'seat_locked'])
+      .in('booking_status', SEAT_STATUSES)
       .neq('id', bookingId);
     if (count === 0) await admin.rpc('process_referral_reward', { p_booking_id: bookingId });
   } catch (e) {

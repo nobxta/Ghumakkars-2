@@ -1,756 +1,258 @@
 'use client';
 
-import { TripCards, TripsHeader } from '@/components/admin/BookingTripSkeletons';
-import { AdminPageReveal } from '@/components/admin/AdminPageReveal';
-import { useState, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
-import { createClient } from '@/lib/supabase/client';
-import { Plus, Edit, Trash2, MapPin, Calendar, Users, IndianRupee, Link as LinkIcon, CheckCircle, XCircle, Clock, Send, Ban, DollarSign, MoreVertical, X, Eye, EyeOff, Star } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { moneyOf } from '@/lib/booking-money';
+import { TripCards, TripsHeader } from '@/components/admin/BookingTripSkeletons';
+import { TripCard, isOver, tripStatus, type AdminTrip, type BookedAhead, type TripStatus } from '@/components/admin/trips/TripCard';
+import { TripDialog, type TripQuestion } from '@/components/admin/trips/TripDialog';
+import { TripMenu } from '@/components/admin/trips/TripMenu';
+import { TripSheet } from '@/components/admin/trips/TripSheet';
+import { usePullToRefresh } from '@/components/admin/trips/usePullToRefresh';
+import s from '@/components/admin/trips/trips.module.css';
+import { SEAT_STATUSES } from '@/lib/booking-admin-sync';
+import { toDateString } from '@/lib/recurrence';
+import { createClient } from '@/lib/supabase/client';
+import { TRIP_COLUMNS } from '@/lib/trip-columns';
+import { todayInIndia } from '@/lib/trip-dates';
 
-interface Trip {
-  id: string;
-  title: string;
-  destination: string;
-  original_price: number;
-  discounted_price: number;
-  discount_percentage: number;
-  duration_days: number;
-  max_participants: number;
-  current_participants: number;
-  start_date: string;
-  end_date: string;
-  is_active: boolean;
-  status?: string;
-  scheduled_publish_at?: string;
-  booking_disabled?: boolean;
-  cancellation_reason?: string;
-  postponed_to_date?: string;
-  completed_at?: string;
-  actual_participants?: number;
-  show_on_user_side?: boolean;
-  is_featured?: boolean;
+const GROUPS: [TripStatus, string][] = [
+  ['ongoing', 'Ongoing'],
+  ['active', 'Active'],
+  ['scheduled', 'Scheduled'],
+  ['draft', 'Drafts'],
+  ['postponed', 'Postponed'],
+  ['completed', 'Completed'],
+  ['cancelled', 'Cancelled'],
+];
+
+/** Shows a message above everything, an open sheet included. */
+function onTop(el: HTMLElement | null) {
+  if (!el?.showPopover) return;
+  el.setAttribute('popover', 'manual');
+  el.showPopover();
 }
 
+type Filter = 'all' | 'off' | TripStatus;
+
+/** On sale, except that an admin switched its bookings off. */
+const switchedOff = (trip: AdminTrip) => !!trip.booking_disabled && ['active', 'ongoing'].includes(tripStatus(trip));
+
 export default function AdminTripsPage() {
-  const router = useRouter();
-  const [trips, setTrips] = useState<Trip[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [statusFilter, setStatusFilter] = useState<string>('all');
-  const [selectedTrip, setSelectedTrip] = useState<Trip | null>(null);
-  const [showActionMenu, setShowActionMenu] = useState<string | null>(null);
-  const [showCompleteModal, setShowCompleteModal] = useState(false);
-  const [showCancelModal, setShowCancelModal] = useState(false);
-  const [showPostponeModal, setShowPostponeModal] = useState(false);
-  const [showPriceModal, setShowPriceModal] = useState(false);
-  const [cancelReason, setCancelReason] = useState('');
-  const [postponeDate, setPostponeDate] = useState('');
-  const [newPrice, setNewPrice] = useState('');
-  const [actionLoading, setActionLoading] = useState(false);
-  const supabase = createClient();
+  const [trips, setTrips] = useState<AdminTrip[]>();
+  const [failed, setFailed] = useState(false);
+  const [ahead, setAhead] = useState<BookedAhead>();
+  const [filter, setFilter] = useState<Filter>('all');
+  const [menu, setMenu] = useState<{ id: string; button: HTMLElement; sheet: boolean }>();
+  const [asking, setAsking] = useState<{ question: TripQuestion; trip: AdminTrip }>();
+  const [toast, setToast] = useState<{ text: string }>();
+  const supabase = useMemo(() => createClient(), []);
+
+  const fetchTrips = useCallback(async () => {
+    const { data, error } = await supabase.from('trips').select(TRIP_COLUMNS).order('created_at', { ascending: false });
+    if (error) {
+      console.error('Error fetching trips:', error);
+      setFailed(true);
+      return;
+    }
+    setFailed(false);
+    setTrips((data || []) as unknown as AdminTrip[]);
+  }, [supabase]);
+
+  // Who is booked on dates still to come. Online payments nobody finished don't count.
+  const fetchBooked = useCallback(async () => {
+    const { data, error } = await supabase
+      .from('bookings')
+      .select('trip_id, number_of_participants, booking_status, payment_mode')
+      .gte('departure_date', toDateString(todayInIndia()))
+      .in('booking_status', [...SEAT_STATUSES, 'pending']);
+    if (error) {
+      console.error('Error counting bookings:', error);
+      setAhead(null);
+      return;
+    }
+    const people: Record<string, number> = {};
+    (data || []).forEach((b: any) => {
+      if (b.booking_status === 'pending' && b.payment_mode === 'razorpay') return;
+      people[b.trip_id] = (people[b.trip_id] || 0) + (Number(b.number_of_participants) || 1);
+    });
+    setAhead(people);
+  }, [supabase]);
+
+  const loadedAt = useRef(0);
+  const load = useCallback(async () => {
+    loadedAt.current = Date.now();
+    try { await fetch('/api/admin/trips/sync-status', { method: 'POST' }); } catch { /* the list still loads */ }
+    await Promise.all([fetchTrips(), fetchBooked()]);
+  }, [fetchTrips, fetchBooked]);
+
+  useEffect(() => { load(); }, [load]);
+
+  // Coming back to the app after a while: show what changed meanwhile.
+  useEffect(() => {
+    const back = () => { if (document.visibilityState === 'visible' && Date.now() - loadedAt.current > 60_000) load(); };
+    document.addEventListener('visibilitychange', back);
+    return () => document.removeEventListener('visibilitychange', back);
+  }, [load]);
+
+  const page = useRef<HTMLDivElement>(null);
+  const { body, ring, busy } = usePullToRefresh(load);
 
   useEffect(() => {
-    syncTripStatusThenFetch();
-  }, []);
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(undefined), 3500);
+    return () => clearTimeout(timer);
+  }, [toast]);
 
-  const syncTripStatusThenFetch = async () => {
+  const closeMenu = useCallback(() => setMenu(undefined), []);
+  const closeQuestion = useCallback(() => setAsking(undefined), []);
+
+  /** Shows the change at once, and takes it back if the server refuses. */
+  const change = async (trip: AdminTrip, path: string, next: Partial<AdminTrip>, message: string) => {
+    const before = Object.fromEntries(Object.keys(next).map((key) => [key, (trip as any)[key]]));
+    const apply = (values: object) => setTrips((all) => all?.map((t) => (t.id === trip.id ? { ...t, ...values } : t)));
+    apply(next);
     try {
-      await fetch('/api/admin/trips/sync-status', { method: 'POST' });
-    } catch (_) {}
-    await fetchTrips();
-  };
-
-  const fetchTrips = async () => {
-    try {
-      const { data, error } = await supabase
-        .from('trips')
-        .select('*')
-        .order('created_at', { ascending: false });
-
-      if (error) throw error;
-      setTrips(data || []);
-    } catch (error) {
-      console.error('Error fetching trips:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleDelete = async (id: string) => {
-    try {
-      // Fetch booking summary first
-      const infoRes = await fetch(`/api/admin/trips/${id}`);
-      const info = await infoRes.json().catch(() => ({}));
-      if (!infoRes.ok) {
-        alert(info.error || 'Failed to load trip details');
-        return;
-      }
-
-      const totalBookings = info.metrics?.totalBookings || 0;
-      const confirmedBookings = info.metrics?.confirmedBookings || 0;
-      const pendingBookings = info.metrics?.pendingBookings || 0;
-      const totalRevenue = info.metrics?.totalRevenue || 0;
-
-      // Compute pending amount (booked but not yet fully paid)
-      const pendingAmount = (info.bookings || [])
-        .filter((b: any) => !['cancelled', 'rejected', 'referred'].includes(b.booking_status) && !b.partner_id)
-        .reduce((sum: number, b: any) => sum + moneyOf(b, info.trip).remaining, 0);
-
-      let message: string;
-      if (totalBookings === 0) {
-        message = 'Are you sure you want to delete this trip?\n\nThis action cannot be undone.';
-      } else {
-        message =
-          `⚠️ This trip has EXISTING BOOKINGS:\n\n` +
-          `• Total bookings: ${totalBookings}\n` +
-          `• Confirmed: ${confirmedBookings}\n` +
-          `• Pending / seat-locked: ${pendingBookings}\n` +
-          `• Amount received: ₹${totalRevenue.toLocaleString('en-IN')}\n` +
-          `• Amount pending: ₹${pendingAmount.toLocaleString('en-IN')}\n\n` +
-          `Bookings with money paid can't be deleted: cancel or refund them first. If there are none, deleting removes all of this trip's bookings permanently.\n\n` +
-          `Are you absolutely sure?`;
-      }
-
-      if (!confirm(message)) return;
-
-      const response = await fetch(`/api/admin/trips/${id}${totalBookings > 0 ? '?force=true' : ''}`, {
-        method: 'DELETE',
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        alert(data.error || 'Failed to delete trip');
-        return;
-      }
-      fetchTrips();
-      alert('Trip deleted successfully');
-    } catch (error: any) {
-      alert('Error: ' + error.message);
-    }
-  };
-
-  const handleStatusChange = async (tripId: string, action: string, data?: any) => {
-    setActionLoading(true);
-    try {
-      const response = await fetch(`/api/admin/trips/${tripId}/status`, {
+      const response = await fetch(`/api/admin/trips/${trip.id}/${path}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, ...data }),
+        body: JSON.stringify(next),
       });
-      if (!response.ok) throw new Error('Failed to update trip status');
-      await fetchTrips();
-      setShowCompleteModal(false);
-      setShowCancelModal(false);
-      setShowPostponeModal(false);
-      setShowPriceModal(false);
-      setShowActionMenu(null);
-      alert('Trip updated successfully');
-    } catch (error: any) {
-      alert('Error: ' + error.message);
-    } finally {
-      setActionLoading(false);
+      if (!response.ok) throw new Error();
+      setToast({ text: message });
+    } catch {
+      apply(before);
+      setToast({ text: 'That was not saved. Please try again.' });
     }
   };
 
-  const handleSendReminder = async (tripId: string) => {
-    if (!confirm('Send reminder email to all booked users?')) return;
-    setActionLoading(true);
-    try {
-      const response = await fetch(`/api/admin/trips/${tripId}/send-reminder`, {
-        method: 'POST',
-      });
-      if (!response.ok) throw new Error('Failed to send reminders');
-      alert('Reminders sent successfully');
-    } catch (error: any) {
-      alert('Error: ' + error.message);
-    } finally {
-      setActionLoading(false);
-    }
-  };
+  const frame = (children: ReactNode) => (
+    <div className={s.page} ref={page}>
+      <div ref={ring} className={s.pull} data-busy={busy} aria-hidden />
+      <div ref={body} className={s.body}>{children}</div>
+      <div role="status">{toast && <p key={toast.text} ref={onTop} className={s.toast}>{toast.text}</p>}</div>
+    </div>
+  );
 
-  const handleToggleBooking = async (tripId: string, disabled: boolean) => {
-    try {
-      const response = await fetch(`/api/admin/trips/${tripId}/booking`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ booking_disabled: disabled }),
-      });
-      if (!response.ok) throw new Error('Failed to update booking status');
-      await fetchTrips();
-      alert(`Bookings ${disabled ? 'disabled' : 'enabled'} successfully`);
-    } catch (error: any) {
-      alert('Error: ' + error.message);
-    }
-  };
-
-  const handleToggleVisibility = async (tripId: string, show: boolean) => {
-    try {
-      const response = await fetch(`/api/admin/trips/${tripId}/visibility`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ show_on_user_side: show }),
-      });
-      if (!response.ok) throw new Error('Failed to update visibility');
-      await fetchTrips();
-      setShowActionMenu(null);
-      alert(show ? 'Trip is now visible on user side' : 'Trip is now hidden from user side');
-    } catch (error: any) {
-      alert('Error: ' + error.message);
-    }
-  };
-
-  const handleToggleFeatured = async (tripId: string, featured: boolean) => {
-    // Optimistic: flip the star immediately, roll back on failure.
-    setTrips((prev) => prev.map((t) => (t.id === tripId ? { ...t, is_featured: featured } : t)));
-    try {
-      const response = await fetch(`/api/admin/trips/${tripId}/featured`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ is_featured: featured }),
-      });
-      if (!response.ok) throw new Error('Failed to update featured status');
-    } catch (error: any) {
-      setTrips((prev) => prev.map((t) => (t.id === tripId ? { ...t, is_featured: !featured } : t)));
-      alert('Error: ' + error.message);
-    }
-  };
-
-  // Categorize trips by status (ongoing = active and today within start_date..end_date)
-  const getTripStatus = (trip: Trip): string => {
-    if (trip.status && !['active'].includes(trip.status)) return trip.status;
-    const base = trip.status || (trip.is_active ? 'active' : 'draft');
-    if (base !== 'active' || !trip.start_date || !trip.end_date) return base;
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const start = new Date(trip.start_date);
-    const end = new Date(trip.end_date);
-    start.setHours(0, 0, 0, 0);
-    end.setHours(0, 0, 0, 0);
-    if (today >= start && today <= end) return 'ongoing';
-    return base;
-  };
-
-  const ongoingTrips = trips.filter(trip => getTripStatus(trip) === 'ongoing');
-  const activeTrips = trips.filter(trip => getTripStatus(trip) === 'active');
-  const scheduledTrips = trips.filter(trip => getTripStatus(trip) === 'scheduled');
-  const draftTrips = trips.filter(trip => getTripStatus(trip) === 'draft');
-  const completedTrips = trips.filter(trip => getTripStatus(trip) === 'completed');
-  const cancelledTrips = trips.filter(trip => getTripStatus(trip) === 'cancelled');
-  const postponedTrips = trips.filter(trip => getTripStatus(trip) === 'postponed');
-
-  const stats = {
-    total: trips.length,
-    ongoing: ongoingTrips.length,
-    active: activeTrips.length,
-    scheduled: scheduledTrips.length,
-    draft: draftTrips.length,
-    completed: completedTrips.length,
-    cancelled: cancelledTrips.length,
-    postponed: postponedTrips.length,
-  };
-
-  // Trip Card Component
-  const TripCard = ({ trip }: { trip: Trip }) => {
-    const status = getTripStatus(trip);
-    const statusColors = {
-      active: 'border-green-200 bg-green-50/30',
-      ongoing: 'border-emerald-300 bg-emerald-50/40',
-      scheduled: 'border-yellow-200 bg-yellow-50/30',
-      draft: 'border-gray-200 bg-gray-50/30',
-      completed: 'border-blue-200 bg-blue-50/30',
-      cancelled: 'border-red-200 bg-red-50/30',
-      postponed: 'border-orange-200 bg-orange-50/30',
-    };
-    
-    return (
-      <div data-mosaic-card className={`bg-white rounded-xl border-2 ${statusColors[status as keyof typeof statusColors] || 'border-gray-200'} p-4 shadow-md hover:shadow-lg transition-all`}>
-        <div className="flex items-start justify-between mb-3">
-          <Link href={`/admin/trips/${trip.id}`} className="flex-1 min-w-0">
-            <h3 className="font-bold text-gray-900 text-lg mb-1 truncate group-hover:text-purple-600 transition-colors">
-              {trip.title}
-            </h3>
-            <div className="flex items-center text-sm text-gray-600 mb-2">
-              <MapPin className="h-4 w-4 mr-1 text-purple-600 flex-shrink-0" />
-              <span className="truncate">{trip.destination}</span>
-            </div>
-          </Link>
-          <div className="flex items-center space-x-1 ml-2" onClick={(e) => e.stopPropagation()}>
-            <button
-              type="button"
-              onClick={() => handleToggleFeatured(trip.id, !trip.is_featured)}
-              className={`p-1.5 rounded-lg transition-colors ${
-                trip.is_featured ? 'text-amber-500 hover:bg-amber-50' : 'text-gray-400 hover:bg-gray-100 hover:text-amber-500'
-              }`}
-              title={trip.is_featured ? 'Unpin from top of trips page' : 'Pin to top of trips page (Featured)'}
-              aria-pressed={!!trip.is_featured}
-            >
-              <Star className="h-4 w-4" fill={trip.is_featured ? 'currentColor' : 'none'} />
-            </button>
-            <Link
-              href={`/admin/trips/edit/${trip.id}`}
-              className="p-1.5 text-purple-600 hover:bg-purple-100 rounded-lg transition-colors"
-              title="Edit"
-            >
-              <Edit className="h-4 w-4" />
-            </Link>
-            <div className="relative">
-              <button
-                onClick={() => setShowActionMenu(showActionMenu === trip.id ? null : trip.id)}
-                className="p-1.5 text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
-                title="More actions"
-              >
-                <MoreVertical className="h-4 w-4" />
-              </button>
-              {showActionMenu === trip.id && (
-                <div className="absolute right-0 mt-2 w-56 bg-white rounded-lg shadow-xl border border-gray-200 z-50 py-2">
-                  <button
-                    onClick={() => {
-                      setSelectedTrip(trip);
-                      if (status === 'active') {
-                        setShowCompleteModal(true);
-                      }
-                    }}
-                    className="w-full px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 flex items-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                    disabled={status !== 'active' && status !== 'ongoing'}
-                    title={status === 'completed' ? 'Already completed' : (status !== 'active' && status !== 'ongoing') ? 'Only active/ongoing trips can be marked complete' : 'Mark this trip as completed'}
-                  >
-                    <CheckCircle className="h-4 w-4" />
-                    <span>{status === 'completed' ? 'Completed' : 'Mark Complete'}</span>
-                  </button>
-                  <button
-                    onClick={() => {
-                      setSelectedTrip(trip);
-                      setShowCancelModal(true);
-                    }}
-                    className="w-full px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 flex items-center space-x-2"
-                    disabled={status === 'completed' || status === 'cancelled'}
-                  >
-                    <XCircle className="h-4 w-4" />
-                    <span>Cancel Trip</span>
-                  </button>
-                  <button
-                    onClick={() => {
-                      setSelectedTrip(trip);
-                      setShowPostponeModal(true);
-                    }}
-                    className="w-full px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 flex items-center space-x-2"
-                    disabled={status === 'completed' || status === 'cancelled'}
-                  >
-                    <Clock className="h-4 w-4" />
-                    <span>Postpone</span>
-                  </button>
-                  <button
-                    onClick={() => handleSendReminder(trip.id)}
-                    className="w-full px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 flex items-center space-x-2"
-                    disabled={(status !== 'active' && status !== 'ongoing') || actionLoading}
-                  >
-                    <Send className="h-4 w-4" />
-                    <span>Send Reminder</span>
-                  </button>
-                  <button
-                    onClick={() => handleToggleBooking(trip.id, !trip.booking_disabled)}
-                    className="w-full px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 flex items-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                    disabled={status === 'completed'}
-                    title={status === 'completed' ? 'Completed trips have bookings closed' : undefined}
-                  >
-                    <Ban className="h-4 w-4" />
-                    <span>{trip.booking_disabled ? 'Enable' : 'Disable'} Bookings</span>
-                  </button>
-                  <button
-                    onClick={() => {
-                      setSelectedTrip(trip);
-                      setNewPrice(trip.discounted_price.toString());
-                      setShowPriceModal(true);
-                    }}
-                    className="w-full px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 flex items-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                    disabled={status === 'completed'}
-                    title={status === 'completed' ? 'Cannot change price for completed trips' : undefined}
-                  >
-                    <DollarSign className="h-4 w-4" />
-                    <span>Change Price</span>
-                  </button>
-                  {(status === 'completed' || status === 'cancelled' || status === 'postponed') && (
-                    <button
-                      onClick={() => handleToggleVisibility(trip.id, !(trip.show_on_user_side !== false))}
-                      className="w-full px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 flex items-center space-x-2"
-                      title={trip.show_on_user_side !== false ? 'Hide from user-facing Past Trips' : 'Show on user-facing Past Trips'}
-                    >
-                      {trip.show_on_user_side !== false ? (
-                        <>
-                          <EyeOff className="h-4 w-4" />
-                          <span>Hide from user side</span>
-                        </>
-                      ) : (
-                        <>
-                          <Eye className="h-4 w-4" />
-                          <span>Show on user side</span>
-                        </>
-                      )}
-                    </button>
-                  )}
-                  <hr className="my-1" />
-                  <button
-                    onClick={() => handleDelete(trip.id)}
-                    className="w-full px-4 py-2 text-left text-sm text-red-600 hover:bg-red-50 flex items-center space-x-2"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                    <span>Delete Trip</span>
-                  </button>
-                </div>
-              )}
-            </div>
+  if (!trips) {
+    return frame(
+      <>
+        <TripsHeader loading={!failed} />
+        {failed ? (
+          <div className={s.blank} role="alert">
+            <h2>Your trips did not load</h2>
+            <p>Check your internet connection, then try again.</p>
+            <button type="button" className="btn btn-secondary" onClick={() => { setFailed(false); load(); }}>Try again</button>
           </div>
-        </div>
-        
-        <div className="grid grid-cols-2 gap-3 mb-3">
-          <div className="flex items-center space-x-2">
-            <IndianRupee className="h-4 w-4 text-purple-600" />
-            <div>
-              <p className="font-bold text-gray-900">{trip.discounted_price.toLocaleString()}</p>
-              {trip.discount_percentage > 0 && (
-                <p className="text-xs text-gray-500 line-through">₹{trip.original_price.toLocaleString()}</p>
-              )}
-            </div>
-          </div>
-          <div className="flex items-center space-x-2">
-            <Users className="h-4 w-4 text-purple-600" />
-            <div>
-              <p className="font-semibold text-gray-900">{trip.current_participants}/{trip.max_participants}</p>
-              <p className="text-xs text-gray-500">participants</p>
-            </div>
-          </div>
-          <div className="flex items-center space-x-2">
-            <Calendar className="h-4 w-4 text-purple-600" />
-            <div>
-              <p className="font-semibold text-gray-900">{trip.duration_days} days</p>
-              <p className="text-xs text-gray-500">duration</p>
-            </div>
-          </div>
-          <div className="flex items-center space-x-2">
-            <Calendar className="h-4 w-4 text-purple-600" />
-            <div>
-              <p className="font-semibold text-gray-900 text-xs">
-                {trip.start_date ? new Date(trip.start_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : 'TBD'}
-              </p>
-              <p className="text-xs text-gray-500">start date</p>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex items-center justify-between pt-3 border-t border-gray-200">
-          <span className={`px-3 py-1 rounded-full text-xs font-semibold border-2 ${
-            status === 'active' ? 'bg-green-100 text-green-700 border-green-200'
-            : status === 'completed' ? 'bg-blue-100 text-blue-700 border-blue-200'
-            : status === 'cancelled' ? 'bg-red-100 text-red-700 border-red-200'
-            : status === 'postponed' ? 'bg-orange-100 text-orange-700 border-orange-200'
-            : status === 'ongoing' ? 'bg-emerald-100 text-emerald-700 border-emerald-200'
-            : status === 'scheduled' ? 'bg-yellow-100 text-yellow-700 border-yellow-200'
-            : 'bg-gray-100 text-gray-700 border-gray-200'
-          }`}>
-            {status.charAt(0).toUpperCase() + status.slice(1)}
-          </span>
-          {trip.is_featured && (
-            <span className="inline-flex items-center gap-1 text-xs text-amber-600 font-semibold">
-              <Star className="h-3 w-3" fill="currentColor" /> Featured
-            </span>
-          )}
-          {trip.booking_disabled && (
-            <span className="text-xs text-red-600 font-medium">Bookings Disabled</span>
-          )}
-          {(status === 'completed' || status === 'cancelled' || status === 'postponed') && trip.show_on_user_side === false && (
-            <span className="text-xs text-gray-500 font-medium">Hidden from users</span>
-          )}
-          <Link
-            href={`/admin/trips/${trip.id}`}
-            className="text-xs text-purple-600 hover:text-purple-700 font-semibold"
-          >
-            View Details →
-          </Link>
-        </div>
-      </div>
+        ) : <TripCards />}
+      </>,
     );
-  };
+  }
 
+  const groups = GROUPS
+    .map(([key, label]) => ({ key, label, trips: trips.filter((trip) => tripStatus(trip) === key) }))
+    .filter((group) => group.trips.length > 0);
+  const off = trips.filter(switchedOff);
+  const tabs: { key: Filter; label: string; count: number }[] = [
+    { key: 'all', label: 'All', count: trips.length },
+    // With one kind of trip, its tab would repeat "All".
+    ...(groups.length > 1 ? groups : []).map((group) => ({ key: group.key as Filter, label: group.label, count: group.trips.length })),
+    ...(off.length ? [{ key: 'off' as Filter, label: 'Bookings off', count: off.length }] : []),
+  ];
+  // The last trip of a kind may have just moved on.
+  const active = tabs.some((tab) => tab.key === filter) ? filter : 'all';
+  // "All" keeps what is still to come together, and what is over after it.
+  const join = (over: boolean) => groups.filter((group) => isOver(group.key) === over).flatMap((group) => group.trips);
+  const shown = (active === 'off' ? [{ label: 'Bookings off', trips: off }]
+    : active === 'all' ? [{ label: 'Coming up', trips: join(false) }, { label: 'Finished', trips: join(true) }]
+    : groups.filter((group) => group.key === active)).filter((group) => group.trips.length > 0);
+  const menuTrip = menu && trips.find((trip) => trip.id === menu.id);
 
-  return (
-    <div className="space-y-6">
-      {!loading && <AdminPageReveal />}
-      <TripsHeader stats={loading ? undefined : stats} />
+  const star = (trip: AdminTrip) => change(trip, 'featured', { is_featured: !trip.is_featured },
+    trip.is_featured ? 'No longer shown first' : 'Shown first on the trips page');
+  const bookings = (trip: AdminTrip) => change(trip, 'booking', { booking_disabled: !trip.booking_disabled },
+    trip.booking_disabled ? 'Bookings are on' : 'Bookings are off');
+  const visibility = (trip: AdminTrip, show: boolean) => change(trip, 'visibility', { show_on_user_side: show },
+    show ? 'Shown on the website' : 'Hidden from the website');
 
-      {loading ? <TripCards /> : (
-      <div className="space-y-6">
-            {/* Ongoing Trips (within trip dates) */}
-            {ongoingTrips.length > 0 && (
-              <div>
-                <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-xl font-bold text-gray-900 flex items-center">
-                    <Clock className="h-5 w-5 text-emerald-600 mr-2" />
-                    Ongoing Trips ({ongoingTrips.length})
-                  </h2>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {ongoingTrips.map((trip) => (
-                    <TripCard key={trip.id} trip={trip} />
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Active Trips (upcoming) */}
-            {activeTrips.length > 0 && (
-              <div>
-                <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-xl font-bold text-gray-900 flex items-center">
-                    <CheckCircle className="h-5 w-5 text-green-600 mr-2" />
-                    Active Trips ({activeTrips.length})
-                  </h2>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {activeTrips.map((trip) => (
-                    <TripCard key={trip.id} trip={trip} />
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Scheduled Trips */}
-            {scheduledTrips.length > 0 && (
-              <div>
-                <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-xl font-bold text-gray-900 flex items-center">
-                    <Clock className="h-5 w-5 text-yellow-600 mr-2" />
-                    Scheduled Trips ({scheduledTrips.length})
-                  </h2>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {scheduledTrips.map((trip) => (
-                    <TripCard key={trip.id} trip={trip} />
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Draft Trips */}
-            {draftTrips.length > 0 && (
-              <div>
-                <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-xl font-bold text-gray-900 flex items-center">
-                    <Edit className="h-5 w-5 text-gray-600 mr-2" />
-                    Draft Trips ({draftTrips.length})
-                  </h2>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {draftTrips.map((trip) => (
-                    <TripCard key={trip.id} trip={trip} />
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Completed Trips - Separate Section */}
-            {completedTrips.length > 0 && (
-              <div className="bg-gradient-to-br from-blue-50 to-indigo-50 rounded-2xl border-2 border-blue-200 p-6 shadow-lg">
-                <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-xl font-bold text-gray-900 flex items-center">
-                    <CheckCircle className="h-5 w-5 text-blue-600 mr-2" />
-                    Completed Trips ({completedTrips.length})
-                  </h2>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {completedTrips.map((trip) => (
-                    <TripCard key={trip.id} trip={trip} />
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Cancelled & Postponed Trips */}
-            {(cancelledTrips.length > 0 || postponedTrips.length > 0) && (
-              <div>
-                <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-xl font-bold text-gray-900">Other Status</h2>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {[...cancelledTrips, ...postponedTrips].map((trip) => (
-                    <TripCard key={trip.id} trip={trip} />
-                  ))}
-                </div>
-              </div>
-            )}
-
-        {/* Empty State */}
-        {trips.length === 0 && (
-          <div className="text-center py-12 bg-white rounded-xl border-2 border-purple-200">
-            <MapPin className="h-12 w-12 text-gray-300 mx-auto mb-4" />
-            <p className="text-gray-600 mb-2 font-medium">No trips found</p>
-            <Link href="/admin/trips/create" className="inline-flex items-center space-x-2 px-4 py-2 bg-purple-600 text-white rounded-lg text-sm font-semibold hover:bg-purple-700 transition-colors">
-              <Plus className="h-4 w-4" />
-              <span>Create Your First Trip</span>
-            </Link>
+  return frame(
+    <>
+      <TripsHeader>
+        {tabs.length > 1 && (
+          <div className={s.track} role="group" aria-label="Show trips">
+            {tabs.map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                className={s.tab}
+                aria-pressed={active === tab.key}
+                onClick={(e) => { setFilter(tab.key); e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' }); }}
+              >
+                {tab.label}<span>{tab.count}</span>
+              </button>
+            ))}
           </div>
         )}
-      </div>)}
+      </TripsHeader>
 
-      {/* Complete Trip Modal */}
-      {showCompleteModal && selectedTrip && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-xl shadow-xl max-w-md w-full p-6">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-xl font-bold text-gray-900">Mark Trip as Complete</h2>
-              <button onClick={() => setShowCompleteModal(false)} className="text-gray-400 hover:text-gray-600">
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <p className="text-gray-600 mb-4">Mark &quot;{selectedTrip.title}&quot; as completed?</p>
-            <div className="flex space-x-3">
-              <button
-                onClick={() => setShowCompleteModal(false)}
-                className="flex-1 px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => handleStatusChange(selectedTrip.id, 'complete')}
-                disabled={actionLoading}
-                className="flex-1 px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50"
-              >
-                {actionLoading ? 'Processing...' : 'Mark Complete'}
-              </button>
-            </div>
-          </div>
+      {trips.length === 0 ? (
+        <div className={s.blank}>
+          <h2>No trips yet</h2>
+          <p>Add your first trip with its photos, dates and price. It can stay a draft until you are ready.</p>
+          <Link href="/admin/trips/create" className="btn btn-primary">Add a trip</Link>
         </div>
+      ) : (
+        <>
+          {shown.map((group) => (
+            <section key={`${active}-${group.label}`} className={s.group} aria-label={group.label}>
+              {shown.length > 1 && <h2>{group.label}</h2>}
+              <div className={s.grid}>
+                {group.trips.map((trip, i) => (
+                  <TripCard
+                    key={trip.id}
+                    trip={trip}
+                    index={i}
+                    ahead={ahead}
+                    menuOpen={menu?.id === trip.id}
+                    onStar={() => star(trip)}
+                    onBookings={() => bookings(trip)}
+                    onMenu={(button) => setMenu(menu?.id === trip.id ? undefined : { id: trip.id, button, sheet: page.current!.clientWidth < 560 })}
+                  />
+                ))}
+              </div>
+            </section>
+          ))}
+        </>
       )}
 
-      {/* Cancel Trip Modal */}
-      {showCancelModal && selectedTrip && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-xl shadow-xl max-w-md w-full p-6">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-xl font-bold text-gray-900">Cancel Trip</h2>
-              <button onClick={() => setShowCancelModal(false)} className="text-gray-400 hover:text-gray-600">
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <p className="text-gray-600 mb-4">Cancel &quot;{selectedTrip.title}&quot;?</p>
-            <div className="mb-4">
-              <label className="block text-sm font-medium text-gray-700 mb-2">Reason (Optional)</label>
-              <textarea
-                value={cancelReason}
-                onChange={(e) => setCancelReason(e.target.value)}
-                rows={3}
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-purple-500 outline-none"
-                placeholder="Enter cancellation reason..."
-              />
-            </div>
-            <div className="flex space-x-3">
-              <button
-                onClick={() => {
-                  setShowCancelModal(false);
-                  setCancelReason('');
-                }}
-                className="flex-1 px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => handleStatusChange(selectedTrip.id, 'cancel', { reason: cancelReason })}
-                disabled={actionLoading}
-                className="flex-1 px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 disabled:opacity-50"
-              >
-                {actionLoading ? 'Processing...' : 'Cancel Trip'}
-              </button>
-            </div>
-          </div>
-        </div>
+      {menu?.sheet && menuTrip && (
+        <TripSheet
+          key={menu.id}
+          trip={menuTrip}
+          onClose={closeMenu}
+          onAsk={(question) => setAsking({ question, trip: menuTrip })}
+          onStar={() => star(menuTrip)}
+          onBookings={() => bookings(menuTrip)}
+          onVisibility={(show) => visibility(menuTrip, show)}
+        />
       )}
-
-      {/* Postpone Trip Modal */}
-      {showPostponeModal && selectedTrip && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-xl shadow-xl max-w-md w-full p-6">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-xl font-bold text-gray-900">Postpone Trip</h2>
-              <button onClick={() => setShowPostponeModal(false)} className="text-gray-400 hover:text-gray-600">
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <p className="text-gray-600 mb-4">Postpone &quot;{selectedTrip.title}&quot; to a new date?</p>
-            <div className="mb-4">
-              <label className="block text-sm font-medium text-gray-700 mb-2">New Date</label>
-              <input
-                type="date"
-                value={postponeDate}
-                onChange={(e) => setPostponeDate(e.target.value)}
-                min={new Date().toISOString().split('T')[0]}
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-purple-500 outline-none"
-              />
-            </div>
-            <div className="flex space-x-3">
-              <button
-                onClick={() => {
-                  setShowPostponeModal(false);
-                  setPostponeDate('');
-                }}
-                className="flex-1 px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => handleStatusChange(selectedTrip.id, 'postpone', { date: postponeDate })}
-                disabled={actionLoading || !postponeDate}
-                className="flex-1 px-4 py-2 bg-orange-600 text-white rounded-lg hover:bg-orange-700 disabled:opacity-50"
-              >
-                {actionLoading ? 'Processing...' : 'Postpone Trip'}
-              </button>
-            </div>
-          </div>
-        </div>
+      {menu && !menu.sheet && menuTrip && (
+        <TripMenu
+          key={menu.id}
+          trip={menuTrip}
+          button={menu.button}
+          onClose={closeMenu}
+          onAsk={(question) => setAsking({ question, trip: menuTrip })}
+          onVisibility={(show) => visibility(menuTrip, show)}
+        />
       )}
-
-      {/* Change Price Modal */}
-      {showPriceModal && selectedTrip && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-xl shadow-xl max-w-md w-full p-6">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-xl font-bold text-gray-900">Change Price</h2>
-              <button onClick={() => setShowPriceModal(false)} className="text-gray-400 hover:text-gray-600">
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <p className="text-gray-600 mb-4">Update price for &quot;{selectedTrip.title}&quot;</p>
-            <div className="mb-4">
-              <label className="block text-sm font-medium text-gray-700 mb-2">New Price (₹)</label>
-              <input
-                type="number"
-                value={newPrice}
-                onChange={(e) => setNewPrice(e.target.value)}
-                min="0"
-                step="0.01"
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-purple-500 outline-none"
-                placeholder="Enter new price"
-              />
-            </div>
-            <div className="flex space-x-3">
-              <button
-                onClick={() => {
-                  setShowPriceModal(false);
-                  setNewPrice('');
-                }}
-                className="flex-1 px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => handleStatusChange(selectedTrip.id, 'change_price', { price: parseFloat(newPrice) })}
-                disabled={actionLoading || !newPrice || parseFloat(newPrice) <= 0}
-                className="flex-1 px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 disabled:opacity-50"
-              >
-                {actionLoading ? 'Processing...' : 'Update Price'}
-              </button>
-            </div>
-          </div>
-        </div>
+      {asking && (
+        <TripDialog
+          question={asking.question}
+          trip={asking.trip}
+          onClose={closeQuestion}
+          onDone={(text) => { setToast({ text }); fetchTrips(); fetchBooked(); }}
+        />
       )}
-    </div>
+    </>,
   );
 }

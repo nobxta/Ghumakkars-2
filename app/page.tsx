@@ -179,7 +179,7 @@ export default async function Home() {
                 <ol>
                   {[
                     ['Pick a trip and a date', 'Most trips leave every Friday, with extra dates in the holidays. You see the full total before you pay.'],
-                    ['Lock your seat', `Pay in full, or hold your place${lock ? ` from ${lock}` : ''} and pay the rest later, usually 5 days before you leave. The seat-lock amount is non-refundable.`],
+                    ['Lock your seat', `Pay in full, or hold your place${lock ? ` from ${lock}` : ''} and pay the rest a few days before you leave. The seat-lock amount is non-refundable.`],
                     ['Show up', 'Bring a valid ID and your bag. The stays, the transport and the plan are sorted.'],
                   ].map(([title, text], i) => (
                     <li key={title} data-step className={styles.step}>

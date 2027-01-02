@@ -87,7 +87,7 @@ export default function QuickAddDialog({
             </div>
             <button onClick={onClose} className="ml-auto rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Close"><X className="h-4 w-4" /></button>
           </div>
-          <div className="overflow-y-auto p-4 sm:p-5">
+          <div className="gk-scroll-subtle overflow-y-auto p-4 sm:p-5">
             <OfflineBookingForm onCreated={() => { onClose(); onCreated('Offline booking added'); }} />
           </div>
         </div>

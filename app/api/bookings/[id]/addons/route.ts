@@ -21,7 +21,7 @@ async function handlePOST(req: NextRequest, { params }: { params: { id: string }
   const admin = createAdminClient();
   const { data: booking, error } = await admin
     .from('bookings')
-    .select('id, user_id, trip_id, number_of_participants, passengers')
+    .select('id, user_id, trip_id, number_of_participants, passengers, departure_date')
     .eq('id', params.id)
     .single();
 
@@ -32,7 +32,7 @@ async function handlePOST(req: NextRequest, { params }: { params: { id: string }
 
   const { data: trip } = await admin
     .from('trips')
-    .select('duration_days, addons_enabled')
+    .select('duration_days, addons_enabled, start_date, postponed_to_date')
     .eq('id', booking.trip_id)
     .single();
 
@@ -44,6 +44,7 @@ async function handlePOST(req: NextRequest, { params }: { params: { id: string }
     tripDurationDays: Number(trip.duration_days) || 1,
     paxCount,
     selections,
+    departure: booking.departure_date || trip.postponed_to_date || trip.start_date,
     excludeBookingId: booking.id,
   });
   if (priced.error) return NextResponse.json({ error: priced.error }, { status: 400 });

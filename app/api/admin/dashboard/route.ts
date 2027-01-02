@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requireAdmin } from '@/lib/auth-helpers';
 import { paidOf, refundedOf, owedOf as fullOf } from '@/lib/booking-money';
+import { seatLimitOn } from '@/lib/trip-seats';
 import { countOpenProblems } from '@/lib/log-explain';
 import { isPartnerBooking, partnerMoneyOf, partnerAccountOf } from '@/lib/partner-money';
 
@@ -83,7 +84,7 @@ export async function GET(req: Request) {
     admin.from('profiles').select('created_at', { count: 'exact' }).gte('created_at', prevStart.toISOString()).lte('created_at', prevEnd.toISOString()).limit(20000),
     admin.from('profiles').select('first_name').eq('id', auth.user.id).single(),
     admin.from('trips')
-      .select('id, title, destination, discounted_price, max_participants, start_date, end_date, is_recurring, recurrence_day, recurrence_weeks_ahead, custom_dates, duration_days, is_active, status, cover_image_url, image_url')
+      .select('id, title, destination, discounted_price, max_participants, start_date, end_date, is_recurring, recurrence_day, recurrence_weeks_ahead, custom_dates, date_settings, duration_days, is_active, status, cover_image_url, image_url')
       .order('start_date', { ascending: true }),
     admin.from('bookings')
       .select('id, trip_id, booking_status, number_of_participants, departure_date, payment_method, payment_mode, payment_status, total_price, final_amount, coupon_discount, wallet_amount_used, waived_amount, addons_total, amount_paid, referral_commission, partner_id, partner_price, b2b_account_id, is_offline_booking, user_id, created_at, primary_passenger_name, primary_passenger_phone, primary_passenger_email, trips(title, discounted_price, start_date), payment_transactions(id, amount, payment_status, amount_refunded, created_at, transaction_id, payment_mode, payment_method, payment_type, collected_by)', { count: 'exact' })
@@ -204,7 +205,7 @@ export async function GET(req: Request) {
     const key = `${b.trip_id}|${dep}`;
     const g = depMap.get(key) || {
       key, tripId: b.trip_id, date: dep, title: trip?.title || tripOf(b)?.title || 'Trip', destination: trip?.destination || '',
-      cover: trip?.cover_image_url || trip?.image_url || null, capacity: Number(trip?.max_participants) || 0,
+      cover: trip?.cover_image_url || trip?.image_url || null, capacity: (trip && seatLimitOn(trip, dep)) || 0,
       pax: 0, bookings: 0, collected: 0, due: 0, dueBookingIds: [] as string[], pendingReview: 0,
     };
     if (SEATED.includes(b.booking_status)) g.pax += Number(b.number_of_participants) || 1;

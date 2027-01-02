@@ -17,6 +17,7 @@ import {
 import { isPartnerBooking, partnerMoneyOf, partnerPriceFrom, PARTNER_SETTLEMENT_METHODS } from '@/lib/partner-money';
 import { resolveDueDate } from '@/lib/payment-due';
 import { moneyOf, seatLockBaseOf } from '@/lib/booking-money';
+import { lastTripDay } from '@/lib/trip-dates';
 import { bookingStatusLabel, paymentStatusLabel, bookingStatusChip, paymentStatusChip, MANUAL_STATUSES, effectiveBookingStatus } from '@/lib/booking-status-labels';
 import AdminBookingAddons from '@/components/admin/AdminBookingAddons';
 import AddonsSummary from '@/components/booking/AddonsSummary';
@@ -461,7 +462,7 @@ export default function AdminBookingDetailsPage() {
   const isCancelled = ['cancelled', 'rejected'].includes(status);
   // On Trip / Completed are auto-derived from the trip dates — never set by hand.
   const effStartDate = (booking.trips?.is_recurring && booking.departure_date) ? booking.departure_date : booking.trips?.start_date;
-  const effEndDate = booking.trips?.end_date || effStartDate;
+  const effEndDate = (booking.trips && lastTripDay(booking.trips, booking.departure_date)) || effStartDate;
   const displayStatus = effectiveBookingStatus(status, effStartDate, effEndDate);
   const shortId = booking.id.substring(0, 8).toUpperCase();
   const fmtDate = (d?: string) =>
@@ -543,12 +544,14 @@ export default function AdminBookingDetailsPage() {
   const inr = (n: number) => `₹${n.toLocaleString('en-IN')}`;
   // One payment instruction, used by both the banner and the summary.
   const dueDate = (() => {
-    const due = resolveDueDate(booking.departure_date || booking.trips?.start_date, booking.trips?.payment_due_days_before, dueDaysBefore);
+    const due = resolveDueDate(booking.departure_date || booking.trips?.start_date, booking.trips?.payment_due_days_before, dueDaysBefore, booking.created_at);
     return due ? due.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : null;
   })();
   const showDue = !isReferred && remainingAmount > 0 && !isCancelled;
   const dueText = booking.b2b_company
     ? <><strong>{booking.b2b_company}</strong> still has to pay you <strong>{inr(remainingAmount)}</strong>. Don’t ask the traveller for it.</>
+    : displayStatus === 'completed'
+    ? <>The trip is over and <strong>{inr(remainingAmount)}</strong> is still left to collect.</>
     : status === 'seat_locked'
     ? <>Collect <strong>{inr(remainingAmount)}</strong>{dueDate ? <> by <strong>{dueDate}</strong></> : null} to confirm this seat.</>
     : <>Collect <strong>{inr(remainingAmount)}</strong>{dueDate ? <> by <strong>{dueDate}</strong></> : null}.</>;
@@ -754,7 +757,7 @@ export default function AdminBookingDetailsPage() {
               </div>
             );
           }
-          if (status === 'seat_locked' && showDue) {
+          if ((status === 'seat_locked' || displayStatus === 'completed') && showDue) {
             return (
               <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 flex flex-col sm:flex-row sm:items-center gap-2 print:hidden">
                 <div className="flex items-center gap-2 min-w-0 flex-1">

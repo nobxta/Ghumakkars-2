@@ -3,7 +3,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { requireAdmin, isInternalRequest } from '@/lib/auth-helpers';
 import { releaseBookingHolds } from '@/lib/booking-holds';
 import { notifyBookingStatus } from '@/lib/booking-notify';
-import { adjustTripSeats, seatDelta } from '@/lib/booking-admin-sync';
+import { adjustTripSeats, seatDelta, SEAT_STATUSES } from '@/lib/booking-admin-sync';
 import { withErrorLog } from '@/lib/error-log';
 import { resolveApprovalAlerts } from '@/lib/telegram';
 
@@ -179,7 +179,7 @@ async function handlePOST(request: NextRequest) {
             .from('bookings')
             .select('*', { count: 'exact', head: true })
             .eq('user_id', (paymentTransaction as any).bookings?.user_id)
-            .in('booking_status', ['confirmed', 'seat_locked'])
+            .in('booking_status', SEAT_STATUSES)
             .neq('id', bookingId);
 
           if (previousBookings === 0) {

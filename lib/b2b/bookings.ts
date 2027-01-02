@@ -212,7 +212,7 @@ export async function createBooking(accountId: string, input: BookingInput, by: 
   const { data: row, error: tripError } = await db.from('trips').select('is_recurring, seat_lock_price').eq('id', trip.id).single();
   if (tripError) throw tripError;
   const [lead] = input.travellers;
-  const total = round(trip.b2b_price * count);
+  const total = round(departure.b2b_price * count);
 
   // The first booking is always possible. After that, what is open plus this one must stay under the limit.
   const limit = terms.unpaid_limit;

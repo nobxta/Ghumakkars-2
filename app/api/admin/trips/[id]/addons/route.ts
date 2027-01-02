@@ -50,6 +50,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   const clean = (a: any) => {
     const name = String(a?.name || '').trim();
     const method = METHODS.includes(a?.pricing_method) ? a.pricing_method : 'per_traveller';
+    const dateOrNull = (v: any) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : null);
     const intOrNull = (v: any) => (v == null || v === '' ? null : Math.trunc(Number(v)));
     return {
       trip_id: tripId,
@@ -70,6 +71,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       is_required: !!a?.is_required,
       is_refundable: a?.is_refundable !== false,
       is_active: a?.is_active !== false,
+      available_from: dateOrNull(a?.available_from),
+      available_to: dateOrNull(a?.available_to),
       display_order: Math.trunc(Number(a?.display_order) || 0),
     };
   };
@@ -79,6 +82,9 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     const blank = incoming.find((a) => !String(a?.name || '').trim());
     if (blank) return NextResponse.json({ error: 'Every add-on needs a name.' }, { status: 400 });
   }
+
+  const swapped = incoming.find((a) => a?.available_from && a?.available_to && a.available_from > a.available_to);
+  if (swapped) return NextResponse.json({ error: `${swapped.name || 'An add-on'}: the last departure is before the first one.` }, { status: 400 });
 
   const keepIds: string[] = [];
   try {

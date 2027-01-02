@@ -1,4 +1,5 @@
 import { ImageResponse } from 'next/og';
+import { priceRange } from '@/lib/trip-price';
 import { createPublicClient } from '@/lib/supabase/public';
 import { fetchSelf } from '@/lib/self-fetch';
 
@@ -81,7 +82,7 @@ async function tripCard(idOrSlug: string): Promise<Omit<Card, 'photo'> | null> {
   const supabase = createPublicClient();
   const query = supabase
     .from('trips')
-    .select('title, destination, discounted_price, original_price, seat_lock_price, duration_text, duration_days, status');
+    .select('title, destination, discounted_price, original_price, seat_lock_price, duration_text, duration_days, status, is_recurring, recurrence_day, recurrence_weeks_ahead, custom_dates, date_settings, max_participants, current_participants');
   const { data: trip } = UUID_RE.test(idOrSlug)
     ? await query.eq('id', idOrSlug).maybeSingle()
     : await query.eq('slug', idOrSlug).maybeSingle();
@@ -89,7 +90,7 @@ async function tripCard(idOrSlug: string): Promise<Omit<Card, 'photo'> | null> {
 
   const past = PAST.includes(trip.status || '');
   const duration = trip.duration_text?.trim() || (trip.duration_days ? `${trip.duration_days} days` : '');
-  const now = Number(trip.discounted_price) || 0;
+  const { from: now, varies } = priceRange(trip);
   const was = Number(trip.original_price) || 0;
   const lock = Number(trip.seat_lock_price) || 0;
 
@@ -98,7 +99,7 @@ async function tripCard(idOrSlug: string): Promise<Omit<Card, 'photo'> | null> {
     title: trip.title,
     subtitle: past ? undefined : lock > 0 ? `Lock your seat for just ${inr(lock)}` : 'Small group · stays, travel & plans sorted',
     chip: duration || undefined,
-    price: !past && now > 0 ? { now: inr(now), was: was > now ? inr(was) : undefined, note: 'per person' } : null,
+    price: !past && now > 0 ? { now: inr(now), was: was > now ? inr(was) : undefined, note: varies ? 'per person, onwards' : 'per person' } : null,
     cta: past ? undefined : 'Book now',
     status: past ? (trip.status === 'completed' ? 'Trip completed' : trip.status === 'postponed' ? 'Postponed' : 'Cancelled') : undefined,
   };

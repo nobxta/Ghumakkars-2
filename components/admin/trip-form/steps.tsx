@@ -306,6 +306,10 @@ export function StepDates({ s, set, errors, mode, currentParticipants }: StepPro
           onCustomDatesChange={(v) => set({ customDates: v })}
           durationDays={s.recurringDurationDays}
           onDurationDaysChange={(v) => set({ recurringDurationDays: v })}
+          dateDrafts={s.dateDrafts}
+          onDateDraftChange={(date, draft) => set((prev) => ({ dateDrafts: { ...prev.dateDrafts, [date]: draft } }))}
+          usualPrice={s.discountedPrice}
+          usualSeats={s.maxSeats}
         />
         {errors.schedule && <p className="field-error" role="alert">{errors.schedule}</p>}
       </div>
@@ -330,7 +334,7 @@ export function StepDates({ s, set, errors, mode, currentParticipants }: StepPro
           label="Maximum seats"
           optional
           error={errors.maxSeats}
-          hint={mode === 'edit' ? `Empty = no limit. ${currentParticipants} booked so far.` : 'Empty = no limit (travellers see “Spots available”).'}
+          hint={`${s.isRecurring ? 'On each date. ' : ''}Empty = no limit.${mode === 'edit' ? ` ${currentParticipants} booked so far${s.isRecurring ? ', all dates together' : ''}.` : ''}`}
         >
           {(p) => (
             <input {...p} type="number" inputMode="numeric" min="1" value={s.maxSeats}
@@ -598,7 +602,7 @@ export function StepExtras(props: StepProps & { onAddonRemoved: (d: AddonDraft, 
     <div className="space-y-5">
       <StepHeading step={6} title="Extras & publish" description="Optional extras, what the page shows, then review and publish." />
 
-      <Section title="WhatsApp group" description="Shared with travellers only after their booking is confirmed (not for seat locks or pending bookings).">
+      <Section title="WhatsApp group" description="Shared with travellers once their seat is locked or confirmed. Never shown to visitors or on pending bookings.">
         <Field name="whatsappGroupLink" label="Group invite link" optional>
           {(p) => (
             <input {...p} type="url" value={s.whatsappGroupLink} onChange={(e) => set({ whatsappGroupLink: e.target.value })}

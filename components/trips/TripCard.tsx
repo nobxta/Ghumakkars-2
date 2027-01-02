@@ -3,7 +3,8 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { IMG } from '@/lib/image';
-import { formatDeparture } from '@/lib/recurrence';
+import { formatDeparture, type DateSettings } from '@/lib/recurrence';
+import { priceRange } from '@/lib/trip-price';
 import { todayInIndia } from '@/lib/trip-dates';
 import { bookingEnded, isClosedForBooking, isFull, openDepartures, seatCount } from '@/lib/trip-seats';
 import { tidyTitle, durationLabel, placeLine } from '@/lib/regions';
@@ -49,6 +50,7 @@ export interface Trip {
   recurrence_day?: number | null;
   recurrence_weeks_ahead?: number | null;
   custom_dates?: string[] | null;
+  date_settings?: DateSettings | null;
   pickup_points?: string[] | null;
   is_featured?: boolean;
   created_at?: string;
@@ -85,7 +87,7 @@ export default function TripCard({ trip, departures: given, today: givenToday, e
   const [imgBroken, setImgBroken] = useState(false);
   const image = trip.cover_image_url || trip.image_url;
   const seatsLeft = seatCount(trip, today)?.left ?? null;
-  const price = Number(trip.discounted_price) || 0;
+  const { from: price, varies } = priceRange(trip);
   const original = Number(trip.original_price) || 0;
   const off = price > 0 && original > price ? Math.round((1 - price / original) * 100) : 0;
   const closed = !isBookable(trip);
@@ -157,7 +159,7 @@ export default function TripCard({ trip, departures: given, today: givenToday, e
       ) : (
         <div className={styles.buy}>
           <div className={styles.money}>
-            <p className={styles.price}>{price > 0 ? <><b>₹{inr(price)}</b> /person</> : <b>Price soon</b>}</p>
+            <p className={styles.price}>{price > 0 ? <>{varies && 'from '}<b>₹{inr(price)}</b> /person</> : <b>Price soon</b>}</p>
             {off > 0 && <p className={styles.was}><s><span className="sr-only">Usual price </span>₹{inr(original)}</s> <span>{off}% off</span></p>}
           </div>
           {showLock && <p className={styles.lock}>Lock seat <b>₹{inr(lock)}</b></p>}

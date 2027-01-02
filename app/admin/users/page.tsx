@@ -187,7 +187,7 @@ export default function AdminUsersPage() {
                   if (amt > 0) bookingAmount = amt;
                 }
 
-                if (bookingAmount === 0 && (b.booking_status === 'confirmed' || b.payment_status === 'paid')) {
+                if (bookingAmount === 0 && (['confirmed', 'completed'].includes(b.booking_status) || b.payment_status === 'paid')) {
                   const total = parseFloat(String(b.final_amount || b.total_price || 0));
                   if (!isNaN(total) && total > 0) bookingAmount = total;
                 }

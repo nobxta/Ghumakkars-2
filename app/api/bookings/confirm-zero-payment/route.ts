@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { claimBookingSeats } from '@/lib/booking-admin-sync';
+import { claimBookingSeats, SEAT_STATUSES } from '@/lib/booking-admin-sync';
 import { markBookingAddonsPaid } from '@/lib/addons-server';
 import { withErrorLog } from '@/lib/error-log';
 import { notifyBookingStatus, notifyAdminsInfo } from '@/lib/booking-notify';
@@ -111,7 +111,7 @@ async function handlePOST(request: NextRequest) {
         .from('bookings')
         .select('*', { count: 'exact', head: true })
         .eq('user_id', user.id)
-        .in('booking_status', ['confirmed', 'seat_locked'])
+        .in('booking_status', SEAT_STATUSES)
         .neq('id', bookingId);
       if (previousBookings === 0) {
         await admin.rpc('process_referral_reward', { p_booking_id: bookingId });

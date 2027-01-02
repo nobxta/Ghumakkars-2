@@ -26,7 +26,7 @@ function spentOn(b: Booking): number {
   const verified = (b.payment_transactions || []).filter((t: any) => t.payment_status === 'verified').reduce((s: number, t: any) => s + n(t.amount), 0);
   if (verified > 0) return verified;
   if (n(b.amount_paid) > 0) return n(b.amount_paid);
-  return b.booking_status === 'confirmed' || b.payment_status === 'paid' ? Math.max(0, n(b.final_amount || b.total_price)) : 0;
+  return ['confirmed', 'completed'].includes(b.booking_status) || b.payment_status === 'paid' ? Math.max(0, n(b.final_amount || b.total_price)) : 0;
 }
 
 function toPerson(u: any, bookings: Booking[]): Person {

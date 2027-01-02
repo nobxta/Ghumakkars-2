@@ -3,6 +3,8 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { requireAdmin } from '@/lib/auth-helpers';
 import { revalidateTripById } from '@/lib/revalidate-trips';
 import { isValidTripDeparture } from '@/lib/recurrence';
+import { listPriceOn } from '@/lib/trip-price';
+import { seatLimitOn } from '@/lib/trip-seats';
 import { moneyOf } from '@/lib/booking-money';
 import { validateAndPriceAddons, writeBookingAddons, markBookingAddonsPaid } from '@/lib/addons-server';
 
@@ -52,7 +54,7 @@ export async function POST(
 
     const { data: trip, error: tripError } = await adminClient
       .from('trips')
-      .select('id, title, max_participants, current_participants, booking_disabled, discounted_price, seat_lock_price, is_recurring, recurrence_day, recurrence_weeks_ahead, custom_dates, duration_days, addons_enabled')
+      .select('id, title, max_participants, current_participants, booking_disabled, discounted_price, seat_lock_price, is_recurring, recurrence_day, recurrence_weeks_ahead, custom_dates, date_settings, duration_days, addons_enabled, start_date, postponed_to_date')
       .eq('id', tripId)
       .single();
 
@@ -67,7 +69,7 @@ export async function POST(
       );
     }
 
-    const max = Number(trip.max_participants) || 0;
+    const max = seatLimitOn(trip, departure_date && String(departure_date));
     let current = Number(trip.current_participants) || 0;
     let validatedDeparture: string | null = null;
 
@@ -120,7 +122,7 @@ export async function POST(
       }];
     })();
 
-    const publicBaseTotal = Math.max(0, (Number(trip.discounted_price) || 0) * numParticipants);
+    const publicBaseTotal = Math.max(0, listPriceOn(trip, validatedDeparture) * numParticipants);
     const baseTotal = package_price != null
       ? Math.max(0, parseFloat(String(package_price)) || 0)
       : publicBaseTotal;
@@ -137,6 +139,7 @@ export async function POST(
         tripDurationDays: Number(trip.duration_days) || 1,
         paxCount: numParticipants,
         selections: addon_selections,
+        departure: validatedDeparture || trip.postponed_to_date || trip.start_date,
       });
       if (pricedAddons.error) {
         return NextResponse.json({ error: pricedAddons.error }, { status: 400 });
@@ -174,6 +177,7 @@ export async function POST(
       emergency_contact_phone: emergency_contact_phone ? String(emergency_contact_phone).replace(/\D/g, '').slice(0, 20) : null,
       pickup_point: pickup_point ? String(pickup_point).trim().slice(0, 200) : null,
       is_offline_booking: true,
+      internal_notes: notes ? String(notes).trim().slice(0, 500) || null : null,
       passengers: passengerRows,
     };
     if (booking_date) bookingPayload.created_at = new Date(booking_date).toISOString();

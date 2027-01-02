@@ -41,6 +41,9 @@ export interface TripAddon {
   is_refundable?: boolean | null;
   is_active?: boolean | null;
   display_order?: number | null;
+  /** First and last departure (YYYY-MM-DD) it is for. Empty: no limit on that side. */
+  available_from?: string | null;
+  available_to?: string | null;
 }
 
 /** What a customer picked for a single add-on. */
@@ -110,6 +113,20 @@ export const PRICING_METHOD_LABELS: Record<PricingMethod, string> = {
 /** Methods where the customer picks specific passengers. */
 export function usesPassengerSelection(method: PricingMethod): boolean {
   return method === 'per_traveller' || method === 'per_room' || method === 'per_traveller_night';
+}
+
+/** Required and priced per person: everyone in the booking pays it. */
+export function isForEveryone(addon: TripAddon): boolean {
+  return !!addon.is_required && (addon.pricing_method === 'per_traveller' || addon.pricing_method === 'per_traveller_night');
+}
+
+/** The extras for one departure: a New Year charge only on its own dates. */
+export function addonsOn<T extends TripAddon>(addons: T[], departure?: string | null): T[] {
+  const day = String(departure || '').slice(0, 10);
+  return addons.filter((a) => {
+    if (!a.available_from && !a.available_to) return true;
+    return !!day && (!a.available_from || day >= a.available_from) && (!a.available_to || day <= a.available_to);
+  });
 }
 
 /** Methods where the customer picks a quantity. */
@@ -307,6 +324,18 @@ export function validateSelection(
   return null;
 }
 
+/** A required extra that was left out, or doesn't cover everyone. Returns an error string or null. */
+export function validateRequired(addons: TripAddon[], selections: AddonSelection[], paxCount: number): string | null {
+  for (const a of addons) {
+    if (a.is_active === false || !a.is_required) continue;
+    const sel = selections.find((s) => s.addon_id === a.id);
+    if (!sel || (isForEveryone(a) && new Set(sel.passenger_ids || []).size < paxCount)) {
+      return `${a.name} is part of this trip. Please refresh the page and try again.`;
+    }
+  }
+  return null;
+}
+
 /**
  * No traveller may be assigned to two room upgrades at once (Double + Triple,
  * etc.). Returns an error string or null.
@@ -459,6 +488,10 @@ export function withRequiredSelections(
   const bySel = new Map(selections.map((s) => [s.addon_id, s]));
   for (const a of addons) {
     if (a.is_active === false || !a.is_required) continue;
+    if (isForEveryone(a)) {
+      bySel.set(a.id, { addon_id: a.id, passenger_ids: [...allPassengerIds] });
+      continue;
+    }
     if (bySel.has(a.id)) continue;
     if (usesPassengerSelection(a.pricing_method)) {
       bySel.set(a.id, { addon_id: a.id, passenger_ids: [...allPassengerIds] });

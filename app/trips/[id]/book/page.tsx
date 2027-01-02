@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { createClient, getSessionUser } from '@/lib/supabase/client';
@@ -8,15 +8,18 @@ import { durationLabel } from '@/lib/regions';
 import { lengthInWords } from '@/lib/trip-text';
 import { ArrowLeft, ArrowRight, ChevronUp, CalendarDays, Clock, Plus, X, User, Mail, Phone, Users, AlertCircle, CreditCard, QrCode, IndianRupee, Save, ChevronDown, CheckCircle, Check, MapPin, Tag, Lock, Shield, Zap, Headphones, Info, Sparkles } from 'lucide-react';
 import { inrAmount } from '@/lib/booking-money';
-import { tripDepartures, formatDeparture } from '@/lib/recurrence';
-import { isClosedForBooking, seatsLeftOn } from '@/lib/trip-seats';
+import { tripDepartures, formatDeparture, type DateSettings } from '@/lib/recurrence';
+import { hasSeatLimit, isClosedForBooking, seatLimitOn, seatsLeftOn } from '@/lib/trip-seats';
+import { listPriceOn, priceRange } from '@/lib/trip-price';
 import UpiPayButton from '@/components/UpiPayButton';
 import BrandWordmark from '@/components/BrandWordmark';
 import { upiNote } from '@/lib/upi';
 import { reportClientError } from '@/lib/report-error';
 import { effectivePerPersonPrice } from '@/lib/early-bird';
 import CustomizeTripStep from '@/components/booking/CustomizeTripStep';
+import { balanceDueOn, resolveDueDays } from '@/lib/payment-due';
 import {
+  addonsOn,
   computeSelections,
   withRequiredSelections,
   validateSelection,
@@ -63,11 +66,15 @@ interface Trip {
   destination: string;
   discounted_price: number;
   seat_lock_price?: number;
+  payment_due_days_before?: number | null;
   max_participants: number;
   current_participants: number;
   is_recurring?: boolean;
   recurrence_day?: number;
   custom_dates?: string[] | null;
+  date_settings?: DateSettings | null;
+  early_bird_price?: number | null;
+  early_bird_conditions?: any;
   recurrence_weeks_ahead?: number;
   duration_days?: number;
   duration_text?: string | null;
@@ -76,6 +83,7 @@ interface Trip {
   cover_image_url?: string | null;
   image_url?: string | null;
   start_date?: string | null;
+  postponed_to_date?: string | null;
   booking_disabled?: boolean | null;
   is_active?: boolean | null;
   status?: string | null;
@@ -161,7 +169,7 @@ export default function BookTripPage() {
   const supabase = createClient();
   
   const [currentStep, setCurrentStep] = useState(1);
-  const [addons, setAddons] = useState<TripAddon[]>([]);
+  const [allAddons, setAddons] = useState<TripAddon[]>([]);
   const [addonSelections, setAddonSelections] = useState<AddonSelection[]>([]);
   const [showPaymentDetails, setShowPaymentDetails] = useState(false); // For showing QR/Txn ID after clicking Pay
   const [loading, setLoading] = useState(true);
@@ -199,31 +207,16 @@ export default function BookTripPage() {
   // Force full payment when early bird is active
   useEffect(() => {
     if (trip && paymentMethod === 'seat_lock') {
-      const eb: any = (trip as any).early_bird_conditions;
-      const ebPrice = (trip as any).early_bird_price;
-      if (eb?.enabled && ebPrice && ebPrice > 0 && ebPrice < trip.discounted_price) {
-        const conditions = eb.conditions || [];
-        const now = new Date();
-        let active = conditions.length > 0;
-        for (const c of conditions) {
-          if (c.type === 'date_range' && c.value) {
-            const [s, e] = String(c.value).split('|');
-            if (s && e && (now < new Date(s) || now > new Date(e))) { active = false; break; }
-          }
-          if (c.type === 'first_bookings' && c.value) {
-            if (((trip as any).current_participants || 0) >= parseInt(c.value)) { active = false; break; }
-          }
-        }
-        if (active) setPaymentMethod('full');
-      }
+      if (effectivePerPersonPrice(trip, departureDate) < listPriceOn(trip, departureDate)) setPaymentMethod('full');
     }
-  }, [trip, paymentMethod]);
+  }, [trip, paymentMethod, departureDate]);
   const [paymentMode, setPaymentMode] = useState<'manual' | 'razorpay' | 'both'>('manual');
   const [paymentSettings, setPaymentSettings] = useState<{ 
     qrUrl?: string; 
     upiId?: string; 
     paymentMode?: 'manual' | 'razorpay' | 'both';
     allowCashPayment?: boolean;
+    dueDaysBefore?: number;
     manualMethods?: Array<{
       id: string;
       upi_id: string;
@@ -407,6 +400,9 @@ export default function BookTripPage() {
 
   // ── Dynamic booking steps: the "Customize Trip" step only exists when the trip
   //    has active add-ons; otherwise the classic 3-step flow is used. ──
+  const leavesOn = (trip?.is_recurring ? departureDate : trip?.postponed_to_date || trip?.start_date) || '';
+  // Some extras are only for some dates, like a New Year charge.
+  const addons = useMemo(() => addonsOn(allAddons, leavesOn), [allAddons, leavesOn]);
   const hasAddons = !!trip?.addons_enabled && addons.length > 0;
   const stepKeys: StepKey[] = hasAddons
     ? ['passenger', 'customize', 'id', 'payment']
@@ -511,7 +507,7 @@ export default function BookTripPage() {
     try {
       const idOrSlug = String(params.id);
       const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idOrSlug);
-      const query = supabase.from('trips').select('id, title, destination, discounted_price, seat_lock_price, max_participants, current_participants, early_bird_price, early_bird_conditions, is_recurring, recurrence_day, recurrence_weeks_ahead, custom_dates, duration_days, duration_text, pickup_points, addons_enabled, cover_image_url, image_url, start_date, postponed_to_date, booking_deadline_date, booking_disabled, is_active, status');
+      const query = supabase.from('trips').select('id, title, destination, discounted_price, seat_lock_price, max_participants, current_participants, early_bird_price, early_bird_conditions, is_recurring, recurrence_day, recurrence_weeks_ahead, custom_dates, date_settings, duration_days, duration_text, pickup_points, addons_enabled, payment_due_days_before, cover_image_url, image_url, start_date, postponed_to_date, booking_deadline_date, booking_disabled, is_active, status');
       const { data, error } = isUuid
         ? await query.eq('id', idOrSlug).single()
         : await query.eq('slug', idOrSlug).single();
@@ -525,7 +521,7 @@ export default function BookTripPage() {
       }
       setTrip(data);
       // Seats left on each date. Without them every date stays open and the server decides.
-      if (data.is_recurring && Number(data.max_participants) > 0) {
+      if (data.is_recurring && hasSeatLimit(data)) {
         fetch(`/api/trips/${data.id}/seats`, { cache: 'no-store' })
           .then((r) => (r.ok ? r.json() : null))
           .then((r) => r?.seats_taken && setSeatsTaken(r.seats_taken))
@@ -565,6 +561,7 @@ export default function BookTripPage() {
         upiId: data.upiId ?? data.payment_upi_id ?? undefined,
         paymentMode: mode,
         allowCashPayment: data.allowCashPayment !== false,
+        dueDaysBefore: data.dueDaysBefore,
         manualMethods,
       });
     } catch (error) {
@@ -1149,28 +1146,13 @@ export default function BookTripPage() {
     }
   };
 
-  const isEarlyBirdActive = (): boolean => {
-    if (!trip) return false;
-    const earlyBird: any = (trip as any).early_bird_conditions;
-    const earlyBirdPrice = (trip as any).early_bird_price;
-    if (!earlyBird?.enabled || !earlyBirdPrice || earlyBirdPrice <= 0 || earlyBirdPrice >= trip.discounted_price) return false;
-    const conditions = earlyBird.conditions || [];
-    if (conditions.length === 0) return false;
-    const now = new Date();
-    for (const c of conditions) {
-      if (c.type === 'date_range' && c.value) {
-        const [start, end] = String(c.value).split('|');
-        if (start && end && (now < new Date(start) || now > new Date(end))) return false;
-      }
-      if (c.type === 'first_bookings' && c.value) {
-        if (((trip as any).current_participants || 0) >= parseInt(c.value)) return false;
-      }
-    }
-    return true;
-  };
-
-  // Same rule the server checks (lib/early-bird.ts).
-  const getEffectivePrice = (): number => (trip ? effectivePerPersonPrice(trip as any) : 0);
+  // Same rule the server checks (lib/early-bird.ts). A date can have its own price.
+  const priceOn = (date?: string | null): number => (trip ? effectivePerPersonPrice(trip, date) : 0);
+  const isEarlyBirdActive = (): boolean => !!trip && priceOn(departureDate) < listPriceOn(trip, departureDate);
+  // Until a date is picked, the lowest price.
+  const prices = trip ? priceRange(trip, priceOn) : { from: 0, varies: false };
+  const fromPrice = prices.varies && !departureDate;
+  const getEffectivePrice = (): number => (fromPrice ? prices.from : priceOn(departureDate));
 
   const getBasePrice = () => {
     if (!trip) return 0;
@@ -1308,6 +1290,11 @@ export default function BookTripPage() {
 
   // ── App-shell side effects (must run before any early return) ──
 
+  // The balance is due some days before they leave, or by the day itself when they book later than that.
+  const dueDays = resolveDueDays(trip?.payment_due_days_before, paymentSettings.dueDaysBefore);
+  const dueKnown = trip?.payment_due_days_before != null || paymentSettings.dueDaysBefore != null;
+  const balanceDue = dueKnown ? balanceDueOn(leavesOn, dueDays) : '';
+
   // Seat lock is only offered when the (discounted) total is more than the
   // seat-lock amount — switch back to full payment when it no longer applies.
   useEffect(() => {
@@ -1418,7 +1405,8 @@ export default function BookTripPage() {
 
   const totalPassengers = 1 + passengers.length;
   // If max_participants is null/0 → unlimited seats mode
-  const unlimitedSeats = !trip.max_participants || trip.max_participants <= 0;
+  const seatLimit = seatLimitOn(trip, departureDate);
+  const unlimitedSeats = !seatLimit;
   // The limit is per departure, so a trip with several dates has seats once a date is chosen.
   const seatsOn = (date: string) => seatsLeftOn({ ...trip, seats_taken: seatsTaken }, date) ?? Infinity;
   const availableSpots = unlimitedSeats ? Infinity
@@ -1452,7 +1440,7 @@ export default function BookTripPage() {
   let bar: { caption: string; amount: number | null; label: React.ReactNode; onClick: () => void; disabled?: boolean } | null = null;
   if (stepKey === 'passenger') {
     bar = {
-      caption: `Trip total · ${totalPassengers} ${totalPassengers === 1 ? 'traveller' : 'travellers'}`,
+      caption: `${fromPrice ? 'Trip total from' : 'Trip total'} · ${totalPassengers} ${totalPassengers === 1 ? 'traveller' : 'travellers'}`,
       amount: getBasePrice(),
       label: <>Continue <ArrowRight className="w-4 h-4" /></>,
       onClick: nextStep,
@@ -1467,7 +1455,7 @@ export default function BookTripPage() {
     };
   } else if (stepKey === 'id') {
     bar = {
-      caption: `Trip total · ${totalPassengers} ${totalPassengers === 1 ? 'traveller' : 'travellers'}`,
+      caption: `${fromPrice ? 'Trip total from' : 'Trip total'} · ${totalPassengers} ${totalPassengers === 1 ? 'traveller' : 'travellers'}`,
       amount: getBasePrice() + (hasAddons ? addonsTotalClient : 0),
       label: <>Go to payment <ArrowRight className="w-4 h-4" /></>,
       onClick: nextStep,
@@ -1544,7 +1532,7 @@ export default function BookTripPage() {
     : 0;
   const priceRows = (
     <div className="space-y-3 text-sm">
-      <SummaryRow label={`Base fare · ₹${getEffectivePrice().toLocaleString('en-IN')} × ${totalPassengers}`} value={`₹${getBasePrice().toLocaleString('en-IN')}`} />
+      <SummaryRow label={`${fromPrice ? 'Base fare from' : 'Base fare'} · ₹${getEffectivePrice().toLocaleString('en-IN')} × ${totalPassengers}`} value={`₹${getBasePrice().toLocaleString('en-IN')}`} />
       {hasAddons && addonsTotalClient > 0 && <SummaryRow label={<><Sparkles className="w-3 h-3 text-[#7C3AED]" />Add-ons &amp; upgrades</>} value={`₹${addonsTotalClient.toLocaleString('en-IN')}`} />}
       {couponApplied && <SummaryRow tone="good" label={<><Tag className="w-3 h-3" />Discount{couponApplied.coupon?.code ? ` (${couponApplied.coupon.code})` : ''}</>} value={`−₹${couponOff.toLocaleString('en-IN')}`} />}
       {useWallet && walletAmount > 0 && <SummaryRow tone="good" label="Wallet used" value={`−₹${walletAmount.toLocaleString('en-IN')}`} />}
@@ -1669,7 +1657,7 @@ export default function BookTripPage() {
             <h3 id="seatlock-title" className="text-lg font-bold text-[#0F172A] mb-2">Before you lock your seat</h3>
             <div className="text-sm text-[#64748B] space-y-2.5 mb-6">
               <p>You&apos;ll pay <strong className="text-[#0F172A]">₹{lockNow.toLocaleString('en-IN')}</strong> now to reserve your seat.</p>
-              <p>The remaining <strong className="text-[#0F172A]">₹{remaining.toLocaleString('en-IN')}</strong> must be paid <strong>5 days before departure</strong>.</p>
+              <p>The remaining <strong className="text-[#0F172A]">₹{remaining.toLocaleString('en-IN')}</strong> must be paid <strong>{balanceDue ? `by ${formatDeparture(balanceDue)}` : 'before you leave'}</strong>.</p>
               <p className="flex items-start gap-1.5"><span className="text-amber-500 mt-0.5">•</span><span>The seat-lock amount is <strong className="text-[#0F172A]">non-refundable</strong>.</span></p>
             </div>
             <div className="flex gap-3">
@@ -1806,7 +1794,7 @@ export default function BookTripPage() {
                 </div>
                 <div className="text-right shrink-0">
                   <p className="text-sm font-extrabold text-[#7C3AED] whitespace-nowrap">₹{getEffectivePrice().toLocaleString('en-IN')}</p>
-                  <p className="text-[10px] text-[#94a3b8]">per person</p>
+                  <p className="text-[10px] text-[#94a3b8]">{fromPrice ? 'lowest, per person' : 'per person'}</p>
                 </div>
               </div>
 
@@ -1827,7 +1815,7 @@ export default function BookTripPage() {
                           onClick={() => { setDepartureDate(d); haptic('tap'); if (errField === 'departure') clearErr(); }}
                           aria-pressed={selected}
                           disabled={full}
-                          className="no-min-touch flex flex-col items-center justify-center gap-0.5 sm:gap-1 h-12 sm:h-[60px] rounded-xl sm:rounded-2xl transition-all enabled:active:scale-[0.97] disabled:cursor-not-allowed"
+                          className={`no-min-touch flex flex-col items-center justify-center gap-0.5 sm:gap-1 ${prices.varies ? 'h-[62px] sm:h-[74px]' : 'h-12 sm:h-[60px]'} rounded-xl sm:rounded-2xl transition-all enabled:active:scale-[0.97] disabled:cursor-not-allowed`}
                           style={full
                             ? { background: '#f1f0f4', border: '1.5px solid #e4e1ea', color: '#6c6875' }
                             : selected
@@ -1836,6 +1824,7 @@ export default function BookTripPage() {
                         >
                           <span className="text-[10px] font-semibold uppercase tracking-wide" style={{ opacity: full ? 1 : 0.75 }}>{full ? 'Full' : formatDeparture(d, { weekday: 'short' })}</span>
                           <span className="text-xs sm:text-[13px] font-bold leading-none whitespace-nowrap">{formatDeparture(d, { day: 'numeric', month: 'short' })}</span>
+                          {prices.varies && <span className="text-[11px] font-semibold leading-none tabular-nums" style={{ opacity: full ? 1 : 0.85 }}>₹{priceOn(d).toLocaleString('en-IN')}</span>}
                         </button>
                       );
                     })}
@@ -1895,9 +1884,9 @@ export default function BookTripPage() {
                 <div className="flex items-center justify-between gap-3 mb-3">
                   <div className="min-w-0">
                     <h2 className="text-xs font-bold text-[#475569] uppercase tracking-wider">More travellers</h2>
-                    <p className="text-xs text-[#64748B] mt-1">{totalPassengers} of {trip.max_participants && trip.max_participants > 0 ? trip.max_participants : 5} total</p>
+                    <p className="text-xs text-[#64748B] mt-1">{totalPassengers} of {seatLimit || 5} total</p>
                   </div>
-                  {(!trip.max_participants || trip.max_participants <= 0 || totalPassengers < trip.max_participants) ? (
+                  {(!seatLimit || totalPassengers < seatLimit) ? (
                     <button type="button" onClick={addPassenger}
                       className="shrink-0 flex items-center gap-1.5 h-10 px-4 text-sm font-semibold text-[#7C3AED] bg-white hover:bg-purple-50 active:bg-purple-100 transition-colors rounded-full" style={{ border: '1.5px solid #7C3AED' }}>
                       <Plus className="w-4 h-4" /> Add
@@ -1911,7 +1900,7 @@ export default function BookTripPage() {
                   <button type="button" onClick={addPassenger}
                     className="w-full rounded-[20px] flex flex-col items-center py-7 gap-1.5 transition-colors hover:bg-white active:bg-white"
                     style={{ border: '2px dashed #DDD6FE', background: 'rgba(255,255,255,0.5)' }}
-                    disabled={!!trip.max_participants && trip.max_participants > 0 && totalPassengers >= trip.max_participants}>
+                    disabled={!!seatLimit && totalPassengers >= seatLimit}>
                     <Users className="w-7 h-7 text-[#C4B5FD]" />
                     <p className="text-sm font-medium text-[#64748B]">Travelling with friends?</p>
                     <p className="text-xs text-[#94a3b8]">Tap to add another traveller</p>
@@ -2035,7 +2024,7 @@ export default function BookTripPage() {
                               onClick={() => { if (paymentMethod === 'seat_lock') setPaymentMethod('full'); else setSeatLockModal(true); }}
                               title="Seat lock"
                               titleExtra="(Partial)"
-                              sub={`Pay ₹${seatLockPrice.toLocaleString('en-IN')} now to reserve your seat.`}
+                              sub={`Pay ₹${seatLockPrice.toLocaleString('en-IN')} now to reserve your seat${balanceDue ? `, the rest by ${formatDeparture(balanceDue, { day: 'numeric', month: 'short' })}` : ''}.`}
                               price={`₹${seatLockPrice.toLocaleString('en-IN')}`} />
                           ) : (
                             <div className="p-4 rounded-2xl flex items-start gap-2" style={{ background: '#fffbeb', border: '1px solid #fde68a' }}>

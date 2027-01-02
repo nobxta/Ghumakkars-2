@@ -4,6 +4,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { internalFetchHeaders } from '@/lib/auth-helpers';
 import { internalOrigin } from '@/lib/self-fetch';
 import { withErrorLog } from '@/lib/error-log';
+import { SEAT_STATUSES } from '@/lib/booking-admin-sync';
 import { seatLockBaseOf } from '@/lib/booking-money';
 import {
   getTelegramSettings,
@@ -105,7 +106,7 @@ async function reportStats(admin: AdminClient, range: 'today' | 'week'): Promise
   const confirmed = list.filter((b: any) => b.booking_status === 'confirmed').length;
   const seat = list.filter((b: any) => b.booking_status === 'seat_locked').length;
   const pending = list.filter((b: any) => b.booking_status === 'pending').length;
-  const pax = active.filter((b: any) => ['confirmed', 'seat_locked'].includes(b.booking_status)).reduce((s: number, b: any) => s + (Number(b.number_of_participants) || 1), 0);
+  const pax = active.filter((b: any) => SEAT_STATUSES.includes(b.booking_status)).reduce((s: number, b: any) => s + (Number(b.number_of_participants) || 1), 0);
   const collected = active.reduce((s: number, b: any) => s + paidOf(b), 0);
   return [
     `📊 <b>${range === 'today' ? 'Today' : 'This week'}</b>`,

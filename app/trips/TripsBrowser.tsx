@@ -9,6 +9,7 @@ import cardStyles from '@/components/trips/TripCard.module.css';
 import { formatDeparture } from '@/lib/recurrence';
 import { todayInIndia } from '@/lib/trip-dates';
 import { openDepartures } from '@/lib/trip-seats';
+import { priceRange } from '@/lib/trip-price';
 import { daysRange, placeOf } from '@/lib/regions';
 import { indexTrip, searchTrips } from '@/lib/trip-search';
 import {
@@ -31,7 +32,7 @@ const fmtDate = (d: string) => formatDeparture(d, { day: 'numeric', month: 'shor
 function passes(trip: Trip, f: Filters): boolean {
   if (f.budget) {
     const b = BUDGETS.find((x) => x.value === f.budget)!;
-    const price = Number(trip.discounted_price) || 0;
+    const price = priceRange(trip).from;
     if (price < b.min || price > b.max) return false;
   }
   if (f.length) {
@@ -143,10 +144,10 @@ export default function TripsBrowser({
     const filtered = matches(filters);
     switch (sortBy) {
       case 'price_low':
-        filtered.sort((a, b) => Number(a.discounted_price) - Number(b.discounted_price));
+        filtered.sort((a, b) => priceRange(a).from - priceRange(b).from);
         break;
       case 'price_high':
-        filtered.sort((a, b) => Number(b.discounted_price) - Number(a.discounted_price));
+        filtered.sort((a, b) => priceRange(b).from - priceRange(a).from);
         break;
       case 'duration':
         filtered.sort((a, b) => (daysRange(b.duration_text, b.duration_days)?.max || 0) - (daysRange(a.duration_text, a.duration_days)?.max || 0));

@@ -4,7 +4,7 @@ import { SEAT_STATUSES } from '@/lib/booking-admin-sync';
 import { ONLINE_CHECKOUT_TTL_MS } from '@/lib/booking-holds';
 import { toDateString } from '@/lib/recurrence';
 import { todayInIndia } from '@/lib/trip-dates';
-import type { TripSeatFields } from '@/lib/trip-seats';
+import { hasSeatLimit, type TripSeatFields } from '@/lib/trip-seats';
 
 /**
  * Seats taken on each upcoming departure: booked ones, plus bookings waiting for
@@ -50,7 +50,7 @@ export async function pendingSeats(admin: SupabaseClient, tripId: string): Promi
  */
 export async function withSeats<T extends TripSeatFields & { id: string }>(trips: T[]): Promise<T[]> {
   return Promise.all(trips.map(async (trip) => {
-    if (!trip.is_recurring || !(Number(trip.max_participants) > 0)) return trip;
+    if (!trip.is_recurring || !hasSeatLimit(trip)) return trip;
     try {
       return { ...trip, seats_taken: await seatsTakenByDate(createAdminClient(), trip.id) };
     } catch (e) {

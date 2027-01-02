@@ -32,6 +32,9 @@ export async function GET(
       );
     }
 
+    // The edit form needs the trip alone.
+    if (request.nextUrl.searchParams.has('only_trip')) return NextResponse.json({ trip });
+
     // Fetch bookings with related data
     const { data: bookings, error: bookingsError } = await adminClient
       .from('bookings')
@@ -68,7 +71,9 @@ export async function GET(
       .order('created_at', { ascending: false });
 
     if (bookingsError) {
+      // Never show a trip as empty only because its bookings could not be read.
       console.error('Error fetching bookings:', bookingsError);
+      return NextResponse.json({ error: 'Its bookings could not be read. Please try again.' }, { status: 500 });
     }
 
     // Fetch user profiles for bookings
@@ -78,7 +83,7 @@ export async function GET(
       if (userIds.length > 0) {
         const { data: profiles } = await adminClient
           .from('profiles')
-          .select('id, first_name, last_name, email, phone')
+          .select('id, first_name, last_name, email, phone, avatar_url')
           .in('id', userIds);
 
         if (profiles) {

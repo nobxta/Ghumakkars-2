@@ -34,6 +34,8 @@ export interface AddonDraft {
   is_required: boolean;
   is_refundable: boolean;
   is_active: boolean;
+  available_from: string;
+  available_to: string;
   _expanded?: boolean;
 }
 
@@ -60,6 +62,8 @@ export function newDraft(): AddonDraft {
     is_required: false,
     is_refundable: true,
     is_active: true,
+    available_from: '',
+    available_to: '',
     _expanded: true,
   };
 }
@@ -86,6 +90,8 @@ export function draftFromRow(r: any): AddonDraft {
     is_required: !!r.is_required,
     is_refundable: r.is_refundable !== false,
     is_active: r.is_active !== false,
+    available_from: s(r.available_from).slice(0, 10),
+    available_to: s(r.available_to).slice(0, 10),
     _expanded: false,
   };
 }
@@ -113,6 +119,8 @@ export function draftToPayload(d: AddonDraft, order: number) {
     is_required: d.is_required,
     is_refundable: d.is_refundable,
     is_active: d.is_active,
+    available_from: d.available_from || null,
+    available_to: d.available_to || null,
     display_order: order,
   };
 }
@@ -391,10 +399,24 @@ export default function TripAddonsEditor({
                         <label className="block text-xs font-semibold text-gray-600 mb-1">Availability limit</label>
                         <input type="number" min={0} value={d.capacity} onChange={(e) => update(d.id, { capacity: e.target.value })} placeholder="Unlimited" className={fieldCls} />
                       </div>
+                      <div className="col-span-2 sm:col-span-1">
+                        <label htmlFor={`from-${d.id}`} className="block text-xs font-semibold text-gray-600 mb-1">First departure</label>
+                        <input id={`from-${d.id}`} type="date" max={d.available_to || undefined} value={d.available_from} onChange={(e) => update(d.id, { available_from: e.target.value })} className={fieldCls} />
+                      </div>
+                      <div className="col-span-2 sm:col-span-1">
+                        <label htmlFor={`to-${d.id}`} className="block text-xs font-semibold text-gray-600 mb-1">Last departure</label>
+                        <input id={`to-${d.id}`} type="date" min={d.available_from || undefined} value={d.available_to} onChange={(e) => update(d.id, { available_to: e.target.value })} className={fieldCls} />
+                      </div>
+                      <p className="col-span-2 sm:col-span-3 text-[11px] text-gray-500">
+                        For a New Year or season charge, set the dates it is for. Empty: offered on every date.
+                      </p>
                     </div>
 
                     <div className="flex flex-wrap gap-x-5 gap-y-2 pt-1">
                       <Toggle checked={d.is_required} onChange={(v) => update(d.id, { is_required: v })} label="Required" />
+                      {d.pricing_method === 'per_traveller' && (
+                        <Toggle checked={d.is_room_upgrade} onChange={(v) => update(d.id, { is_room_upgrade: v })} label="Room type (one per traveller)" />
+                      )}
                       <Toggle checked={d.is_refundable} onChange={(v) => update(d.id, { is_refundable: v })} label="Refundable" />
                       <Toggle checked={d.is_active} onChange={(v) => update(d.id, { is_active: v })} label="Active" />
                     </div>

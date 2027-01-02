@@ -95,7 +95,7 @@ const { trips } = await res.json();`}</Code>
     "not_included": ["Lunch"],
     "extras": [],
     "departures": [
-      { "date": "2027-01-15", "seats_left": 12, "status": "open" }
+      { "date": "2027-01-15", "seats_left": 12, "status": "open", "b2b_price": 4500, "public_price": 5000 }
     ]
   }
 }`}</Code>
@@ -111,9 +111,9 @@ const { trips } = await res.json();`}</Code>
   "currency": "INR",
   "b2b_price": 4500,
   "departures": [
-    { "date": "2027-01-15", "seats_left": 12, "status": "open" },
-    { "date": "2027-01-22", "seats_left": 0, "status": "full" },
-    { "date": "2027-01-29", "seats_left": null, "status": "open" }
+    { "date": "2027-01-15", "seats_left": 12, "status": "open", "b2b_price": 4500, "public_price": 5000 },
+    { "date": "2027-01-22", "seats_left": 0, "status": "full", "b2b_price": 4500, "public_price": 5000 },
+    { "date": "2027-01-29", "seats_left": null, "status": "open", "b2b_price": 5500, "public_price": 6000 }
   ]
 }`}</Code>
           <p style={{ marginTop: 12 }}><code>seats_left</code> is <code>null</code> when the trip has no seat limit. This call doesn’t hold a seat. A booking does.</p>
@@ -184,6 +184,7 @@ const { trips } = await res.json();`}</Code>
           <h2>Prices</h2>
           <p><code>b2b_price</code> is what you pay us for one traveller. <code>public_price</code> is what we charge on our own site.</p>
           <p>Your selling price is up to you. If your price is ₹4,500 and you sell at ₹6,000, you keep ₹1,500. You take the payment with your own gateway and run your own offers. Our coupons don’t work on your sales.</p>
+          <p>Some dates, such as New Year, can have their own price. Each departure tells you its <code>b2b_price</code>, and that is what you pay for that date.</p>
           <p>Prices can change, so read <code>b2b_price</code> again before each sale. Never show it to your customers.</p>
         </section>
 

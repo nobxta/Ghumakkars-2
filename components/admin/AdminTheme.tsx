@@ -48,6 +48,15 @@ export function AdminThemeProvider({ children }: { children: React.ReactNode }) 
     else html.removeAttribute(ATTR);
   }, [theme]);
 
+  // The phone's status bar takes the colour of the bar under it, instead of bright purple.
+  useEffect(() => {
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (!meta) return;
+    const before = meta.content;
+    meta.content = theme === 'dark' ? '#111722' : '#ffffff';
+    return () => { meta.content = before; };
+  }, [theme]);
+
   // Off the admin, the site is always light.
   useEffect(() => () => {
     active.current?.skipTransition();

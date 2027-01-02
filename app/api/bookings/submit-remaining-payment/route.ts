@@ -53,7 +53,7 @@ async function handlePOST(request: NextRequest) {
       );
     }
 
-    if (!['seat_locked', 'remaining_submitted', 'confirmed', 'on_trip', 'referred'].includes(String(booking.booking_status))) {
+    if (!['seat_locked', 'remaining_submitted', 'confirmed', 'on_trip', 'completed', 'referred'].includes(String(booking.booking_status))) {
       return NextResponse.json(
         { error: 'A balance payment can only be submitted for a seat-locked or confirmed booking.' },
         { status: 400 }

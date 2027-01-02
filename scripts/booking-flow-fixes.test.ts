@@ -23,18 +23,18 @@ const now = new Date('2026-11-19T12:00:00Z');
 
 console.log('Early bird');
 check('active inside the date range', () => {
-  assert.equal(effectivePerPersonPrice(trip([{ type: 'date_range', value: '2026-11-01|2026-11-30' }]), now), 8000);
+  assert.equal(effectivePerPersonPrice(trip([{ type: 'date_range', value: '2026-11-01|2026-11-30' }]), null, now), 8000);
 });
 check('regular price after the date range ends', () => {
-  assert.equal(effectivePerPersonPrice(trip([{ type: 'date_range', value: '2026-10-01|2026-10-31' }]), now), 10000);
+  assert.equal(effectivePerPersonPrice(trip([{ type: 'date_range', value: '2026-10-01|2026-10-31' }]), null, now), 10000);
 });
 check('regular price once the first N seats are gone', () => {
-  assert.equal(effectivePerPersonPrice(trip([{ type: 'first_bookings', value: '10' }], 10), now), 10000);
-  assert.equal(effectivePerPersonPrice(trip([{ type: 'first_bookings', value: '10' }], 9), now), 8000);
+  assert.equal(effectivePerPersonPrice(trip([{ type: 'first_bookings', value: '10' }], 10), null, now), 10000);
+  assert.equal(effectivePerPersonPrice(trip([{ type: 'first_bookings', value: '10' }], 9), null, now), 8000);
 });
 check('disabled / no conditions → regular price', () => {
-  assert.equal(effectivePerPersonPrice({ ...trip([]), early_bird_conditions: { enabled: false } }, now), 10000);
-  assert.equal(effectivePerPersonPrice(trip([]), now), 10000);
+  assert.equal(effectivePerPersonPrice({ ...trip([]), early_bird_conditions: { enabled: false } }, null, now), 10000);
+  assert.equal(effectivePerPersonPrice(trip([]), null, now), 10000);
 });
 
 console.log('Payment status');

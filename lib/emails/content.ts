@@ -188,7 +188,7 @@ export function seatLockedMail(name: string, b: BookingBase & TripDates & { seat
   };
 }
 
-export function paymentReminderMail(name: string, b: BookingBase & TripDates & { remainingAmount: number; dueDate: string }): Mail {
+export function paymentReminderMail(name: string, b: BookingBase & TripDates & { remainingAmount: number; dueDate: string; tripOver?: boolean }): Mail {
   const due = fmtDate(b.dueDate), rest = fmtINR(b.remainingAmount);
   return {
     subject: `Pending: ${rest} for your trip`,
@@ -196,7 +196,9 @@ export function paymentReminderMail(name: string, b: BookingBase & TripDates & {
       status: 'Payment pending', title: 'A quick reminder about your payment',
       preheader: `${rest} pending.${due ? ` Pay by ${due}.` : ''}`,
       greeting: hey(name),
-      intro: `Your balance for **${b.tripTitle}** is still pending. Pay before the due date to keep your seat.`,
+      intro: b.tripOver
+        ? `Thank you for travelling with us on **${b.tripTitle}**. A part of your payment is still pending, please clear it when you can.`
+        : `Your balance for **${b.tripTitle}** is still pending. Pay before the due date to keep your seat.`,
       trip: trip(b), rows: [idRow(b.bookingId)],
       due: dayParts(b.dueDate),
       amount: { label: 'Still to pay', value: rest, note: due ? `by **${due}**` : undefined },

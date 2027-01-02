@@ -2015,7 +2015,7 @@ function Sheet({
                 </button>
               </div>
             )}
-            <div className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 ${title ? 'py-4' : 'pb-2 pt-5'}`}>{children(close)}</div>
+            <div className={`gk-scroll-subtle min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 ${title ? 'py-4' : 'pb-2 pt-5'}`}>{children(close)}</div>
             {footer && (
               <div className="flex shrink-0 gap-2 border-t border-slate-100 bg-white px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 sm:pb-4">
                 {footer(close)}

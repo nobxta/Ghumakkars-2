@@ -213,6 +213,20 @@ css += `${SCOPE} .sk::after { background: linear-gradient(90deg, transparent, rg
 css += `${SCOPE} .sk-soft { background-color: rgb(255 255 255 / 0.05); }\n`;
 css += `${SCOPE} .sk-purple { background-color: rgb(139 92 246 / 0.16); }\n`;
 css += `${SCOPE} ::selection { background: rgb(139 92 246 / 0.4); }\n`;
+// The shared form classes of app/globals.css. :where() keeps them weak, so a page's own colours still win.
+css += `${SCOPE} :where(.field) { border-color: ${N_LINE[300]}; background-color: ${SURFACE}; color: ${N_TEXT[900]}; }\n`;
+css += `${SCOPE} :where(.field)::placeholder { color: ${N_TEXT[400]}; }\n`;
+css += `${SCOPE} :where(.field):focus { border-color: #a78bfa; --tw-ring-color: rgb(167 139 250 / 0.24); }\n`;
+css += `${SCOPE} :where(.field)[aria-invalid='true'] { border-color: #fb7185; background-color: rgb(244 63 94 / 0.08); --tw-ring-color: rgb(244 63 94 / 0.24); }\n`;
+css += `${SCOPE} :where(.field-label) { color: ${N_TEXT[700]}; }\n`;
+css += `${SCOPE} :where(.field-hint) { color: ${N_TEXT[500]}; }\n`;
+css += `${SCOPE} :where(.field-error, .btn-danger) { color: #fda4af; }\n`;
+css += `${SCOPE} :where(.btn-secondary) { border-color: ${N_LINE[300]}; background-color: ${SURFACE}; color: ${N_TEXT[700]}; }\n`;
+css += `${SCOPE} :where(.btn-secondary):hover { border-color: ${N_LINE[400]}; background-color: ${N_BG[100]}; }\n`;
+css += `${SCOPE} :where(.btn-ghost, .btn-add) { color: #c4b5fd; }\n`;
+css += `${SCOPE} :where(.btn-ghost, .btn-add):hover { background-color: rgb(139 92 246 / 0.12); }\n`;
+css += `${SCOPE} :where(.btn-add) { border-color: rgb(139 92 246 / 0.3); }\n`;
+css += `${SCOPE} :where(.btn-danger):hover { background-color: rgb(244 63 94 / 0.12); }\n`;
 
 let open = null;
 for (const r of rules) {

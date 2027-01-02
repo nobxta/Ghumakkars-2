@@ -180,7 +180,7 @@ async function handlePOST(request: NextRequest) {
           const { data: ps } = await adminForSettings.from('payment_settings').select('seat_lock_due_days_before').order('created_at', { ascending: false }).limit(1).single();
           if (ps?.seat_lock_due_days_before != null) globalDueDays = Number(ps.seat_lock_due_days_before);
         } catch { /* fall back to 5 */ }
-        const dueDate = resolveDueDate(effStart || trip.start_date, (trip as any).payment_due_days_before, globalDueDays) || new Date(effStart || trip.start_date);
+        const dueDate = resolveDueDate(effStart || trip.start_date, (trip as any).payment_due_days_before, globalDueDays, booking.created_at) || new Date(effStart || trip.start_date);
         waRemaining = remainingAmount;
         waDueDate = dueDate;
 

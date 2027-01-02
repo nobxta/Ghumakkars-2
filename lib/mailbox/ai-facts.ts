@@ -5,6 +5,7 @@ import { toDateString } from '@/lib/recurrence';
 import { todayInIndia, upcomingDepartures } from '@/lib/trip-dates';
 import { isClosedForBooking, seatsLeftOn } from '@/lib/trip-seats';
 import { withSeats } from '@/lib/trip-seats-server';
+import { ownPriceOn } from '@/lib/trip-price';
 
 /** What the AI may know when it writes a mail: our contact details, rules, trips and the bookings of the receiver. */
 
@@ -16,7 +17,7 @@ const list = (v: unknown, max = 14) => (Array.isArray(v) ? v : []).map((x) => li
 /** Short form of /refund-policy (components/LegalPolicyPage.tsx). Change both together. */
 const COMPANY = `Ghumakkars runs group trips in India. Website: ${CONTACT.siteUrl}. All trips: ${CONTACT.siteUrl}/trips
 Phone and WhatsApp: ${CONTACT.phoneDisplay} (chat link ${CONTACT.whatsappLink}). Email: ${CONTACT.supportEmail}
-How to book: open the page of the trip, choose the date and the number of people, then pay in full or pay only the seat-lock amount to hold the seat. The rest is due 5 days before departure unless the trip or booking says otherwise.
+How to book: open the page of the trip, choose the date and the number of people, then pay in full or pay only the seat-lock amount to hold the seat. The rest is due 5 days before departure unless the trip or booking says otherwise. A seat can be locked for any open date; someone who books after that day pays the rest by the day they leave.
 Cancellation by the traveller (${CONTACT.siteUrl}/refund-policy):
 - The seat-lock amount is not refundable once the seat is confirmed.
 - Charge on the rest of what was paid: 30 days or more before departure 25%, 15 to 29 days 50%, 7 to 14 days 75%, less than 7 days 100%. Payment gateway fees and costs already paid to suppliers can also be taken off, so the exact refund is only known after we check the booking.
@@ -35,7 +36,8 @@ function tripFacts(t: any, full: boolean) {
   const dates = closed ? [] : upcomingDepartures(t).slice(0, full ? 6 : 3).map((d) => {
     const left = t.is_recurring ? seatsLeftOn(t, d) : Number(t.max_participants) > 0 ? Math.max(0, t.max_participants - (t.current_participants || 0)) : null;
     const days = daysUntil(d);
-    return `${longDay(d)}${days < 2 ? (days ? ' (tomorrow)' : ' (today)') : ''}${left === null ? '' : left === 0 ? ' (full)' : ` (${left} seats left)`}`;
+    const own = ownPriceOn(t, d);
+    return `${longDay(d)}${own ? ` at ${rupees(own)} per person` : ''}${days < 2 ? (days ? ' (tomorrow)' : ' (today)') : ''}${left === null ? '' : left === 0 ? ' (full)' : ` (${left} seats left)`}`;
   });
   const out = [
     `"${line(t.title)}" to ${line(t.destination, 80)}: ${closed ? 'NOT open for booking now, no dates' : 'open for booking'}`,
