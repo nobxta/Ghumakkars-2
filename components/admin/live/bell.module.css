@@ -1,4 +1,4 @@
-/* The bell's list: a photo, who, what, when. No icons, circles or dots. New ones are darker, and their time is purple. */
+/* The bell's list: a photo with a mark for what happened, who, what, when. New ones are darker, and their time is purple. */
 .panel {
   --bg: #fff; --ink: #1b1630; --soft: #646978; --line: #ebecf0; --hover: #f7f7f9; --accent: #6d28d9; --bar: #d3d7df;
   position: fixed; inset: 56px 8px auto; z-index: 50;
@@ -15,7 +15,7 @@
   box-shadow: 0 14px 34px -8px rgb(0 0 0 / 0.55);
 }
 @keyframes open { from { opacity: 0; transform: translateY(-4px); } }
-@media (min-width: 640px) { .panel { position: absolute; inset: auto 0 auto auto; margin-top: 10px; width: 408px; max-height: min(486px, calc(100svh - 76px)); } }
+@media (min-width: 640px) { .panel { position: absolute; inset: auto 0 auto auto; margin-top: 10px; width: 436px; max-height: min(486px, calc(100svh - 76px)); } }
 
 .head { display: flex; flex: none; align-items: center; gap: 16px; padding: 0 16px; border-bottom: 1px solid var(--line); }
 .head h2 { flex: 1; font-size: 14px; line-height: 20px; font-weight: 600; }
@@ -28,10 +28,19 @@
 .list::-webkit-scrollbar-thumb { background: var(--bar); border-radius: 3px; }
 @supports not selector(::-webkit-scrollbar) { .list { scrollbar-width: thin; scrollbar-color: var(--bar) transparent; } }
 
-.item { position: relative; display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 0 16px; }
+.item { position: relative; display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 0 16px; }
 .item + .item { border-top: 1px solid var(--line); }
 .item:hover { background: var(--hover); }
-.face { display: flex; flex: none; width: 28px; height: 28px; align-items: center; justify-content: center; border-radius: 50%; object-fit: cover; font-size: 13px; color: var(--soft); }
+.face { position: relative; flex: none; width: 34px; height: 34px; }
+.face > img, .face > span { display: flex; width: 34px; height: 34px; align-items: center; justify-content: center; border-radius: 50%; object-fit: cover; }
+.face > span { background: var(--line); color: var(--soft); }
+.face > i { position: absolute; right: -5px; bottom: -3px; display: flex; width: 20px; height: 20px; align-items: center; justify-content: center; border-radius: 50%; border: 2px solid var(--bg); background: var(--k); color: #fff; }
+.item:hover .face > i { border-color: var(--hover); }
+.face > i[data-kind='booking'] { --k: #7c3aed; }
+.face > i[data-kind='payment_received'] { --k: #0b8457; }
+.face > i[data-kind='payment_out'] { --k: #c2570c; }
+.face > i[data-kind='payment_pending'] { --k: #946200; }
+.face > i[data-kind='payment_rejected'], .face > i[data-kind='cancelled'] { --k: #d1334b; }
 .say { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; line-height: 20px; color: var(--soft); outline: none; }
 /* A very long name gives way, so what happened stays readable. */
 .say strong { display: inline-block; max-width: 160px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; font-weight: 500; }

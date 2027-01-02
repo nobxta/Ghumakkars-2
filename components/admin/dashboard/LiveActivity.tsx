@@ -7,7 +7,7 @@ import { EventIcon } from '@/components/admin/live/events';
 import { Card, Skeleton, timeAgo, inr } from './utils';
 
 const SHOW = 5;
-const labels = { signup: 'New account', booking: 'Booking created', cancelled: 'Booking cancelled', payment_received: 'Payment received', payment_rejected: 'Payment rejected', payment_pending: 'Payment submitted' };
+const labels = { signup: 'New account', booking: 'Booking created', cancelled: 'Booking cancelled', payment_received: 'Payment received', payment_rejected: 'Payment rejected', payment_out: 'Money sent', payment_pending: 'Payment submitted' };
 
 /** Newest sign-ups, bookings, payments and cancellations — fed by the admin live provider. */
 export default function LiveActivity({ className = '' }: { className?: string }) {

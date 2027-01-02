@@ -2,9 +2,9 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Bell } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, Bell, Clock, type LucideIcon, Mail, Ticket, UserRound, X } from 'lucide-react';
 import { useAdminLive } from './AdminLiveProvider';
-import { type ActivityEvent, isNewEvent } from './events';
+import { type ActivityEvent, type ActivityType, isNewEvent } from './events';
 import { inr } from '@/components/admin/dashboard/utils';
 import s from './bell.module.css';
 
@@ -124,6 +124,7 @@ function Sentence({ event: e }: { event: ActivityEvent }) {
   if (!e.who) return <>{e.title}</>;
   const who = <strong>{e.who}</strong>;
   const money = e.amount != null ? inr(e.amount) : 'a payment';
+  if (e.say) return <>{who} {e.say}</>;
   switch (e.type) {
     case 'signup': return <>{who} joined</>;
     case 'booking': return <>{who} booked {e.trip || 'a trip'}</>;
@@ -136,13 +137,25 @@ function Sentence({ event: e }: { event: ActivityEvent }) {
   }
 }
 
-/** The person's photo. Without one, their first letter in plain text keeps the names in line. */
+/** What happened to this person. A sign-up is only the person, a mail has its own picture. */
+const MARK: Partial<Record<ActivityType, LucideIcon>> = {
+  booking: Ticket, payment_received: ArrowDownLeft, payment_out: ArrowUpRight, payment_pending: Clock, payment_rejected: X, cancelled: X,
+};
+
+/** The person's photo, or the usual blank user, with a mark for what happened. Mails show an envelope. */
 function Face({ event: e }: { event: ActivityEvent }) {
   const [broken, setBroken] = useState(false);
-  return e.photo && !broken
-    // eslint-disable-next-line @next/next/no-img-element
-    ? <img src={e.photo} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} className={s.face} />
-    : <span aria-hidden className={s.face}>{Array.from(e.who || e.title)[0]?.toUpperCase()}</span>;
+  const Mark = MARK[e.type];
+  return (
+    <span aria-hidden className={s.face}>
+      {e.type === 'mail' ? <span><Mail size={17} strokeWidth={1.9} /></span>
+        : e.photo && !broken
+          // eslint-disable-next-line @next/next/no-img-element
+          ? <img src={e.photo} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} />
+          : <span><UserRound size={18} fill="currentColor" strokeWidth={1} /></span>}
+      {Mark && <i data-kind={e.type}><Mark size={12} strokeWidth={2.6} /></i>}
+    </span>
+  );
 }
 
 function Switch({ label, on, onClick }: { label: string; on: boolean; onClick: () => void }) {

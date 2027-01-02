@@ -6,7 +6,7 @@ import { paidOf, owedOf } from '@/lib/booking-money';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-type ActivityType = 'signup' | 'booking' | 'payment_pending' | 'payment_received' | 'payment_rejected' | 'cancelled';
+type ActivityType = 'signup' | 'booking' | 'payment_pending' | 'payment_received' | 'payment_rejected' | 'payment_out' | 'cancelled';
 
 interface ActivityEvent {
   id: string;
@@ -22,6 +22,8 @@ interface ActivityEvent {
   who?: string;
   photo?: string | null;
   trip?: string;
+  /** What follows the name, when the type alone does not say it. */
+  say?: string;
   /** A payment an admin approved by hand. */
   reviewed?: boolean;
 }
@@ -29,6 +31,7 @@ interface ActivityEvent {
 const num = (v: unknown) => parseFloat(String(v ?? 0)) || 0;
 const one = <T,>(v: T | T[] | null | undefined): T | null => (Array.isArray(v) ? v[0] ?? null : v ?? null);
 const nameOf = (p: any) => p?.full_name || [p?.first_name, p?.last_name].filter(Boolean).join(' ') || p?.email || 'Someone';
+const rupees = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
 const day = (d?: string | null) => (d ? String(d).slice(0, 10) : null);
 
 /**
@@ -46,11 +49,11 @@ export async function GET(req: Request) {
 
   const bookingMoney = 'id, user_id, trip_id, booking_status, number_of_participants, departure_date, payment_method, total_price, final_amount, coupon_discount, wallet_amount_used, waived_amount, addons_total, amount_paid, is_offline_booking, primary_passenger_name, primary_passenger_phone, primary_passenger_email';
 
-  const [usersRes, bookingsRes, txnsRes, reviewedRes, cancelledRes, pendingCountRes] = await Promise.all([
+  const [usersRes, bookingsRes, txnsRes, reviewedRes, cancelledRes, pendingCountRes, refundsRes, settledRes] = await Promise.all([
     admin.from('profiles').select('id, full_name, first_name, last_name, email, avatar_url, created_at').gte('created_at', since).order('created_at', { ascending: false }).limit(limit),
     admin.from('bookings').select('id, booking_status, number_of_participants, primary_passenger_name, is_offline_booking, user_id, created_at, trips(title)').gte('created_at', since).order('created_at', { ascending: false }).limit(limit),
     admin.from('payment_transactions')
-      .select(`id, amount, payment_status, payment_type, payment_mode, payment_method, transaction_id, created_at, booking_id, bookings(${bookingMoney}, trips(title, discounted_price, start_date), payment_transactions(amount, payment_status, amount_refunded))`)
+      .select(`id, amount, amount_refunded, payment_status, payment_type, payment_mode, payment_method, transaction_id, created_at, booking_id, bookings(${bookingMoney}, trips(title, discounted_price, start_date), payment_transactions(amount, payment_status, amount_refunded))`)
       .gte('created_at', since).order('created_at', { ascending: false }).limit(limit),
     admin.from('payment_transactions')
       .select('id, amount, payment_status, payment_reviewed_at, booking_id, bookings(primary_passenger_name, user_id, trips(title))')
@@ -58,12 +61,17 @@ export async function GET(req: Request) {
       .gte('payment_reviewed_at', since).order('payment_reviewed_at', { ascending: false }).limit(limit),
     admin.from('bookings').select('id, primary_passenger_name, user_id, updated_at, trips(title)').eq('booking_status', 'cancelled').gte('updated_at', since).order('updated_at', { ascending: false }).limit(15),
     admin.from('payment_transactions').select('id, bookings!inner(booking_status)', { count: 'exact', head: true }).eq('payment_status', 'pending').not('bookings.booking_status', 'in', '(cancelled,rejected)'),
+    admin.from('payment_refunds').select('id, amount, status, created_at, payment_transactions(booking_id, bookings(primary_passenger_name, user_id, trips(title)))')
+      .neq('status', 'failed').gte('created_at', since).order('created_at', { ascending: false }).limit(limit),
+    admin.from('partner_settlements').select('id, partner_id, direction, amount, created_at, partners(name)')
+      .gte('created_at', since).order('created_at', { ascending: false }).limit(limit),
   ]);
 
   // Photos for the bell. Looked up apart, so a problem here can never hide a booking or payment.
   const bookers = [
     ...(bookingsRes.data || []), ...(cancelledRes.data || []),
     ...[...(txnsRes.data || []), ...(reviewedRes.data || [])].map((t: any) => one<any>(t.bookings)),
+    ...(refundsRes.data || []).map((r: any) => one<any>(one<any>(r.payment_transactions)?.bookings)),
   ].map((b: any) => b?.user_id).filter(Boolean);
   const accounts = new Map<string, any>();
   if (bookers.length) {
@@ -74,7 +82,7 @@ export async function GET(req: Request) {
   /** The account's photo, but only when the traveller is the account holder: people also book for others. */
   const photoOf = (b: any): string | null => {
     const p = accounts.get(b?.user_id);
-    return p?.avatar_url && same(nameOf(p)) === same(b.primary_passenger_name) ? p.avatar_url : null;
+    return b && p?.avatar_url && same(nameOf(p)) === same(b.primary_passenger_name) ? p.avatar_url : null;
   };
 
   const events: ActivityEvent[] = [];
@@ -97,6 +105,17 @@ export async function GET(req: Request) {
 
   (txnsRes.data || []).forEach((t: any) => {
     const b = one<any>(t.bookings);
+    // A refund given by hand with no payment to attach it to is a row of its own.
+    if (b && t.payment_type === 'refund') {
+      const back = num(t.amount_refunded);
+      const who = b.primary_passenger_name || 'Customer';
+      events.push({
+        id: `o-${t.id}`, type: 'payment_out', at: t.created_at, amount: back,
+        title: `${rupees(back)} refunded to ${who}`, meta: one<any>(b.trips)?.title || 'Trip', href: `/admin/bookings/${b.id}`,
+        who, photo: photoOf(b), trip: one<any>(b.trips)?.title, say: `was refunded ${rupees(back)}`,
+      });
+      return;
+    }
     if (!b || ['cancelled', 'rejected'].includes(b.booking_status)) return;
     const trip = one<any>(b.trips);
     const name = b.primary_passenger_name || 'Customer';
@@ -116,7 +135,7 @@ export async function GET(req: Request) {
           pax: Number(b.number_of_participants) || 1, bookingStatus: b.booking_status, owed: owedOf(b), paid: paidOf(b),
         },
       });
-    } else if (t.payment_status === 'verified') {
+    } else if (['verified', 'refunded', 'partially_refunded'].includes(t.payment_status)) {
       // Online (gateway) payments arrive already verified.
       events.push({
         id: `r-${t.id}`, type: 'payment_received', at: t.created_at, amount, who: name, photo: photoOf(b), trip: trip?.title,
@@ -140,6 +159,32 @@ export async function GET(req: Request) {
       title: ok ? `₹${Math.round(amount).toLocaleString('en-IN')} verified for ${name}` : `Payment from ${name} rejected`,
       meta: one<any>(b?.trips)?.title || 'Trip',
       href: `/admin/bookings/${t.booking_id}`,
+    });
+  });
+
+  // Money out: refunds through Razorpay, and payouts to partners. Money in from partners too.
+  (refundsRes.data || []).forEach((r: any) => {
+    const t = one<any>(r.payment_transactions);
+    const b = one<any>(t?.bookings);
+    const who = b?.primary_passenger_name || 'Customer';
+    const amount = num(r.amount);
+    const done = r.status === 'processed';
+    events.push({
+      id: `f-${r.id}`, type: 'payment_out', at: r.created_at, amount,
+      title: done ? `${rupees(amount)} refunded to ${who}` : `${rupees(amount)} refund to ${who} started`,
+      meta: one<any>(b?.trips)?.title || 'Trip', href: t?.booking_id ? `/admin/bookings/${t.booking_id}` : '/admin/payments',
+      who, photo: photoOf(b), trip: one<any>(b?.trips)?.title, say: done ? `was refunded ${rupees(amount)}` : `is being refunded ${rupees(amount)}`,
+    });
+  });
+  (settledRes.data || []).forEach((s: any) => {
+    const who = one<any>(s.partners)?.name || 'Partner';
+    const amount = num(s.amount);
+    const sent = s.direction === 'to_partner';
+    events.push({
+      id: `s-${s.id}`, type: sent ? 'payment_out' : 'payment_received', at: s.created_at, amount,
+      title: sent ? `${rupees(amount)} paid to ${who}` : `${rupees(amount)} received from ${who}`,
+      meta: 'Partner', href: `/admin/partners/${s.partner_id}`,
+      who, say: sent ? `was paid ${rupees(amount)}` : `paid you ${rupees(amount)}`,
     });
   });
 
